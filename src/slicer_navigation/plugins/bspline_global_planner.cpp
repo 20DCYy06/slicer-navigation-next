@@ -110,6 +110,13 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
     };
     std::vector<Point2> retained_suffix;
     std::vector<geometry_msgs::PoseStamped> original;
+    const auto opposes_side = [&](const std::vector<geometry_msgs::PoseStamped>& path) {
+      if (!side_enabled_ || !task_side_.side()) return false;
+      std::vector<Point2> route;
+      route.reserve(path.size());
+      for (const auto& pose : path) route.push_back(point(pose));
+      return task_side_.opposes(route);
+    };
     bool used_tracking_reserve = false;
     if (cost_field_enabled_) {
       grid = snapshot();
@@ -130,11 +137,12 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
         return reject(goal, std::string("start ") + reason);
       if (const auto* reason = cell_rejection(point(goal), allow_unknown_))
         return reject(goal, std::string("goal ") + reason);
-      if (epoch == previous_epoch_ && sameGoal(goal)) {
+      const bool same_goal = sameGoal(goal);
+      if (same_goal && epoch == previous_epoch_) {
         retained_suffix = remainingRoute(previous_path_, point(start), cost_options_.rejoin_distance_m);
-      } else if (side_enabled_) {
-        task_side_.reset(point(start), point(goal));
       }
+      // Cache refreshes invalidate the old path reference but keep the task side.
+      if (side_enabled_ && !same_goal) task_side_.reset(point(start), point(goal));
       const auto checked = [&] {
         // In old Navfn coordinates the traceback indexes cell centres from
         // the map origin and appends the exact goal twice. Avoid gratuitous
@@ -203,34 +211,10 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
         original.clear();
         return false;
       };
-      const auto opposite = [&] {
-        if (!side_enabled_ || !task_side_.side()) return false;
-        std::vector<Point2> route;
-        for (const auto& pose : original) route.push_back(point(pose));
-        return task_side_.opposes(route);
-      };
-      const auto route_cost = [&] {
-        std::vector<Point2> route;
-        for (const auto& pose : original) route.push_back(point(pose));
-        const auto samples = routeSamples(route, grid.getResolution() * .5, routeLength(route));
-        double score = 0.;
-        for (size_t i = 1; i < samples.size(); ++i) {
-          const auto middle = (samples[i-1] + samples[i]) * .5;
-          unsigned int x, y;
-          if (!search_grid_.worldToMap(middle.x, middle.y, x, y))
-            return std::numeric_limits<double>::infinity();
-          const auto cost = search_grid_.getCost(x, y);
-          score += norm(samples[i] - samples[i-1]) * std::min(253., 50. + .8 * cost);
-        }
-        return score;
-      };
-      constexpr double opposite_penalty = 1.30;
-      const auto solve_with_side = [&](double& score) {
-        // Use the same reference and cost field when comparing both routes.
+      const auto solve_with_side = [&] {
         const auto reference = observedReference(retained_suffix, grid.getResolution() * .5, feasible);
         if (!solve(reference)) return false;
-        score = route_cost();
-        if (!opposite()) return true;
+        if (!opposes_side(original)) return true;
 
         // Replan on the remembered side using today's grid, even when no
         // segment of the old route survives as a continuity reference.
@@ -240,32 +224,29 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
                         {grid.getOriginX(), grid.getOriginY()},
                         [&](Point2 p) { return task_side_.oppositeRegion(p); });
         const bool same_side = feasible(point(start), allow_unknown_) &&
-                               feasible(point(goal), allow_unknown_) && solve(reference) && !opposite();
-        const double same_side_score = same_side ? route_cost() : std::numeric_limits<double>::infinity();
+                               feasible(point(goal), allow_unknown_) && solve(reference) &&
+                               !opposes_side(original);
         hard.swap(clearance_mask);
-        if (same_side && same_side_score <= opposite_penalty * score) {
-          score = same_side_score;
+        if (same_side) {
           status("task side retained: replanned on current grid");
         } else {
           original = std::move(unrestricted);
         }
         return true;
       };
-      double score = 0.;
       if (tracking_reserve_m_ > 0.) {
         auto alternate_mask = mask(clearance + tracking_reserve_m_);
         hard.swap(alternate_mask);
         used_tracking_reserve = feasible(point(start), allow_unknown_) &&
-                                feasible(point(goal), allow_unknown_) && solve_with_side(score);
+                                feasible(point(goal), allow_unknown_) && solve_with_side();
         if (!used_tracking_reserve) {
           original.clear();
           hard.swap(alternate_mask);
-        } else if (opposite()) {
+        } else if (opposes_side(original)) {
           // The extra tracking reserve must not by itself force a side change.
           auto reserve_route = std::move(original);
           hard.swap(alternate_mask);
-          double nominal_score = 0.;
-          if (solve_with_side(nominal_score) && !opposite() && nominal_score <= opposite_penalty * score) {
+          if (solve_with_side() && !opposes_side(original)) {
             used_tracking_reserve = false;
           } else {
             hard.swap(alternate_mask);
@@ -273,7 +254,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
           }
         }
       }
-      if (original.empty() && !used_tracking_reserve && !solve_with_side(score))
+      if (original.empty() && !used_tracking_reserve && !solve_with_side())
         return reject(goal, "no valid traceback on the current cost field");
     } else if (!raw_ || !raw_->makePlan(start, goal, original) || original.empty()) {
       return false;
@@ -376,6 +357,9 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
     if (cost_field_enabled_ && !pathFeasible(plan, grid.getResolution() * .5, feasible)) {
       plan = original;
       status("raw fallback: smoothed splice crossed hard geometry");
+    } else if (cost_field_enabled_ && opposes_side(plan) != opposes_side(original)) {
+      plan = original;
+      status("raw fallback: smoothing changed the task side");
     }
     return deliver(goal, plan, epoch);
   }

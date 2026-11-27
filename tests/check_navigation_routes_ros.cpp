@@ -6,6 +6,7 @@
 #include <nav_core/base_local_planner.h>
 #include <pluginlib/class_loader.hpp>
 #include <slicer_navigation/field_commitment.h>
+#include <std_msgs/UInt64.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
 #include <algorithm>
@@ -103,6 +104,77 @@ void checkGlobal(costmap_2d::Costmap2DROS& map) {
                "one-sided closure escaped to the opposite corridor\n";
 }
 
+double fixtureRouteCost(const costmap_2d::Costmap2D& grid, const Plan& plan) {
+  std::vector<Point2> points;
+  for (const auto& p : plan) points.emplace_back(p.pose.position.x, p.pose.position.y);
+  const auto samples = slicer_navigation::routeSamples(
+      points, grid.getResolution() * .5, slicer_navigation::routeLength(points));
+  double total = 0.;
+  for (size_t i = 1; i < samples.size(); ++i) {
+    const auto middle = (samples[i-1] + samples[i]) * .5;
+    unsigned x, y;
+    require(grid.worldToMap(middle.x, middle.y, x, y) && grid.getCost(x, y) < 253,
+            "Strict-side fixture route is outside the grid or occupied");
+    // The fixture enables only normalized obstacle cost (weight 1.0).
+    const auto byte = std::round((50. / .8) * grid.getCost(x, y) / 252.);
+    total += slicer_navigation::norm(samples[i] - samples[i-1]) * (50. + .8 * byte);
+  }
+  return total;
+}
+
+void checkStrictSide(costmap_2d::Costmap2DROS& map) {
+  ros::NodeHandle nh("~GlobalPlanner");
+  nh.setParam("continuity_cost/enabled", true);
+  nh.setParam("task_side_hysteresis", true);
+  nh.setParam("continuity_cost/weight", 0.);
+  nh.setParam("continuity_cost/obstacle_weight", 1.);
+  nh.setParam("continuity_cost/obstacle_soft_radius_m", 0.);
+  nh.setParam("continuity_cost/tracking_reserve_m", .10);
+  pluginlib::ClassLoader<nav_core::BaseGlobalPlanner> plugins("nav_core", "nav_core::BaseGlobalPlanner");
+  auto planner = plugins.createInstance("slicer_navigation/BSplineGlobalPlanner");
+  planner->initialize("GlobalPlanner", &map);
+  ros::NodeHandle node("~");
+  const auto cache_refresh = node.advertise<std_msgs::UInt64>("map_cache_epoch", 1);
+  auto& grid = *map.getCostmap();
+  const auto start = pose(-.5, 0.);
+  auto goal = pose(5.5, 0., ros::Time::now());
+
+  fill(grid, -20., 20., -20., 20., 0);
+  fill(grid, -20., 20., -20., -.15, 252);
+  fill(grid, .65, 4.35, -.6, .6, 254);
+  Plan initial;
+  require(planner->makePlan(start, goal, initial) && side(initial) == 1,
+          "Strict-side fixture did not initially lock left");
+
+  // Reverse the cost preference using traversable costs on both sides.
+  fill(grid, -20., 20., -20., 20., 0);
+  fill(grid, -20., 20., .15, 20., 140);
+  fill(grid, .65, 4.35, -.6, .6, 254);
+  Plan before_refresh;
+  require(planner->makePlan(start, goal, before_refresh) && side(before_refresh) == 1,
+          "A higher cost alone switched away from the feasible locked side");
+
+  for (int attempt = 0; cache_refresh.getNumSubscribers() == 0 && attempt < 100; ++attempt)
+    ros::WallDuration(.01).sleep();
+  require(cache_refresh.getNumSubscribers() > 0, "Planner cache-refresh subscriber did not connect");
+  std_msgs::UInt64 version;
+  version.data = 1;
+  cache_refresh.publish(version);
+  ros::WallDuration(.2).sleep();
+  Plan after_refresh;
+  require(planner->makePlan(start, goal, after_refresh) && side(after_refresh) == 1,
+          "Map cache refresh switched away from the feasible locked side");
+
+  goal.header.stamp = ros::Time::now();
+  Plan fresh;
+  require(planner->makePlan(start, goal, fresh) && side(fresh) == -1,
+          "A new goal did not reset the remembered side");
+  const double ratio = fixtureRouteCost(grid, after_refresh) / fixtureRouteCost(grid, fresh);
+  require(ratio >= 1.50 && ratio <= 1.55, "Strict-side fixture cost ratio must be close to 1.50x");
+  std::cout << "Global route: kept the feasible locked side at " << ratio
+            << "x cost across a map cache refresh; a new goal chose the cheaper side\n";
+}
+
 void checkLocal(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf) {
   fill(*map.getCostmap(), -20., 20., -20., 20., 0);
   pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
@@ -189,7 +261,10 @@ int main(int argc, char** argv) {
     require(tf.setTransform(transform, "route-test", true), "initial TF rejected");
     costmap_2d::Costmap2DROS costmap("grid", tf);
     costmap.getCostmap()->resizeMap(120, 100, .10, -3., -5.);
-    if (argc < 2 || std::string(argv[1]) != "local") checkGlobal(costmap);
+    if (argc < 2 || std::string(argv[1]) != "local") {
+      checkGlobal(costmap);
+      checkStrictSide(costmap);
+    }
     if (argc < 2 || std::string(argv[1]) != "global") checkLocal(costmap, tf);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
