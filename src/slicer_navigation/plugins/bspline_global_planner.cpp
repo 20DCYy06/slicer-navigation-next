@@ -111,7 +111,6 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
     std::vector<Point2> retained_suffix;
     std::vector<geometry_msgs::PoseStamped> original;
     bool used_tracking_reserve = false;
-    bool straight_observed = false;
     if (cost_field_enabled_) {
       grid = snapshot();
       double inscribed, circumscribed;
@@ -158,7 +157,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
         original.push_back(terminal);
         return pathFeasible(original, half_cell, feasible);
       };
-      const auto solve = [&] {
+      const auto solve = [&](const std::vector<Point2>& reference) {
         search_grid_ = grid;
         auto* costs = search_grid_.getCharMap();
         if (cost_options_.obstacle_weight > 0.)
@@ -190,12 +189,8 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
             original.push_back(pose);
           }
           original.push_back(goal);
-          if (pathFeasible(original, half_cell, clear)) {
-            straight_observed = true;
-            return true;
-          }
+          if (pathFeasible(original, half_cell, clear)) return true;
         }
-        const auto reference = observedReference(retained_suffix, half_cell, feasible);
         encodeContinuityCosts(costs, hard, grid.getSizeInCellsX(), grid.getSizeInCellsY(),
             grid.getResolution(), {grid.getOriginX(), grid.getOriginY()}, point(start),
             reference, cost_options_, costs);
@@ -204,48 +199,86 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
         // Retry the identical objective once with cell-centre traceback
         // when interpolation crossed the active mask.
         original.clear();
-        return grid_fallback_->makePlan(start, goal, original) && !original.empty() && checked();
+        if (grid_fallback_->makePlan(start, goal, original) && !original.empty() && checked()) return true;
+        original.clear();
+        return false;
       };
+      const auto opposite = [&] {
+        if (!side_enabled_ || !task_side_.side()) return false;
+        std::vector<Point2> route;
+        for (const auto& pose : original) route.push_back(point(pose));
+        return task_side_.opposes(route);
+      };
+      const auto route_cost = [&] {
+        std::vector<Point2> route;
+        for (const auto& pose : original) route.push_back(point(pose));
+        const auto samples = routeSamples(route, grid.getResolution() * .5, routeLength(route));
+        double score = 0.;
+        for (size_t i = 1; i < samples.size(); ++i) {
+          const auto middle = (samples[i-1] + samples[i]) * .5;
+          unsigned int x, y;
+          if (!search_grid_.worldToMap(middle.x, middle.y, x, y))
+            return std::numeric_limits<double>::infinity();
+          const auto cost = search_grid_.getCost(x, y);
+          score += norm(samples[i] - samples[i-1]) * std::min(253., 50. + .8 * cost);
+        }
+        return score;
+      };
+      constexpr double opposite_penalty = 1.30;
+      const auto solve_with_side = [&](double& score) {
+        // Use the same reference and cost field when comparing both routes.
+        const auto reference = observedReference(retained_suffix, grid.getResolution() * .5, feasible);
+        if (!solve(reference)) return false;
+        score = route_cost();
+        if (!opposite()) return true;
+
+        // Replan on the remembered side using today's grid, even when no
+        // segment of the old route survives as a continuity reference.
+        auto unrestricted = std::move(original);
+        auto clearance_mask = hard;
+        maskRouteRegion(hard, grid.getSizeInCellsX(), grid.getSizeInCellsY(), grid.getResolution(),
+                        {grid.getOriginX(), grid.getOriginY()},
+                        [&](Point2 p) { return task_side_.oppositeRegion(p); });
+        const bool same_side = feasible(point(start), allow_unknown_) &&
+                               feasible(point(goal), allow_unknown_) && solve(reference) && !opposite();
+        const double same_side_score = same_side ? route_cost() : std::numeric_limits<double>::infinity();
+        hard.swap(clearance_mask);
+        if (same_side && same_side_score <= opposite_penalty * score) {
+          score = same_side_score;
+          status("task side retained: replanned on current grid");
+        } else {
+          original = std::move(unrestricted);
+        }
+        return true;
+      };
+      double score = 0.;
       if (tracking_reserve_m_ > 0.) {
-        // Prefer a complete route with spare clearance before using the
-        // nominal mask, which remains the acceptance limit for start and goal.
         auto alternate_mask = mask(clearance + tracking_reserve_m_);
-        if (!alternate_mask.empty()) {
+        hard.swap(alternate_mask);
+        used_tracking_reserve = feasible(point(start), allow_unknown_) &&
+                                feasible(point(goal), allow_unknown_) && solve_with_side(score);
+        if (!used_tracking_reserve) {
+          original.clear();
           hard.swap(alternate_mask);
-          used_tracking_reserve = feasible(point(start), allow_unknown_) &&
-                                  feasible(point(goal), allow_unknown_) && solve();
-          if (!used_tracking_reserve) hard.swap(alternate_mask);
+        } else if (opposite()) {
+          // The extra tracking reserve must not by itself force a side change.
+          auto reserve_route = std::move(original);
+          hard.swap(alternate_mask);
+          double nominal_score = 0.;
+          if (solve_with_side(nominal_score) && !opposite() && nominal_score <= opposite_penalty * score) {
+            used_tracking_reserve = false;
+          } else {
+            hard.swap(alternate_mask);
+            original = std::move(reserve_route);
+          }
         }
       }
-      if (!used_tracking_reserve && !solve()) return reject(goal, "no valid traceback on the current cost field");
+      if (original.empty() && !used_tracking_reserve && !solve_with_side(score))
+        return reject(goal, "no valid traceback on the current cost field");
     } else if (!raw_ || !raw_->makePlan(start, goal, original) || original.empty()) {
       return false;
     }
     publish(raw_pub_,original);
-    if (cost_field_enabled_ && side_enabled_) {
-      std::vector<Point2> candidate;
-      for (const auto& pose : original) candidate.push_back(point(pose));
-      if (!straight_observed && retained_suffix.size() >= 2) {
-        retained_suffix.insert(retained_suffix.begin(), point(start));
-        if (task_side_.keep(candidate, routeLength(retained_suffix))) {
-          std::vector<geometry_msgs::PoseStamped> retained;
-          retained.reserve(retained_suffix.size());
-          for (const auto& p : retained_suffix) {
-            auto pose = start;
-            pose.pose.position.x = p.x;
-            pose.pose.position.y = p.y;
-            retained.push_back(pose);
-          }
-          retained.back() = original.back();
-          if (pathFeasible(retained, grid.getResolution() * .5, feasible)) {
-            plan = std::move(retained);
-            status("task side retained: opposite path below 25% advantage");
-            return deliver(goal, plan, epoch);
-          }
-        }
-      }
-      task_side_.accept(candidate);
-    }
     if(!enabled_ || original.size()<2) {
       plan=original;
       status("raw: disabled or stationary");
@@ -415,6 +448,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
       previous_goal_ = goal;
       previous_path_.clear();
       for (const auto& pose : path) previous_path_.push_back(point(pose));
+      if (side_enabled_) task_side_.accept(previous_path_);
     }
     publish(smooth_pub_, path);
     return true;
