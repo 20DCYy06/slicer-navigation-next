@@ -79,13 +79,28 @@ class OperatorServicesTest(unittest.TestCase):
         self.assertEqual(self.commands(), ["service start localization"])
         self.assertIn("模拟服务拒绝", self.panel.output.toPlainText())
 
-    def test_stop_button_requests_parking_through_operator(self):
+    def test_stop_button_requests_work_stop_through_operator(self):
         signal = getattr(self.panel, "stop_requested", None)
         self.assertIsNotNone(signal, "Missing operator stop request signal")
         spy = QtTest.QSignalSpy(signal)
         self.click("一键停止作业")
         self.assertEqual(len(spy), 1)
         self.assertEqual(self.commands(), [])
+
+    def test_vision_start_deduplicates_request_queued_during_status_refresh(self):
+        self.panel.enter()
+        self.assertTrue(self.panel.ensure_vision())
+        self.assertTrue(self.panel.ensure_vision())
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service start vision"])
+
+    def test_vision_start_failure_notifies_waiting_action(self):
+        (self.directory / "fail").write_text("service start vision")
+        failure = QtTest.QSignalSpy(self.panel.vision_start_failed)
+        self.assertTrue(self.panel.ensure_vision())
+        self.wait_idle()
+        self.assertEqual(len(failure), 1)
+        self.assertIn("模拟服务拒绝", self.panel.output.toPlainText())
 
     def test_stop_work_replaces_queued_navigation_start(self):
         self.click("启动导航")

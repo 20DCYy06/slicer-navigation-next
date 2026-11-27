@@ -32,7 +32,8 @@ if [[ -x "$control" ]] && "$control" installed; then
     fi
 fi
 if [[ ${1:-} == ui && -n ${SLICER_GRASP_INSTALL:-} ]]; then
-    source "${SLICER_GRASP_INSTALL%/}/setup.bash"
+    # Load the vision package without its build-time navigation underlay.
+    source "${SLICER_GRASP_INSTALL%/}/setup.bash" --local
     source "$release/install/setup.bash" --extend
 else
     source "$release/install/setup.bash"

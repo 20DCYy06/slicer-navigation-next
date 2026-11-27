@@ -30,6 +30,7 @@ STARTED_STATES = ("active", "activating")
 class ServicePanel(QtWidgets.QWidget):
     stop_requested = QtCore.pyqtSignal()
     navigation_stopped = QtCore.pyqtSignal()
+    vision_start_failed = QtCore.pyqtSignal(str)
 
     def __init__(self, executable):
         super().__init__(objectName="ServicePanel")
@@ -59,8 +60,8 @@ class ServicePanel(QtWidgets.QWidget):
         self._state_labels = {}
         for row, (role, label, detail) in enumerate((
             ("localization", "启动定位", "启动雷达、LIO 和感知。室外配置同时启动 RTK，配准由 WGS84 任务执行。"),
-            ("base", "启动底盘", "启动底盘服务，初始保持驻车。"),
-            ("navigation", "启动导航", "先启动定位，再启动导航。选择目标后使用「发车」。"),
+            ("base", "启动底盘", "启动底盘服务。"),
+            ("navigation", "启动导航", "先启动定位，再启动导航。"),
             ("vision", "启动视觉", "启动视觉服务，然后在视觉操作区选择抓取或释放。"),
         )):
             button = QtWidgets.QPushButton(label, objectName="WorkflowAction")
@@ -76,7 +77,7 @@ class ServicePanel(QtWidgets.QWidget):
         workflow.addWidget(aircraft, 4, 0)
         workflow.addWidget(QtWidgets.QLabel("未接入", objectName="WorkflowState"), 4, 1)
         self.stop_button = QtWidgets.QPushButton("一键停止作业", objectName="WorkflowStop")
-        self.stop_button.setToolTip("驻车并停止导航、视觉和定位，保留常驻底盘和 ROS Master。")
+        self.stop_button.setToolTip("取消作业，确认车辆停稳后停止导航、视觉和定位。")
         self.stop_button.clicked.connect(self.stop_requested.emit)
         workflow.addWidget(self.stop_button, 5, 0, 1, 2)
         layout.addLayout(workflow)
@@ -143,6 +144,20 @@ class ServicePanel(QtWidgets.QWidget):
         roles = ("localization", "navigation") if role == "navigation" else (role,)
         self._begin("start", roles)
 
+    def ensure_vision(self):
+        if not self.executable or self.stopping_work:
+            return False
+        command = ("start", "vision")
+        if (self.operation, self.running_role) == command or command in self._pending:
+            return True
+        if self.operation == "status":
+            self._pending.append(command)
+        elif self.operation is None:
+            self.start_work("vision")
+        else:
+            return False
+        return True
+
     def stop_work(self):
         if not self.executable or self.stopping_work:
             return
@@ -207,12 +222,14 @@ class ServicePanel(QtWidgets.QWidget):
                 self.output.appendPlainText("ROS Master 已重启，请重新打开界面。")
             if success and verb == "stop" and role in ("navigation", "base", "master"):
                 self.navigation_stopped.emit()
+            if not success and verb == "start" and role == "vision":
+                self.vision_start_failed.emit("视觉服务启动失败，请查看服务日志")
         else:
             self._states = dict.fromkeys(ROLES, "unavailable")
             self.output.appendPlainText(f"读取服务失败 · {output}")
 
         # A stop queued during another command still runs if that earlier command fails.
-        if not success and (not self.stopping_work or self._stop_step):
+        if not success and verb != "status" and (not self.stopping_work or self._stop_step):
             self._pending.clear()
         self.operation = self.running_role = None
         if self._pending:

@@ -11,7 +11,7 @@ tools/install_field_services.sh
 ./current/run service status
 ```
 
-安装是一次性操作。Jetson 的用户级 systemd 在开机时启动 `master` 和 `base`，底盘先进入 Hold。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。日常按需启动定位、导航及视觉。
+安装是一次性操作。Jetson 的用户级 systemd 在开机时启动 `master` 和 `base`。底盘默认处于非 Hold，等待有效控制指令，空闲时输出为零。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。日常按需启动定位、导航及视觉。
 
 在小车上运行 `./current/run ui`，然后点右侧「启动导航」。界面会先启动定位，再启动导航。即使通过 SSH 执行，窗口默认也打开在小车的 X11 桌面 `:0`。其他 X11 会话可用 `SLICER_UI_DISPLAY` 和 `SLICER_UI_XAUTHORITY` 指定。
 
@@ -23,15 +23,15 @@ tools/install_field_services.sh
 
 接口版 `interfaces-v1.0.0` 使用 `slicer_interfaces` 1.0.0。切换到这版发布时，从选定发布的同一个安装环境重新构建视觉与 BT，再启动车端和各客户端。用 `rosmsg md5 slicer_interfaces/UgvStatus` 核对各环境的消息指纹。
 
-更换发布前用 `./current/run service stop master` 取消活动任务并确认停车。待服务退出后切换 `current`，再用 `./current/run service start base` 启动，按需重新启动其他组件。Master 重启后重新打开界面与 BT 客户端。软件急停跨重启保留。清除急停前先断开实体驱动，停掉 `base` 后由负责人删除 `${XDG_STATE_HOME:-$HOME/.local/state}/slicer-field/estop`，重启底盘会停在 Hold。
+更换发布前用 `./current/run service stop master` 取消活动任务并确认停车。待服务退出后切换 `current`，再用 `./current/run service start base` 启动，按需重新启动其他组件。Master 重启后重新打开界面与 BT 客户端。软件急停跨重启保留。清除急停前先断开实体驱动，停掉 `base` 后由负责人删除 `${XDG_STATE_HOME:-$HOME/.local/state}/slicer-field/estop`，重启后从状态栏核对底盘和急停状态。
 
 ## 发目标、停车与录包
 
 Qt 现场界面左侧显示来自 `/ugv/display/map` 的实时观测栅格。右侧常驻 RTK、配准、任务、雷达、LIO 和底盘状态，并提供服务启动按钮及日志。「RTK」页可查看差分龄期和定位不确定度。定位服务包含雷达、LIO 和感知，户外配置还会启动 RTK 接收机。
 
-1. 选「2D Nav Goal」后点地图，或在「导航」页选「经纬度」并填写纬度、经度。目标会立即显示。用经纬度导航时，确认 RTK 显示 Fixed。「Waypoint 打点」用于查看 `map` 坐标。
-2. 确认周边安全后按「发车」。车辆处于驻车时，发车会先解除驻车，等车辆确认后再发送目标。
-3. 按「停车」取消界面发送的动作并请求驻车，查看「底盘驱动」状态是否已停稳。「一键停止作业」沿用车端停稳检查，并停止导航、视觉和定位服务。手柄 B 键是软件急停。需要立刻切断驱动时使用车上实体 Motor 开关。
+1. 确认周边安全后，选「2D Nav Goal」并点地图，界面会直接发送目标。手填 `map` 坐标或经纬度时，点「导航」发送。用经纬度导航时，确认 RTK 显示 Fixed。「Waypoint 打点」用于查看 `map` 坐标。
+2. 「导航」空闲时为红色，发送后变绿。再次点击会请求取消并变回红色。收到终态后可发送新目标。默认位置容差为 0.20 m，2D Nav Goal 和 WGS84 均在位置到达后停稳。
+3. 「一键停止作业」取消任务并确认停稳，再停止导航、视觉和定位服务。显式 Hold 和手柄 B 键的软件急停按现有方式生效。需要立刻切断驱动时使用车上实体 Motor 开关。
 4. 需记录时按「录包」，结束时按「停止录包」。默认目录为 `~/.local/share/slicer/field-data/`。
 
 ## 视觉伺服
@@ -43,7 +43,7 @@ Qt 现场界面左侧显示来自 `/ugv/display/map` 的实时观测栅格。右
 ./current/run ui
 ```
 
-导航到点后等车辆停稳。在「抓取」页按「抓取」或「释放」。如果显示驻车，先在该页按「解除驻车」。可用「取消抓取或释放」停止本次视觉动作。接口和顺序调用见 [BT 接入说明](INTERFACE.md)。
+导航到点后等车辆停稳。在「抓取」页按「抓取」或「释放」。需要时界面会启动视觉服务，等 Action 就绪后送出任务。按钮变绿表示启动或运行中，再按同一按钮取消，收到终态后可开始下一项任务。接口和顺序调用见 [BT 接入说明](INTERFACE.md)。
 
 ## 配套与回退
 
@@ -66,8 +66,8 @@ V1.9 回退同时恢复固件和软件发布。
 - 依赖导入、构建与封存命令见仓库根目录 `README.md`。
 - Mock 可用 `tools/build_candidate.sh --mock-only -j2` 构建。在独立 ROS Master 下从新
   `install/setup.bash` 加载环境，再运行 `roslaunch slicer_bringup ugv_mock.launch`。
-  同一环境可运行 `rosrun slicer_operator_ui operator_ui.py`。Mock 默认 Hold，
-  联调时按[接口说明](INTERFACE.md#配置与调用示例)解除 Hold 或注入故障。
+  同一环境可运行 `rosrun slicer_operator_ui operator_ui.py`。Mock 默认非 Hold，
+  联调时可按[接口说明](INTERFACE.md#配置与调用示例)注入故障。
 - 静态雷达排查时保持车身停稳，使用独立 ROS Master 启动仅采集定位及感知的入口。
   `roslaunch slicer_bringup ugv.launch start_lio:=true start_perception:=true`。
   输出稳定后用 `rosrun slicer_bringup record_run.py --perception-snapshot` 录制约 8 秒。

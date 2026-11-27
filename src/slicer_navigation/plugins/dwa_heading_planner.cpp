@@ -100,19 +100,19 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     command = geometry_msgs::Twist();
     if (!currentGoalMatchesPlan()) return true;
     if (aligned_) return cruise(command);
+    if (pending_plan_.empty()) return false;
     geometry_msgs::PoseStamped robot;
     if (!costmap_->getRobotPose(robot)) return false;
+    const double distance = distanceToGoal(robot);
+    if (!std::isfinite(distance)) return false;
+    if (distance <= min_distance_) {
+      if (!usePendingPlan()) return false;
+      aligned_ = true;
+      return cruise(command);
+    }
 
     const auto now = ros::WallTime::now().toSec();
     if (!std::isfinite(bearing_)) {
-      if (pending_plan_.empty()) return false;
-      const double distance = distanceToGoal(robot);
-      if (!std::isfinite(distance)) return false;
-      if (distance <= min_distance_) {
-        if (!usePendingPlan()) return false;
-        aligned_ = true;
-        return cruise(command);
-      }
       HeadingReference reference;
       if (!readHeadingReference(robot, reference)) return false;
       acquireHeading(std::move(reference), now);
