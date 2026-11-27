@@ -5,10 +5,12 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from actionlib_msgs.msg import GoalStatus
+from actionlib_msgs.msg import GoalStatus, GoalStatusArray
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped
 from PyQt5 import QtGui, QtWidgets
 import rospy
+from sensor_msgs.msg import NavSatFix, NavSatStatus
 from slicer_interfaces.msg import NavigateToPointResult, UgvStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/scripts"))
@@ -121,6 +123,81 @@ class OperatorDepartureTest(unittest.TestCase):
         self.status(hold=False, epoch=4)
         self.ui.client.send_goal.assert_not_called()
         self.ui.request_control.assert_called_with("hold")
+
+    def test_stop_services_cancels_a_pending_departure_before_stopping_units(self):
+        self.select()
+        self.ui.send_button.click()
+        departure = self.ui.departure
+        self.ui.services.stop_work = Mock(side_effect=lambda: self.assertTrue(departure.canceled.is_set()))
+
+        self.ui.services.stop_requested.emit()
+        self.ui.events.put(("departure_ack", (departure, True, "")))
+        self.status(hold=False, epoch=4)
+
+        self.ui.services.stop_work.assert_called_once_with()
+        self.ui.request_control.assert_called_with("hold")
+        self.ui.client.send_goal.assert_not_called()
+
+    def test_stopping_navigation_discards_queued_old_action_status(self):
+        self.select()
+        queued = GoalStatusArray()
+        queued.header.stamp = self.time
+        self.ui.services.navigation_stopped.emit()
+        self.ui.events.put(("navigation_status", queued))
+        self.ui.drain_events()
+        self.assertFalse(self.ui.send_button.isEnabled())
+        self.ui.request_control.assert_not_called()
+
+        self.time += rospy.Duration(.1)
+        queued.header.stamp = self.time
+        self.ui.events.put(("navigation_status", queued))
+        self.ui.drain_events()
+        self.assertTrue(self.ui.send_button.isEnabled())
+
+    def test_waypoint_displays_map_coordinates_without_replacing_target(self):
+        self.select()
+        selected = self.ui.preview
+        pose = PoseStamped()
+        pose.header.frame_id = "map"
+        pose.pose.position.x, pose.pose.position.y = 7.5, -3.25
+
+        self.ui.events.put(("waypoint_point", pose))
+        self.ui.drain_events()
+
+        self.assertIn("X 7.500 m，Y -3.250 m", self.ui.waypoint_text.text())
+        self.assertIs(self.ui.preview, selected)
+        self.ui.request_control.assert_not_called()
+        self.ui.client.send_goal.assert_not_called()
+
+    def test_sensor_status_expires_when_messages_stop(self):
+        self.ui.events.put(("scan_stamp", self.time))
+        self.ui.events.put(("lio_stamp", self.time))
+        self.ui.drain_events()
+        self.assertIn("就绪", self.ui.scan_text.text())
+        self.assertIn("就绪", self.ui.lio_text.text())
+
+        self.time += rospy.Duration(2)
+        self.ui.drain_events()
+        self.assertIn("等待新数据", self.ui.scan_text.text())
+        self.assertIn("等待新数据", self.ui.lio_text.text())
+
+    def test_rtk_readout_keeps_fixed_separate_from_fresh_corrections(self):
+        fix = NavSatFix(status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX))
+        fix.header.stamp = self.time
+        usable = KeyValue(key="fresh_rtk_usable", value="false")
+        quality = DiagnosticArray(status=[DiagnosticStatus(name="cup_gnss/receiver", values=[
+            usable, KeyValue(key="fix_valid", value="true"), KeyValue(key="fix_type", value="RTK fixed"),
+        ])])
+        quality.header.stamp = self.time
+        for event, msg in (("gnss", quality), ("sigma", quality), ("fix", fix)):
+            self.ui.events.put((event, msg))
+        self.ui.drain_events()
+        self.assertIn("Fixed", self.ui.rtk_headline.text())
+        self.assertIn("等待新鲜 RTK", self.ui.rtk_freshness.text())
+
+        usable.value = "true"
+        self.ui.drain_events()
+        self.assertIn("新鲜 RTK 可用", self.ui.rtk_freshness.text())
 
     def test_external_authority_change_blocks_departure(self):
         self.select()
