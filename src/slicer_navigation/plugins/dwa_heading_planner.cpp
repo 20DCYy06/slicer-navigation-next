@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 
 #include <angles/angles.h>
 #include <base_local_planner/goal_functions.h>
@@ -16,6 +17,7 @@
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
 #include <pluginlib/class_list_macros.h>
+#include <ros/param.h>
 #include <tf2/utils.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
@@ -29,6 +31,8 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     tf_ = tf;
     costmap_ = costmap;
     ros::NodeHandle nh("~/" + name);
+    xy_tolerance_param_ = nh.resolveName("xy_goal_tolerance");
+    yaw_tolerance_param_ = nh.resolveName("yaw_goal_tolerance");
     double rate, settle, timeout, kp, kd;
     nh.param("start_heading_rate", rate, .45);
     nh.param("start_heading_tolerance", tolerance_, .12);
@@ -71,6 +75,7 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
       goal_ = target;
       has_goal_ = true;
       clearAlignment();
+      readPositionOnlyTolerance();
       task_axis_.reset(point(plan.front()), point(target));
     }
     if (aligned_) return delegate_.setPlan(plan);
@@ -163,13 +168,28 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
 
  public:
   bool isGoalReached() override {
-    if (!currentGoalMatchesPlan() || !aligned_ || !delegate_.isGoalReached()) return false;
+    if (!currentGoalMatchesPlan()) return false;
+    geometry_msgs::PoseStamped robot;
+    const bool position_reached = position_only_tolerance_ > 0. &&
+        costmap_->getRobotPose(robot) && distanceToGoal(robot) <= position_only_tolerance_;
+    if (!position_reached && (!aligned_ || !delegate_.isGoalReached())) return false;
     has_goal_ = false;
     clearAlignment();
     return true;
   }
 
  private:
+  void readPositionOnlyTolerance() {
+    // Goal submission follows dynamic reconfigure. Read the committed values
+    // once per stamped goal so a replacement cannot inherit an old tolerance.
+    position_only_tolerance_ = 0.;
+    double yaw, xy;
+    if (ros::param::get(yaw_tolerance_param_, yaw) && std::isfinite(yaw) && yaw > kHeadingPi &&
+        ros::param::get(xy_tolerance_param_, xy) && std::isfinite(xy) && xy > 0.) {
+      position_only_tolerance_ = xy;
+    }
+  }
+
   bool usePendingPlan() {
     if (pending_plan_.empty()) return true;
     if (!delegate_.setPlan(pending_plan_)) return false;
@@ -372,6 +392,8 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
   double trans_stopped_vel_ = .025, theta_stopped_vel_ = .06;
   std::mutex goal_lock_;
   geometry_msgs::PoseStamped::ConstPtr current_goal_;
+  std::string xy_tolerance_param_, yaw_tolerance_param_;
+  double position_only_tolerance_ = 0.;
   double min_distance_ = .2, lookahead_ = 1.35, tolerance_ = .12;
   double approach_decel_ = .60, approach_response_ = .25;
   bool has_goal_ = false, aligned_ = false;
