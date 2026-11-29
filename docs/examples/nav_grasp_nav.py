@@ -5,15 +5,14 @@ import argparse
 import json
 import time
 
-import actionlib
-from actionlib.action_client import CommState
 from actionlib_msgs.msg import GoalStatus
 import rospy
 from slicer_interfaces.msg import (
-    NavigateToPointAction, NavigateToPointGoal, NavigateToPointResult, UgvStatus,
+    NavigateToPointResult,
 )
 
 from navigate import finite
+from slicer_client import UgvClient
 
 
 def wait_until(is_ready, timeout):
@@ -27,7 +26,7 @@ def wait_until(is_ready, timeout):
 
 def wait_for_stopped(latest, after):
     def ready():
-        status = latest[0]
+        status = latest()
         if status is None or status.header.stamp <= after:
             return False
         now = rospy.Time.now()
@@ -42,11 +41,9 @@ def wait_for_stopped(latest, after):
         raise RuntimeError("Fresh released, stopped and idle base status is unavailable")
 
 
-def run_goal(client, goal, label, timeout):
-    handle = client.send_goal(goal)
-
+def run_goal(call, label, timeout):
     def finished():
-        return handle.get_comm_state() == CommState.DONE
+        return call.done
 
     interrupted = False
     try:
@@ -54,11 +51,11 @@ def run_goal(client, goal, label, timeout):
     except KeyboardInterrupt:
         interrupted, completed = True, False
     if not completed:
-        handle.cancel()
+        call.cancel()
         wait_until(finished, 5.)
 
-    result = handle.get_result() if finished() else None
-    status = handle.get_goal_status()
+    result = call.outcome.result if finished() else None
+    status = call.outcome.state if finished() else GoalStatus.LOST
     fields = {"step": label, "action_status": status}
     if isinstance(result, NavigateToPointResult):
         fields.update(code=result.code, reason=result.reason,
@@ -78,12 +75,7 @@ def run_goal(client, goal, label, timeout):
 
 
 def navigate(client, coordinates, label, timeout):
-    goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
-                               timeout=rospy.Duration.from_sec(timeout))
-    goal.local_target.header.frame_id = "map"
-    goal.local_target.pose.position.x, goal.local_target.pose.position.y = coordinates
-    goal.local_target.pose.orientation.w = 1.
-    result = run_goal(client, goal, label, timeout + 5.)
+    result = run_goal(client.navigate_map(*coordinates, timeout=timeout), label, timeout + 5.)
     if result.code != NavigateToPointResult.SUCCESS or not (result.stop_valid and result.stopped):
         raise RuntimeError(f"{label} lacks successful arrival with measured stop")
 
@@ -99,44 +91,28 @@ def main():
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
 
-    try:
-        from slicer_visual_grasp.msg import GraspAction, GraspGoal
-    except ImportError:
-        parser.exit(1, "Load the slicer_visual_grasp install overlay before running this example.\n")
-
     rospy.init_node("slicer_nav_grasp_example", anonymous=True, disable_signals=True)
-    latest = [None]
-
-    def remember(status):
-        latest[0] = status
-
-    subscriber = rospy.Subscriber("/ugv/status", UgvStatus, remember, queue_size=1)
-    nav = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
-    grasp = actionlib.ActionClient("/ugv/grasp", GraspAction)
+    client = UgvClient()
+    latest = client.get_status
     try:
-        for client, name in ((nav, "/ugv/navigate"), (grasp, "/ugv/grasp")):
-            if not client.wait_for_server(rospy.Duration(5.)):
-                raise RuntimeError(f"{name} unavailable")
         wait_for_stopped(latest, rospy.Time.now())
-        navigate(nav, (args.arrival_x, args.arrival_y), "navigate_to_pick", args.timeout)
+        navigate(client, (args.arrival_x, args.arrival_y), "navigate_to_pick", args.timeout)
         wait_for_stopped(latest, rospy.Time.now())
-        picked = run_goal(grasp, GraspGoal(command=GraspGoal.PICK), "pick", args.timeout)
+        picked = run_goal(client.pick(), "pick", args.timeout)
         if not picked.success:
             raise RuntimeError("PICK did not succeed")
         wait_for_stopped(latest, rospy.Time.now())
-        released = run_goal(grasp, GraspGoal(command=GraspGoal.RELEASE), "release", args.timeout)
+        released = run_goal(client.release(), "release", args.timeout)
         if not released.success or released.needs_release:
             raise RuntimeError("RELEASE did not resolve the grasp state")
         wait_for_stopped(latest, rospy.Time.now())
-        navigate(nav, (args.next_x, args.next_y), "continue_navigation", args.timeout)
+        navigate(client, (args.next_x, args.next_y), "continue_navigation", args.timeout)
         return 0
     except KeyboardInterrupt:
         return 130
     except RuntimeError as exc:
         rospy.logerr("%s", exc)
         return 1
-    finally:
-        subscriber.unregister()
 
 
 if __name__ == "__main__":

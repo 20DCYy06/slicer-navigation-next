@@ -13,7 +13,6 @@ from threading import Thread
 import time
 from typing import Optional
 
-import actionlib
 from actionlib_msgs.msg import GoalStatus, GoalStatusArray
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseStamped
@@ -23,10 +22,13 @@ import rospy
 from sensor_msgs.msg import LaserScan, NavSatFix, NavSatStatus
 
 from slicer_interfaces.msg import (
-    NavigateToPointAction, NavigateToPointActionFeedback, NavigateToPointFeedback as Feedback,
+    NavigateToPointActionFeedback, NavigateToPointFeedback as Feedback,
     NavigateToPointGoal as Goal, NavigateToPointResult as Result, UgvStatus,
 )
 from slicer_interfaces.srv import MapToWgs84
+from slicer_air_ground_msgs.msg import V2State
+from slicer_client import UgvClient, UgvClientError
+from slicer_operator_ui.air_ground_control import AirGroundControl
 from slicer_operator_ui.map_panel import MapPanel
 from slicer_operator_ui.services import ServicePanel
 
@@ -320,8 +322,12 @@ class GraspPanel(QtWidgets.QWidget):
     def dispatch(self):
         self.start_deadline = None
         caption(self.details, "已发送视觉动作，等待结果")
-        self.client.send_goal(GraspGoal(command=self.command),
-                              done_cb=lambda state, result: self.events.put(("grasp_result", (state, result))))
+        try:
+            self.client.send_goal(GraspGoal(command=self.command),
+                                  done_cb=lambda state, result: self.events.put(("grasp_result", (state, result))))
+        except UgvClientError as error:
+            self.reset()
+            caption(self.details, str(error))
 
     def start_failed(self, reason):
         if self.start_deadline is not None:
@@ -440,11 +446,14 @@ class Operator(QtWidgets.QWidget):
         self.navigation_button.setObjectName("TaskAction")
         self.navigation_button.setToolTip("导航到已选目标，再次点击取消")
         self.record_button = button("录包", self.record, actions, 0, 1)
+        air_ground_button = button("空地通信", lambda: self.air_ground.toggle(), actions, 0, 2)
+        air_ground_button.setObjectName("AirGroundAction")
+        self.air_ground = AirGroundControl(air_ground_button, self.events)
         self.notice = message("等待车端服务")
         self.record_text = message()
         for row, widget in enumerate((self.notice, self.record_text), start=1):
             widget.setObjectName("OperatorNotice")
-            actions.addWidget(widget, row, 0, 1, 2)
+            actions.addWidget(widget, row, 0, 1, 3)
         self.record_text.hide()
         side.addLayout(actions)
 
@@ -540,14 +549,13 @@ class Operator(QtWidgets.QWidget):
         try:
             # The service panel remains available while the ROS Master is down.
             rospy.init_node("slicer_operator_ui", disable_signals=True)
-            nav = actionlib.SimpleActionClient("/ugv/navigate", NavigateToPointAction)
-            calibration = actionlib.SimpleActionClient("/ugv/calibrate_rtk", NavigateToPointAction)
-            grasp = actionlib.SimpleActionClient("/ugv/grasp", GraspAction) if GraspAction else None
+            sdk = UgvClient(server_timeout=0., status_cb=lambda value: self.events.put(("status", value)))
+            nav, calibration, grasp = sdk.navigation, sdk.calibration, sdk.grasp
             map_to_wgs84 = rospy.ServiceProxy("/ugv/map_to_wgs84", MapToWgs84)
             self.events.put(("ros", (nav, grasp, calibration, map_to_wgs84)))
             self.subscribers = []
             topics = [
-                ("/ugv/status", UgvStatus, "status"),
+                ("/air_ground/v2/state", V2State, "air_ground_state"),
                 ("/ugv/navigate/status", GoalStatusArray, "navigation_status"),
                 ("/ugv/calibrate_rtk/status", GoalStatusArray, "calibration_status"),
                 ("/ugv/navigate/feedback", NavigateToPointActionFeedback, "other_feedback"),
@@ -580,6 +588,9 @@ class Operator(QtWidgets.QWidget):
                 self.publish_preview(self.preview.local_target)
         except (ImportError, OSError, RuntimeError) as error:
             caption(self.map.canvas, f"RViz 无法加载 · {error}")
+        finally:
+            # RViz initializes roscpp and can replace the process SIGINT handler.
+            bind_exit_signals(QtWidgets.QApplication.instance())
 
     def update_buttons(self, *_args):
         drive_block = self.drive_blocked()
@@ -841,11 +852,18 @@ class Operator(QtWidgets.QWidget):
             pose.header.frame_id = goal.local_target.header.frame_id
             pose.header.stamp = rospy.Time.now()
             Thread(target=self.convert_navigation_target, args=(goal, pose), daemon=True).start()
-        self.client.send_goal(
-            goal,
-            done_cb=lambda state, result: self.events.put(("result", (state, result))),
-            feedback_cb=lambda value: self.events.put(("feedback", value)),
-        )
+        try:
+            self.client.send_goal(
+                goal,
+                done_cb=lambda state, result: self.events.put(("result", (state, result))),
+                feedback_cb=lambda value: self.events.put(("feedback", value)),
+            )
+        except UgvClientError as error:
+            self.active = False
+            self.navigation_goal = None
+            caption(self.details, str(error))
+            self.update_buttons()
+            return
         caption(self.details, "已发送导航目标")
         self.update_buttons()
 
@@ -866,11 +884,16 @@ class Operator(QtWidgets.QWidget):
             return
         goal = self.calibration_goal = Goal()
         self.calibration_finished = False
-        self.calibration_client.send_goal(
-            goal,
-            done_cb=lambda state, result: self.events.put(("calibration_result", (goal, state, result))),
-            feedback_cb=lambda value: self.events.put(("calibration_feedback", (goal, value))),
-        )
+        try:
+            self.calibration_client.send_goal(
+                goal,
+                done_cb=lambda state, result: self.events.put(("calibration_result", (goal, state, result))),
+                feedback_cb=lambda value: self.events.put(("calibration_feedback", (goal, value))),
+            )
+        except UgvClientError as error:
+            self.finish_calibration(str(error))
+            self.update_buttons()
+            return
         caption(self.calibration_text, "已请求开始配准")
         self.update_buttons()
 
@@ -1056,6 +1079,9 @@ class Operator(QtWidgets.QWidget):
                 self.ros_ready = True
                 caption(self.notice, "已连接车端")
                 self.connect_map()
+                QtCore.QTimer.singleShot(700, self.air_ground.start)
+            elif event == "air_ground_state":
+                self.air_ground.receive(value)
             elif event == "status":
                 self.base = value
             elif event == "navigation_status":
@@ -1145,6 +1171,7 @@ class Operator(QtWidgets.QWidget):
         self.record_text.setVisible(bool(self.record_text.text()))
         self.show_status()
         self.show_receiver()
+        self.air_ground.refresh()
         self.update_buttons()
         if rospy.is_shutdown():
             QtWidgets.QApplication.quit()
@@ -1154,6 +1181,7 @@ class Operator(QtWidgets.QWidget):
             return
         self.closed = True
         self.timer.stop()
+        self.air_ground.close()
         if self.waypoint is not None:
             self.waypoint.dialog.reject()
         self.cancel()
@@ -1170,10 +1198,14 @@ class Operator(QtWidgets.QWidget):
         event.accept()
 
 
-def main():
-    app = QtWidgets.QApplication(sys.argv[:1])
+def bind_exit_signals(app):
     signal.signal(signal.SIGINT, lambda *_args: app.quit())
     signal.signal(signal.SIGTERM, lambda *_args: app.quit())
+
+
+def main():
+    app = QtWidgets.QApplication(sys.argv[:1])
+    bind_exit_signals(app)
     window = Operator()
     window.showMaximized()
     try:

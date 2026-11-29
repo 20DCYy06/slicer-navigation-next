@@ -65,6 +65,7 @@ if [[ ${1:-} == ui ]]; then
         printf 'Cannot open X11 display %s with %s. Check the desktop login and X11 authorization.\n' "$DISPLAY" "$XAUTHORITY" >&2
         exit 1
     fi
+    export SLICER_AIR_GROUND_RUN="$release/install/lib/slicer_client/air_ground_bridge.py"
     export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
     if [[ -x "$control" ]]; then
         export SLICER_SERVICE_RUN="$release/run"
