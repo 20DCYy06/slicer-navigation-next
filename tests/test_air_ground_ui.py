@@ -33,14 +33,14 @@ class AirGroundUiTest(unittest.TestCase):
             time.sleep(.01)
         self.fail("Timed out waiting for Qt process")
 
-    def test_bridge_button_is_fourth_and_starts_red(self):
+    def test_bridge_button_is_fifth_and_starts_red(self):
         with patch.object(Operator, "connect_ros"):
             window = Operator()
         self.addCleanup(window.close)
         layout = window.sidebar.widget().layout()
         controls = [layout.itemAt(i).widget() for i in range(layout.count())
                     if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
-        self.assertIs(controls[3], window.air_ground.button)
+        self.assertIs(controls[4], window.air_ground.button)
         self.assertFalse(window.air_ground.button.property("dot_ready"))
 
     def test_green_red_restart_and_close_own_process(self):

@@ -38,6 +38,9 @@ except ImportError:
     GraspAction = GraspGoal = None
 
 
+FIELD_SERVICE_NAMES = {"rtk": "RTK", "localization": "雷达", "base": "底盘", "navigation": "导航"}
+
+
 PHASES = {
     Feedback.IDLE: "待命", Feedback.PREPARING: "准备定位", Feedback.PLANNING: "规划路线",
     Feedback.NAVIGATING: "行驶中", Feedback.VERIFYING: "确认到点", Feedback.STOPPING: "正在停车",
@@ -453,7 +456,7 @@ class Operator(QtWidgets.QWidget):
         self.record_text.hide()
         self.waypoint_text = self.notice
         self.service_buttons, self.service_menus = {}, {}
-        for role, label in (("rtk", "RTK"), ("base", "底盘"), ("navigation", "导航")):
+        for role, label in FIELD_SERVICE_NAMES.items():
             widget = self.field_button(
                 side, f"启动{label}", lambda _checked, key=role: self.open_service_control(key))
             self.service_buttons[role] = widget
@@ -675,7 +678,9 @@ class Operator(QtWidgets.QWidget):
         indicate_running(self.calibration_button, calibrating)
         indicate_running(self.record_button, self.recording_active)
         base_ready = bool(self.base and fresh(self.base.header.stamp) and self.base.base_online)
-        for role, ready in (("rtk", self.rtk_ready), ("base", base_ready), ("navigation", nav_available)):
+        lidar_ready = fresh(self.scan_stamp, 1.0) and fresh(self.lio_stamp, 1.0)
+        for role, ready in (("rtk", self.rtk_ready), ("localization", lidar_ready),
+                            ("base", base_ready), ("navigation", nav_available)):
             widget = self.service_buttons[role]
             active = self.services.running(role)
             enabled = bool(self.services.executable and not self.services.changing(role)
@@ -686,8 +691,9 @@ class Operator(QtWidgets.QWidget):
                               if active else "点击启动")
             widget.setEnabled(enabled)
             if manages_service:
-                name = "RTK" if role == "rtk" else "底盘"
-                caption(widget, f"{name} · 运行中 ▾" if active else f"启动{name}")
+                name = FIELD_SERVICE_NAMES[role]
+                status = "等待数据" if role == "localization" and not ready else "运行中"
+                caption(widget, f"{name} · {status} ▾" if active else f"启动{name}")
 
 
     def drive_blocked(self):

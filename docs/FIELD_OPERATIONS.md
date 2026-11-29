@@ -11,13 +11,15 @@ tools/install_field_services.sh
 ./current/run service status
 ```
 
-首次安装或发布新增服务时运行安装脚本。Jetson 开机启动 ROS Master、底盘、RTK 与雷达定位。雷达在系统时钟和配置网口就绪后启动。底盘默认处于非 Hold，等待有效控制指令，空闲时输出为零。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。日常按需启动导航及视觉。
+首次安装或发布新增服务时运行安装脚本。Jetson 开机启动 ROS Master、RTK、雷达定位、底盘和导航服务。雷达在系统时钟和配置网口就绪后启动。底盘默认处于非 Hold，等待有效控制指令，空闲时输出为零。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。视觉按需启动。
 
-在小车上运行 `./current/run ui`，右栏的六项操作直接启停 RTK、底盘、导航、车端空地通信、配准和录包。「启动导航」会先启动雷达和里程计。RTK 和底盘使用原有按钮。服务已运行时点击可选择「停止」或「重启」。即使通过 SSH 执行，窗口默认也打开在小车的 X11 桌面 `:0`。其他 X11 会话可用 `SLICER_UI_DISPLAY` 和 `SLICER_UI_XAUTHORITY` 指定。
+在小车上运行 `./current/run ui`，右栏提供 RTK、雷达、底盘、导航、车端空地通信、配准和录包操作。「启动导航」会先启动雷达和里程计。RTK、雷达和底盘各用一个按钮。服务已运行时点击可选择「停止」或「重启」。即使通过 SSH 执行，窗口默认也打开在小车的 X11 桌面 `:0`。其他 X11 会话可用 `SLICER_UI_DISPLAY` 和 `SLICER_UI_XAUTHORITY` 指定。
 
 终端也可以运行 `./current/run` 启动定位、室外 RTK 和导航。单独启动 RTK 用 `./current/run service start rtk`。
 
 统一入口是 `./current/run service <status|start|stop|restart|logs> [组件]`。组件为 `master`、`rtk`、`base`、`localization`、`navigation`、`vision`。例如 `./current/run service logs base` 查看底盘日志，`./current/run service stop navigation` 结束车端导航。车端服务和界面使用本机同一个 ROS Master，BT 从同一发布安装调用 [公开接口](INTERFACE.md)。
+
+`./current/run service status` 查看当前服务状态。`systemctl --user show slicer-field-master.service -p Wants` 核对四项开机服务。
 
 场地配置放在 `~/.config/slicer/services/field.env`。默认启用户外 WGS84、NTRIP 和配准后的 RTK 平移融合，速度上限为 0.80 m/s。`SLICER_OUTDOOR=false` 只用本地坐标。`SLICER_MOTION_CONFIG` 指向已确认的绝对路径 YAML 可选择实测档位。换车时用 `SLICER_GNSS_SERIAL_DEVICE`、`SLICER_GNSS_CONFIG` 和 `SLICER_NTRIP_CREDENTIALS_FILE` 指定 GNSS 配置。UM982 默认请求 1 Hz GST 用于停稳复核。
 
