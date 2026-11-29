@@ -68,6 +68,8 @@ case "$role" in
             gamepad_device:="${SLICER_GAMEPAD_DEVICE:-}" estop_marker:="$state/estop"
         ;;
     localization)
+        /usr/bin/python3 "$release/service/wait_lidar_ready.py" \
+            "$release/install/share/slicer_localization/config/MID360.json" "$release/release.json"
         exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false
         ;;
     rtk)

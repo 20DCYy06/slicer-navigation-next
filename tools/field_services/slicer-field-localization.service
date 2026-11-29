@@ -6,6 +6,8 @@ After=slicer-field-master.service
 [Service]
 Type=exec
 ExecStart=%h/.config/slicer/services/workspace/current/service/run_unit localization
+Restart=on-failure
+RestartSec=3s
 KillSignal=SIGINT
 KillMode=mixed
 TimeoutStopSec=20s

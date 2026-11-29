@@ -111,11 +111,11 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.events.put(("grasp_status", status))
         self.ui.drain_events()
 
-    def test_sidebar_has_six_primary_controls_in_requested_order(self):
+    def test_sidebar_has_seven_primary_controls_in_requested_order(self):
         layout = self.ui.sidebar.widget().layout()
         labels = [layout.itemAt(i).widget().text() for i in range(layout.count())
                   if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
-        self.assertEqual(labels, ["启动RTK", "启动底盘", "启动导航", "启动空地通信节点", "配准", "录包"])
+        self.assertEqual(labels, ["启动RTK", "启动雷达", "启动底盘", "启动导航", "启动空地通信节点", "配准", "录包"])
 
     def test_navigation_service_control_is_available_when_hold_is_active(self):
         with patch.object(self.ui.services, "executable", "/bin/true"):
@@ -138,6 +138,58 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.client.send_goal.call_args.kwargs["done_cb"](GoalStatus.PREEMPTED, None)
         self.ui.drain_events()
         self.assertTrue(button.isEnabled())
+
+    def test_field_service_buttons_offer_stop_and_restart_when_active(self):
+        self.ui.services.executable = "/fake/service/launcher"
+        self.ui.services._states.update(rtk="active", localization="active", base="active")
+        self.ui.update_buttons()
+        for role, label in (("rtk", "RTK"), ("localization", "雷达"), ("base", "底盘")):
+            button = self.ui.service_buttons[role]
+            menu = self.ui.service_menus[role]
+            self.assertIn("等待数据" if role == "localization" else "运行中", button.text())
+            with patch.object(menu, "popup") as popup:
+                button.click()
+                popup.assert_called_once()
+            self.assertEqual([action.text() for action in menu.actions()], [f"停止{label}", f"重启{label}"])
+            with patch.object(self.ui.services, "change_work") as request:
+                for action, verb in zip(menu.actions(), ("stop", "restart")):
+                    action.trigger()
+                    request.assert_called_with(role, verb)
+            if role == "localization":
+                self.assertFalse(button.property("dot_ready"))
+                self.ui.scan_stamp = self.ui.lio_stamp = self.time
+                self.ui.update_buttons()
+                self.assertTrue(button.property("dot_ready"))
+                self.assertIn("运行中", button.text())
+            self.ui.services._states[role] = "inactive"
+            self.ui.update_buttons()
+            self.assertEqual(button.text(), f"启动{label}")
+            with patch.object(self.ui.services, "change_work") as request:
+                button.click()
+                request.assert_called_once_with(role, "start")
+
+    def test_navigation_service_waiting_menu_and_stop_feedback(self):
+        self.ui.services.executable = "/fake/service/launcher"
+        self.ui.services._states["navigation"] = "active"
+        self.ui.nav_server_stamp = rospy.Time()
+        self.ui.update_buttons()
+        button = self.ui.service_buttons["navigation"]
+        self.assertEqual(button.text(), "导航 · 等待接口 ▾")
+        menu = self.ui.service_menus["navigation"]
+        with patch.object(menu, "popup") as popup:
+            button.click()
+            popup.assert_called_once()
+        self.assertEqual([action.text() for action in menu.actions()], ["停止导航", "重启导航"])
+        with patch.object(self.ui.services, "change_work") as request:
+            menu.actions()[0].trigger()
+            request.assert_called_once_with("navigation", "stop")
+
+        self.ui.services.operation, self.ui.services.running_role = "stop", "navigation"
+        self.ui.nav_server_stamp = self.time
+        self.ui.update_buttons()
+        self.assertEqual(button.text(), "导航 · 停止中…")
+        self.assertFalse(button.isEnabled())
+        self.assertEqual(self.ui.navigation_block, "导航服务正在切换")
 
     def test_navigation_button_resets_on_action_terminal(self):
         self.select()

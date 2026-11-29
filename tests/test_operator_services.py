@@ -77,6 +77,13 @@ class OperatorServicesTest(unittest.TestCase):
         self.wait_idle()
         self.assertEqual(self.commands(), ["service start rtk", "service stop rtk"])
 
+    def test_explicit_rtk_and_base_restarts_queue_through_status_refresh(self):
+        self.panel.enter()
+        self.panel.change_work("rtk", "restart")
+        self.panel.change_work("base", "restart")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service restart rtk", "service restart base"])
+
     def test_running_navigation_toggles_stop_without_stopping_localization(self):
         self.panel.enter()
         self.wait_idle()
@@ -144,6 +151,15 @@ class OperatorServicesTest(unittest.TestCase):
         self.stop_work()
         self.wait_idle()
         self.assertEqual(stopping, [True])
+
+    def test_navigation_restart_replaces_only_navigation_and_resets_readiness(self):
+        self.panel.enter()
+        self.wait_idle()
+        stopped = QtTest.QSignalSpy(self.panel.navigation_stopped)
+        self.panel.change_work("navigation", "restart")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service restart navigation"])
+        self.assertEqual(len(stopped), 1)
 
     def test_active_navigation_unit_waits_for_action_ready(self):
         self.panel.enter()
