@@ -121,7 +121,8 @@ class MuxNode:
         marker = rospy.get_param("~estop_marker", "")
         self.estop_marker = Path(marker) if marker else None
         if self.estop_marker is not None and self.estop_marker.exists():
-            self.policy.emergency(True, time.monotonic(), rospy.Time.now().to_sec())
+            # A past e-stop requires an explicit Release after restart.
+            self.policy.hold(time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
         self.guard = Guard(self.limits)
         self.guard_owner = None
@@ -222,7 +223,15 @@ class MuxNode:
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             self.refresh_driver(now, stamp)
-            return ControlResponse(*self.policy.release(now, stamp.to_sec()))
+            accepted, reason = self.policy.release(now, stamp.to_sec())
+            if accepted and self.estop_marker is not None:
+                try:
+                    self.estop_marker.unlink(missing_ok=True)
+                except OSError as error:
+                    self.policy.hold(now, stamp.to_sec())
+                    rospy.logerr("Cannot clear restart Hold marker %s: %s", self.estop_marker, error)
+                    return ControlResponse(False, "could not clear restart Hold marker")
+            return ControlResponse(accepted, reason)
 
     def authority(self, request):
         with self.lock:

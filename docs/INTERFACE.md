@@ -6,7 +6,7 @@ ROS1 Noetic。导航、视觉与 BT 统一使用 `slicer_interfaces` **1.0.0**�
 | --- | --- | --- | --- |
 | `/ugv/navigate` | `slicer_interfaces/NavigateToPointAction` | 发送本地 `map` 或 WGS84 目标。首个 WGS84 目标可触发配准准备。 | `SUCCEEDED`、`code=SUCCESS` 且 `stop_valid`、`stopped` 均为真表示到点停稳。取消本目标并等终态。失败读 `code`、`reason`。 |
 | `/ugv/status` | `slicer_interfaces/UgvStatus` | 订阅约 10 Hz 的车辆状态，含地图位姿、WGS84、ENU 航向、速度、GNSS、配准与当前目标。 | 用有效位和对应观测时间判断数据可用性。`last_goal_id`、`last_result_code` 描述最近终态。 |
-| `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发，急停独立处理。 |
+| `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发。软件急停在本次运行内锁存，重启底盘后恢复到 Hold，再显式解除 Hold。 |
 | `/ugv/cmd_vel/mission` | `geometry_msgs/TwistStamped` | 视觉等任务节点向常驻 Mux 发布 `base_link` 指令。`linear.x` 为 m/s，`angular.z` 为 rad/s，时间戳用本机 ROS 时间并递增。 | Mux 接受任务流时收回旧导航权。停发后指令在 0.25 秒内过期并归还任务速度权。BT 调抓取 Action 时由视觉节点管理该 Topic。 |
 | `/ugv/actuators/servo` | `slicer_interfaces/Servo` | 调用 C30D 通道 1，脉宽 500–2500 µs。视觉节点负责抓取流程中的升降。 | 读 `accepted`、`acknowledged` 和 `reason`。应答确认的是协议回执。 |
 | `/ugv/grasp` | `slicer_visual_grasp/GraspAction` | 发送 `command=1`（`PICK`）执行视觉对位及抓取，或 `command=2`（`RELEASE`）执行释放及按记录回升。 | `SUCCEEDED` 且 `success=true` 表示完成。失败读 `message`，需恢复或仍持物时读 `needs_release`。取消运行中的本目标，等待 `PREEMPTED` 及新的停稳状态。 |
