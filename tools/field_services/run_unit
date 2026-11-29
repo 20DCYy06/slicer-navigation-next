@@ -68,9 +68,12 @@ case "$role" in
             gamepad_device:="${SLICER_GAMEPAD_DEVICE:-}" estop_marker:="$state/estop"
         ;;
     localization)
-        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" \
-            gnss_config:="${SLICER_GNSS_CONFIG:-$HOME/.config/slicer/gnss.yaml}" \
-            gnss_serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00}" \
+        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false
+        ;;
+    rtk)
+        exec roslaunch --wait slicer_gnss gnss.launch \
+            config_file:="${SLICER_GNSS_CONFIG:-$HOME/.config/slicer/gnss.yaml}" \
+            serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00}" \
             ntrip:="${SLICER_NTRIP:-$outdoor}" \
             ntrip_credentials_file:="${SLICER_NTRIP_CREDENTIALS_FILE:-$HOME/.config/slicer/ntrip_credentials.json}" \
             um982_gst:="${SLICER_UM982_GST:-true}"

@@ -13,7 +13,14 @@ if [[ -x "$control" ]] && "$control" installed; then
             printf '%s\n' 'Managed services use ~/.config/slicer/services/field.env for launch settings.' >&2
             exit 2
         fi
+        settings="$HOME/.config/slicer/services/field.env"
+        if [[ -f "$settings" ]]; then
+            source "$settings"
+        fi
         "$control" start localization
+        if [[ ${SLICER_OUTDOOR:-true} == true ]]; then
+            "$control" start rtk
+        fi
         exec "$control" start navigation
     fi
     "$control" verify-ui
@@ -65,6 +72,7 @@ if [[ ${1:-} == ui ]]; then
         printf 'Cannot open X11 display %s with %s. Check the desktop login and X11 authorization.\n' "$DISPLAY" "$XAUTHORITY" >&2
         exit 1
     fi
+    export SLICER_AIR_GROUND_RUN="$release/install/lib/slicer_client/air_ground_bridge.py"
     export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
     if [[ -x "$control" ]]; then
         export SLICER_SERVICE_RUN="$release/run"

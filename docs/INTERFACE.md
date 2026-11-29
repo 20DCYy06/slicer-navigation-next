@@ -6,7 +6,7 @@ ROS1 Noetic。导航、视觉与 BT 统一使用 `slicer_interfaces` **1.0.0**�
 | --- | --- | --- | --- |
 | `/ugv/navigate` | `slicer_interfaces/NavigateToPointAction` | 发送本地 `map` 或 WGS84 目标。首个 WGS84 目标可触发配准准备。 | `SUCCEEDED`、`code=SUCCESS` 且 `stop_valid`、`stopped` 均为真表示到点停稳。取消本目标并等终态。失败读 `code`、`reason`。 |
 | `/ugv/status` | `slicer_interfaces/UgvStatus` | 订阅约 10 Hz 的车辆状态，含地图位姿、WGS84、ENU 航向、速度、GNSS、配准与当前目标。 | 用有效位和对应观测时间判断数据可用性。`last_goal_id`、`last_result_code` 描述最近终态。 |
-| `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发，急停独立处理。 |
+| `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发。软件急停在本次运行内锁存，重启底盘后恢复到 Hold，再显式解除 Hold。 |
 | `/ugv/cmd_vel/mission` | `geometry_msgs/TwistStamped` | 视觉等任务节点向常驻 Mux 发布 `base_link` 指令。`linear.x` 为 m/s，`angular.z` 为 rad/s，时间戳用本机 ROS 时间并递增。 | Mux 接受任务流时收回旧导航权。停发后指令在 0.25 秒内过期并归还任务速度权。BT 调抓取 Action 时由视觉节点管理该 Topic。 |
 | `/ugv/actuators/servo` | `slicer_interfaces/Servo` | 调用 C30D 通道 1，脉宽 500–2500 µs。视觉节点负责抓取流程中的升降。 | 读 `accepted`、`acknowledged` 和 `reason`。应答确认的是协议回执。 |
 | `/ugv/grasp` | `slicer_visual_grasp/GraspAction` | 发送 `command=1`（`PICK`）执行视觉对位及抓取，或 `command=2`（`RELEASE`）执行释放及按记录回升。 | `SUCCEEDED` 且 `success=true` 表示完成。失败读 `message`，需恢复或仍持物时读 `needs_release`。取消运行中的本目标，等待 `PREEMPTED` 及新的停稳状态。 |
@@ -75,3 +75,43 @@ source install/setup.bash --extend
 在独立 ROS Master 下用 `roslaunch slicer_bringup ugv_mock.launch` 联调导航。组合示例须加载视觉安装环境，再以 `vision:=true` 启动 Mock。Mock 默认非 Hold，地理位置和 ENU 航向有效位保持为假。
 
 Mock 可在运行中设置 `/ugv_mock/fault`，例如 `rosparam set /ugv_mock/fault gnss_loss`。支持 `none`、`hold`、`estop`、`manual_override`、`base_fault`、`gnss_loss`、`path_failure`、`stop_unconfirmed`。用 `none` 清除故障，再按需要显式 Release。该入口仅用于 BT 软件测试。
+
+## 统一 Python 客户端
+
+加载导航发布安装。要执行视觉动作，同时加载匹配的视觉安装。在调用程序自己的 ROS 节点中创建一个客户端。
+
+```python
+import rospy
+from slicer_client import UgvClient
+
+rospy.init_node("vehicle_task")
+client = UgvClient(server_timeout=3., result_timeout=125.)
+status = client.get_status()  # 缺失或过期时为 None
+goal = client.navigate_map(x, y, yaw=None)  # 已确认的现场目标，单位 m
+# 可在 BT 的后续 tick 检查 goal.done 和 goal.outcome。
+```
+
+| API | 用途 |
+| --- | --- |
+| `navigate_map(x, y, yaw=None, wait=False)` | 本地地图导航。 |
+| `navigate_wgs84(lat, lon, wait=False, verify=False)` | 经纬度导航，可显式要求地理到点复核。 |
+| `calibrate_rtk(wait=False)` | 调用已经启用的独立配准 Action。 |
+| `pick(wait=False)`、`release(wait=False)` | 视觉动作，需要匹配的视觉安装和服务端。 |
+| `cancel_current()` | 只取消此客户端最近派发且仍活动的目标。 |
+| `get_status()` | 返回新鲜的 `UgvStatus` 或 `None`。 |
+
+默认返回可轮询的 `GoalCall`，`wait=True` 返回 `Outcome(state, result)`。到点和抓取仍按上文各自的 Action 结果判断。服务器不可用或等待终态超时抛出 `UgvClientError`。等待超时只请求取消当前发送的目标，调用者应核对新鲜的停稳状态。
+
+## 空地 typed V2 接入
+
+`./current/run ui` 连接 ROS 后启动 `/slicer_air_ground_bridge`。右下角「空地通信」绿色表示节点运行。飞机未上线时可照常操作本地功能。按钮可停启。关闭 UI 会退出它启动的桥接。已存在的桥接直接复用。
+
+消息契约与飞机组 AG_Client `bd6f04c` 的 typed V2 一致。将飞机网关的 `/air_ground/v2/command` 接到同一 ROS Master，双 Master 时在电台网络上同步相同话题。
+
+| 话题 | 用途 |
+| --- | --- |
+| `/air_ground/v2/command` | `slicer_air_ground_msgs/V2Command` 的 `SET_TARGET` 派发一个 WGS84 目标并要求停稳地理复核，`STOP` 只取消匹配的本桥接目标。每次只接收一个活动飞机任务。其它操作回执拒绝。 |
+| `/air_ground/v2/state` | `slicer_air_ground_msgs/V2State` 的 `last_command` 回报命令受理。任务只在 Action 成功且停稳时进入 `COMPLETED`。取消停稳为 `STOPPED`，失败为 `BLOCKED` 并附原因。 |
+| `/air_ground/v2/ugv_status` | 转发新鲜的 `slicer_interfaces/UgvStatus` 原始快照。需要整帧时将此话题加入双 Master 白名单，飞机端加载同签名的 `slicer_interfaces`。 |
+
+在车机本地已有任务、Hold、急停或人工接管时拒绝飞机导航请求。关闭桥接会请求取消它自己的活动导航目标。车辆停稳由导航终态和新鲜底盘状态确认。

@@ -7,6 +7,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 
 ROLES = {
     "master": "ROS Master",
+    "rtk": "RTK",
     "base": "底盘",
     "localization": "定位",
     "navigation": "导航",
@@ -27,10 +28,26 @@ MUTATIONS = ("start", "stop", "restart")
 STARTED_STATES = ("active", "activating")
 
 
+def indicate_running(button, running):
+    if button.property("dot_ready") == running:
+        return
+    dot = QtGui.QPixmap(14, 14)
+    dot.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(dot)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    painter.setPen(QtCore.Qt.NoPen)
+    painter.setBrush(QtGui.QColor("#47d79b" if running else "#ef7b82"))
+    painter.drawEllipse(2, 2, 10, 10)
+    painter.end()
+    button.setIcon(QtGui.QIcon(dot))
+    button.setProperty("dot_ready", running)
+
+
 class ServicePanel(QtWidgets.QWidget):
     stop_requested = QtCore.pyqtSignal()
     navigation_stopped = QtCore.pyqtSignal()
     vision_start_failed = QtCore.pyqtSignal(str)
+    command_failed = QtCore.pyqtSignal(str)
 
     def __init__(self, executable):
         super().__init__(objectName="ServicePanel")
@@ -72,10 +89,6 @@ class ServicePanel(QtWidgets.QWidget):
             self._state_labels[role] = state
             workflow.addWidget(button, row, 0)
             workflow.addWidget(state, row, 1)
-        aircraft = QtWidgets.QLabel("飞机通信 V1 / V2", objectName="WorkflowAircraft")
-        aircraft.setToolTip("当前版本未接入飞机通信。")
-        workflow.addWidget(aircraft, 4, 0)
-        workflow.addWidget(QtWidgets.QLabel("未接入", objectName="WorkflowState"), 4, 1)
         self.stop_button = QtWidgets.QPushButton("一键停止作业", objectName="WorkflowStop")
         self.stop_button.setToolTip("取消作业，确认车辆停稳后停止导航、视觉和定位。")
         self.stop_button.clicked.connect(self.stop_requested.emit)
@@ -139,6 +152,26 @@ class ServicePanel(QtWidgets.QWidget):
         if ready != self._navigation_ready:
             self._navigation_ready = ready
             self._display()
+
+    def running(self, role):
+        return self._states.get(role) == "active"
+
+    def changing(self, role):
+        return ((self.operation in MUTATIONS and self.running_role == role)
+                or any(pending_role == role for _, pending_role in self._pending))
+
+    def toggle_work(self, role):
+        if not self.executable or self.stopping_work or self.changing(role):
+            return
+        if self.running(role):
+            commands = [("stop", role)]
+        else:
+            commands = [("start", role)]
+            if role == "navigation":
+                commands.insert(0, ("start", "localization"))
+        self._pending.extend(commands)
+        if self.operation is None:
+            self._next_command()
 
     def start_work(self, role):
         roles = ("localization", "navigation") if role == "navigation" else (role,)
@@ -214,10 +247,14 @@ class ServicePanel(QtWidgets.QWidget):
                     notices.append(line)
             self.states.setToolTip("\n".join(notices))
         elif verb != "status":
+            if success and verb in MUTATIONS:
+                self._states[role] = "inactive" if verb == "stop" else "active"
             result = "完成" if success else "失败"
             self.output.appendPlainText(f"{ROLES[role]} · {VERBS[verb]}{result}")
             if output:
                 self.output.appendPlainText(output)
+            if not success:
+                self.command_failed.emit(f"{ROLES[role]}{VERBS[verb]}失败 · {output}")
             if success and verb == "restart" and role == "master":
                 self.output.appendPlainText("ROS Master 已重启，请重新打开界面。")
             if success and verb == "stop" and role in ("navigation", "base", "master"):
