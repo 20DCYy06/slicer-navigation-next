@@ -452,10 +452,16 @@ class Operator(QtWidgets.QWidget):
         self.record_text.setObjectName("OperatorNotice")
         self.record_text.hide()
         self.waypoint_text = self.notice
-        self.service_buttons = {}
-        for role, label in (("rtk", "启动RTK"), ("base", "启动底盘"), ("navigation", "启动导航")):
-            self.service_buttons[role] = self.field_button(
-                side, label, lambda _checked, name=role: self.services.toggle_work(name))
+        self.service_buttons, self.service_menus = {}, {}
+        for role, label in (("rtk", "RTK"), ("base", "底盘"), ("navigation", "导航")):
+            widget = self.field_button(
+                side, f"启动{label}", lambda _checked, key=role: self.open_service_control(key))
+            self.service_buttons[role] = widget
+            if role != "navigation":
+                menu = QtWidgets.QMenu(widget)
+                menu.addAction(f"停止{label}", lambda _checked=False, key=role: self.services.change_work(key, "stop"))
+                menu.addAction(f"重启{label}", lambda _checked=False, key=role: self.services.change_work(key, "restart"))
+                self.service_menus[role] = menu
         air_ground_button = self.field_button(side, "启动空地通信节点", lambda: self.air_ground.toggle())
         self.air_ground = AirGroundControl(air_ground_button, self.events)
         self.calibration_button = self.field_button(side, "配准", self.toggle_calibration)
@@ -495,6 +501,13 @@ class Operator(QtWidgets.QWidget):
         indicate_running(widget, False)
         sidebar.addWidget(widget)
         return widget
+
+    def open_service_control(self, role):
+        if role in self.service_menus and self.services.running(role):
+            button = self.service_buttons[role]
+            self.service_menus[role].popup(button.mapToGlobal(QtCore.QPoint(0, button.height())))
+        else:
+            self.services.toggle_work(role)
 
     def open_tools_menu(self, position):
         menu = QtWidgets.QMenu()
@@ -664,9 +677,17 @@ class Operator(QtWidgets.QWidget):
         base_ready = bool(self.base and fresh(self.base.header.stamp) and self.base.base_online)
         for role, ready in (("rtk", self.rtk_ready), ("base", base_ready), ("navigation", nav_available)):
             widget = self.service_buttons[role]
-            indicate_running(widget, ready and self.services.running(role))
-            widget.setToolTip("点击停止" if self.services.running(role) else "点击启动")
-            widget.setEnabled(bool(self.services.executable and not self.services.changing(role)))
+            active = self.services.running(role)
+            enabled = bool(self.services.executable and not self.services.changing(role)
+                           and not self.services.stopping_work)
+            indicate_running(widget, ready and active)
+            manages_service = role in self.service_menus
+            widget.setToolTip(("点击选择停止或重启" if manages_service else "点击停止")
+                              if active else "点击启动")
+            widget.setEnabled(enabled)
+            if manages_service:
+                name = "RTK" if role == "rtk" else "底盘"
+                caption(widget, f"{name} · 运行中 ▾" if active else f"启动{name}")
 
 
     def drive_blocked(self):

@@ -77,6 +77,13 @@ class OperatorServicesTest(unittest.TestCase):
         self.wait_idle()
         self.assertEqual(self.commands(), ["service start rtk", "service stop rtk"])
 
+    def test_explicit_rtk_and_base_restarts_queue_through_status_refresh(self):
+        self.panel.enter()
+        self.panel.change_work("rtk", "restart")
+        self.panel.change_work("base", "restart")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service restart rtk", "service restart base"])
+
     def test_running_navigation_toggles_stop_without_stopping_localization(self):
         self.panel.enter()
         self.wait_idle()

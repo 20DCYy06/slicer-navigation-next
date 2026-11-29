@@ -26,4 +26,5 @@ fi
 install -m 0644 "$services"/slicer-field-*.service "$units/"
 systemctl --user daemon-reload
 systemctl --user enable slicer-field-master.service slicer-field-base.service
+systemctl --user add-wants slicer-field-master.service slicer-field-localization.service slicer-field-rtk.service
 printf '%s\n' 'Boot units installed. Start now with ./current/run service start master.'

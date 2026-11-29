@@ -11,9 +11,9 @@ tools/install_field_services.sh
 ./current/run service status
 ```
 
-首次安装或发布新增服务时运行安装脚本。Jetson 的用户级 systemd 在开机时启动 `master` 和 `base`。底盘默认处于非 Hold，等待有效控制指令，空闲时输出为零。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。日常按需启动定位、导航及视觉。
+首次安装或发布新增服务时运行安装脚本。Jetson 开机启动 ROS Master、底盘、RTK 与雷达定位。雷达在系统时钟和配置网口就绪后启动。底盘默认处于非 Hold，等待有效控制指令，空闲时输出为零。新装车辆若尚未启用用户驻留，由管理员执行 `sudo loginctl enable-linger "$USER"`。日常按需启动导航及视觉。
 
-在小车上运行 `./current/run ui`，右栏的六个按钮直接启停 RTK、底盘、导航、车端空地通信、配准和录包。「启动导航」会先启动雷达和里程计。经纬度任务另点「启动RTK」。即使通过 SSH 执行，窗口默认也打开在小车的 X11 桌面 `:0`。其他 X11 会话可用 `SLICER_UI_DISPLAY` 和 `SLICER_UI_XAUTHORITY` 指定。
+在小车上运行 `./current/run ui`，右栏的六项操作直接启停 RTK、底盘、导航、车端空地通信、配准和录包。「启动导航」会先启动雷达和里程计。RTK 和底盘使用原有按钮。服务已运行时点击可选择「停止」或「重启」。即使通过 SSH 执行，窗口默认也打开在小车的 X11 桌面 `:0`。其他 X11 会话可用 `SLICER_UI_DISPLAY` 和 `SLICER_UI_XAUTHORITY` 指定。
 
 终端也可以运行 `./current/run` 启动定位、室外 RTK 和导航。单独启动 RTK 用 `./current/run service start rtk`。
 

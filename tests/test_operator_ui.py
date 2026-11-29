@@ -139,6 +139,29 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.drain_events()
         self.assertTrue(button.isEnabled())
 
+    def test_existing_rtk_and_base_buttons_offer_stop_and_restart_when_active(self):
+        self.ui.services.executable = "/fake/service/launcher"
+        self.ui.services._states.update(rtk="active", base="active")
+        self.ui.update_buttons()
+        for role, label in (("rtk", "RTK"), ("base", "底盘")):
+            button = self.ui.service_buttons[role]
+            menu = self.ui.service_menus[role]
+            self.assertIn("运行中", button.text())
+            with patch.object(menu, "popup") as popup:
+                button.click()
+                popup.assert_called_once()
+            self.assertEqual([action.text() for action in menu.actions()], [f"停止{label}", f"重启{label}"])
+            with patch.object(self.ui.services, "change_work") as request:
+                for action, verb in zip(menu.actions(), ("stop", "restart")):
+                    action.trigger()
+                    request.assert_called_with(role, verb)
+            self.ui.services._states[role] = "inactive"
+            self.ui.update_buttons()
+            self.assertEqual(button.text(), f"启动{label}")
+            with patch.object(self.ui.services, "change_work") as request:
+                button.click()
+                request.assert_called_once_with(role, "start")
+
     def test_navigation_button_resets_on_action_terminal(self):
         self.select()
         button = self.ui.navigation_button

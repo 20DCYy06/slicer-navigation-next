@@ -72,7 +72,8 @@ case "$action" in
         fi
         target_state=$(systemctl --user show -p ActiveState --value "$target")
         if [[ "$action" != start && "$target_state" =~ ^(active|activating|reloading)$ ]] &&
-                systemctl --user is-active --quiet slicer-field-base.service; then
+                systemctl --user is-active --quiet slicer-field-base.service &&
+                { [[ "$role" != rtk ]] || systemctl --user is-active --quiet slicer-field-navigation.service; }; then
             [[ -f "$pin" ]] || error 'Cannot identify the active base release to confirm a safe stop.'
             active_release=$(<"$pin")
             (

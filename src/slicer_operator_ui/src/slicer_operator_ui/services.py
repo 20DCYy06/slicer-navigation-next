@@ -161,15 +161,14 @@ class ServicePanel(QtWidgets.QWidget):
                 or any(pending_role == role for _, pending_role in self._pending))
 
     def toggle_work(self, role):
+        self.change_work(role, "stop" if self.running(role) else "start")
+
+    def change_work(self, role, verb):
         if not self.executable or self.stopping_work or self.changing(role):
             return
-        if self.running(role):
-            commands = [("stop", role)]
-        else:
-            commands = [("start", role)]
-            if role == "navigation":
-                commands.insert(0, ("start", "localization"))
-        self._pending.extend(commands)
+        if verb == "start" and role == "navigation":
+            self._pending.append(("start", "localization"))
+        self._pending.append((verb, role))
         if self.operation is None:
             self._next_command()
 
