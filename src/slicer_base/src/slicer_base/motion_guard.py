@@ -5,6 +5,8 @@ Source is slicer-ugv 34e599365da1f8a79b034d447649d0f43049754f.
 
 import math
 
+from .velocity_mux import ZERO
+
 
 class MotionLimits:
     def __init__(self, settings):
@@ -15,6 +17,16 @@ class MotionLimits:
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
+        for name, default in (("soft_decel_mps2", .30),
+                              ("guard_reaction_sec", .25),
+                              ("guard_hard_stop_m", .40)):
+            value = float(settings.get(name, default))
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+            setattr(self, name, value)
+        self.guard_soft_frames = settings.get("guard_soft_frames", 2)
+        if type(self.guard_soft_frames) is not int or self.guard_soft_frames not in (2, 3):
+            raise ValueError("guard_soft_frames must be 2 or 3")
         vertices = settings["footprint"]
         if len(vertices) < 3 or any(len(point) != 2 for point in vertices):
             raise ValueError("footprint requires at least three planar vertices")
@@ -44,6 +56,110 @@ class MotionLimits:
         linear, lateral, angular = twist
         return max(.8, math.hypot(linear, lateral) / self.linear_braking_mps2 + timeout,
                    abs(angular) / self.angular_acceleration_rps2 + timeout)
+
+    def guard_lookahead(self, speed):
+        return (self.guard_hard_stop_m + speed ** 2 / (2 * self.soft_decel_mps2)
+                + speed * self.guard_reaction_sec)
+
+    def braking_distance(self, speed):
+        return speed ** 2 / (2 * self.linear_braking_mps2) + speed * self.guard_reaction_sec
+
+    def braking_speed(self, distance):
+        # Invert braking_distance() to bound the command, independently of LIO speed.
+        deceleration = self.linear_braking_mps2
+        reaction = deceleration * self.guard_reaction_sec
+        return math.sqrt(reaction ** 2 + 2 * deceleration * distance) - reaction
+
+
+class MotionGuard:
+    def __init__(self, limits):
+        self.limits = limits
+        self.reset()
+
+    def reset(self):
+        self.grid_stamp = None
+        self.blocked_frames = 0
+
+    def sensor_stale(self, reason):
+        self.reset()
+        return ZERO, f"HARD_STOP SENSOR_STALE d_free=n/a cap=0.000 m/s ({reason})"
+
+    def _hard_stop(self, distance, reason):
+        self.reset()
+        return ZERO, f"HARD_STOP d_free={distance:.3f} m cap=0.000 m/s ({reason})"
+
+    def _clearance(self, pose, twist, grid):
+        linear, lateral, angular = twist
+        speed = math.hypot(linear, lateral)
+        if not speed:
+            # Keep the existing angular stop horizon for turns in place.
+            horizon = self.limits.horizon(twist, .5) if angular else 0.
+            collision = swept_collision_time(pose, 0., angular, self.limits.footprint, grid, horizon)
+            return math.inf if collision is None else 0.
+
+        distance = max(self.limits.guard_lookahead(speed), self.limits.braking_distance(speed))
+        # Parameterize by arc length, or by angle if a tight turn completes a
+        # revolution within the horizon. Neither divides distance by tiny speeds.
+        if abs(angular) * distance > math.tau * speed:
+            scale, horizon = abs(angular), math.tau
+        else:
+            scale, horizon = speed, distance
+        collision = swept_collision_time(pose, linear / scale, angular / scale,
+                                         self.limits.footprint, grid, horizon, lateral=lateral / scale)
+        return math.inf if collision is None else collision * (speed / scale)
+
+    def command(self, requested, previous, dt, pose, observed, grid, grid_stamp):
+        if requested == ZERO:
+            self.reset()
+            return ZERO, ""
+        if grid is None or grid_stamp is None or pose is None or observed is None:
+            return self.sensor_stale("Guard requires fresh local costmap, base TF and LIO")
+
+        requested = self.limits.clip(requested)
+        output = self.limits.output(requested, previous, dt)
+        requested_twist = requested[0], 0., requested[1]
+        output_twist = output[0], 0., output[1]
+        clearances = {}
+        for name, twist in (("observed", observed), ("requested", requested_twist), ("output", output_twist)):
+            if twist not in clearances:
+                clearances[twist] = self._clearance(pose, twist, grid)
+            distance = clearances[twist]
+            if distance <= self.limits.guard_hard_stop_m:
+                return self._hard_stop(distance, f"CLOSE_OBSTACLE {name} footprint")
+            if name == "observed" and distance <= self.limits.braking_distance(math.hypot(*observed[:2])):
+                return self._hard_stop(distance, "observed motion exceeds physical braking budget")
+
+        distance = min((clearance for twist, clearance in clearances.items()
+                        if clearance <= self.limits.guard_lookahead(math.hypot(*twist[:2]))),
+                       default=math.inf)
+        if math.isinf(distance):
+            self.blocked_frames = 0
+        elif self.grid_stamp is None or grid_stamp > self.grid_stamp:
+            self.blocked_frames = min(self.blocked_frames + 1, self.limits.guard_soft_frames)
+        self.grid_stamp = grid_stamp
+
+        speed = abs(output[0])
+        target = speed
+        reason = ""
+        if self.blocked_frames >= self.limits.guard_soft_frames:
+            deceleration = self.limits.soft_decel_mps2
+            cap = math.sqrt(2 * deceleration * (distance - self.limits.guard_hard_stop_m))
+            target = min(target, max(cap, abs(previous[0]) - deceleration * dt))
+            if target < speed:
+                reason = f"SOFT_CAP d_free={distance:.3f} m cap={cap:.3f} m/s (APPROACH_OBSTACLE)"
+
+        # A high command is not observed motion. Bound the candidate even on one
+        # map frame when publishing it would exceed the known braking budget.
+        output_distance = clearances[output_twist]
+        physical_cap = self.limits.braking_speed(output_distance)
+        if target > physical_cap:
+            target = physical_cap
+            reason = (f"SOFT_CAP d_free={output_distance:.3f} m cap={physical_cap:.3f} m/s "
+                      "(physical braking budget)")
+        if target < speed:
+            # Keep the checked curvature when reducing linear speed.
+            output = (target / speed * output[0], target / speed * output[1])
+        return output, reason
 
 
 def intersect(a, b):
@@ -96,25 +212,50 @@ def body_twist_between(start, end, dt):
     return (c*dx + s*dy) / duration, (c*dy - s*dx) / duration, angle / dt
 
 
-def swept_clear(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
-                lateral=0.):
-    extent = max(math.hypot(*p) for p in footprint)
-    # Sample translation and the rotating footprint edge at half a cell or less.
-    speed = math.hypot(v, lateral) + abs(w) * extent
-    dt = min(0.1, grid['resolution'] / (2 * speed)) if speed else 0.1
+def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
+                         lateral=0.):
+    """Return a conservative time to first footprint collision, or None."""
+    extent = max(math.hypot(*point) for point in footprint)
+    edge_speed = math.hypot(v, lateral) + abs(w) * extent
+    turning = abs(w) >= 1e-9
+    if turning:
+        # A constant body-frame twist revisits the same poses every revolution.
+        horizon = min(horizon, math.tau / abs(w))
+    # Bound both translation and motion of the rotating edge to half a cell.
+    dt = min(.1, grid["resolution"] / (2 * edge_speed)) if edge_speed else .1
     steps = max(1, math.ceil(horizon / dt))
     x, y, yaw = pose
-    for step in range(steps + 1):
-        t = horizon * step / steps
-        if abs(w) < 1e-9:
-            c, s = math.cos(yaw), math.sin(yaw)
-            p = (x + t * (v*c - lateral*s), y + t * (v*s + lateral*c), yaw)
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def clear(t):
+        if turning:
+            end_yaw = yaw + w * t
+            dsin = math.sin(end_yaw) - s
+            dcos = math.cos(end_yaw) - c
+            sample = (x + (v * dsin + lateral * dcos) / w,
+                      y + (lateral * dsin - v * dcos) / w, end_yaw)
         else:
-            end_yaw = yaw + w*t
-            dsin = math.sin(end_yaw) - math.sin(yaw)
-            dcos = math.cos(end_yaw) - math.cos(yaw)
-            p = (x + (v*dsin + lateral*dcos) / w,
-                 y + (lateral*dsin - v*dcos) / w, end_yaw)
-        if not footprint_clear(p, footprint, grid, threshold, unknown):
-            return False
-    return True
+            sample = (x + t * (v * c - lateral * s), y + t * (v * s + lateral * c), yaw)
+        return footprint_clear(sample, footprint, grid, threshold, unknown)
+
+    if not clear(0.):
+        return 0.
+    previous = 0.
+    for step in range(1, steps + 1):
+        t = horizon * step / steps
+        if not clear(t):
+            for _ in range(7):
+                middle = (previous + t) / 2
+                if clear(middle):
+                    previous = middle
+                else:
+                    t = middle
+            return previous
+        previous = t
+    return None
+
+
+def swept_clear(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
+                lateral=0.):
+    return swept_collision_time(pose, v, w, footprint, grid, horizon, threshold, unknown,
+                               lateral=lateral) is None

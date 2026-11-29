@@ -83,6 +83,25 @@ class GeographicSessionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             enu.project(GeoPoint(91.0, 0.0))
 
+    def test_map_to_wgs84_inverts_committed_rotation_translation_and_enu_projection(self):
+        session = GeographicSession(LEVER, GeoPoint(22.3, 179.9999, 150.0))
+        session.transform = fit_trajectory(track(arc=True), LEVER)
+        map_goal = session.project(22.30512, -179.99517)
+
+        target = session.unproject(map_goal.x, map_goal.y)
+        self.assertAlmostEqual(22.30512, target.latitude, places=11)
+        self.assertAlmostEqual(-179.99517, target.longitude, places=11)
+        self.assertIsNone(target.altitude_ellipsoid_m)
+
+    def test_map_to_wgs84_requires_alignment_and_rejects_invalid_or_out_of_site_target(self):
+        session = GeographicSession(LEVER, ORIGIN)
+        with self.assertRaises(GeographicUnavailable):
+            session.unproject(0.0, 0.0)
+        session.transform = fit_trajectory(track(), LEVER)
+        for invalid in ((float("nan"), 0.0), (0.0, 2000.0)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                session.unproject(*invalid)
+
     def test_alignment_uses_same_time_rotated_antenna_for_line_and_arc(self):
         for arc in (False, True):
             with self.subTest(arc=arc):

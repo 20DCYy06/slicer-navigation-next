@@ -1,0 +1,73 @@
+import unittest
+from pathlib import Path
+from threading import RLock
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import rospy
+from geometry_msgs.msg import PoseStamped
+from slicer_interfaces.msg import UgvStatus
+from slicer_interfaces.srv import MapToWgs84Request
+
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_localization/src"))
+
+from slicer_localization.geographic_node import RosGeographicSession
+
+
+class GeographicStatusTest(unittest.TestCase):
+    def setUp(self):
+        self.now = rospy.Time(10)
+        self.fix_fresh = self.synchronized = self.covariance_measured = True
+        self.innovation = 0.1
+        self.node = RosGeographicSession.__new__(RosGeographicSession)
+        self.node._lock = RLock()
+        self.node.operational = True
+        self.node._map_frame = "map"
+        self.session = SimpleNamespace(
+            version=1, reason="", latest_fix=SimpleNamespace(
+                valid=True, fix_type=3, fix=SimpleNamespace(stamp_ns=9_950_000_000,
+                                                            received_ns=9_960_000_000),
+                fresh=lambda *_: self.fix_fresh),
+            latest_map_observation=SimpleNamespace(innovation_m=self.innovation),
+            max_fix_age_ns=2_500_000_000, max_innovation_m=3.0,
+            fix_fresh=lambda _: self.fix_fresh,
+            can_prepare=lambda _: self.fix_fresh and self.synchronized,
+            base_geographic_position=lambda _: (
+                (SimpleNamespace(latitude=31.0, longitude=118.0), 9_950_000_000)
+                if self.fix_fresh and self.synchronized and self.innovation <= 3.0 else None),
+            heading_enu=lambda _: None,
+            unproject=lambda x, y: SimpleNamespace(latitude=31.0 + x, longitude=118.0 + y),
+        )
+        self.node._session = self.session
+        self.point = PoseStamped()
+        self.point.header.frame_id = "map"
+        self.point.header.stamp = self.now
+
+    def status_and_projection(self):
+        self.session.latest_fix.covariance_measured = self.covariance_measured
+        self.session.latest_map_observation.innovation_m = self.innovation
+        with patch.object(rospy.Time, "now", return_value=self.now):
+            status = self.node._status(self.now)
+            projection = self.node._map_to_wgs84(MapToWgs84Request(self.point))
+        return status, projection
+
+    def test_position_and_waypoint_stay_ready_between_receiver_uncertainty_updates(self):
+        for measured in (True, False, True):
+            self.covariance_measured = measured
+            status, projection = self.status_and_projection()
+            self.assertEqual(status.alignment_state, UgvStatus.ALIGNMENT_READY)
+            self.assertEqual(status.transform_version, 1)
+            self.assertTrue(status.wgs84_valid)
+            self.assertEqual(bool(status.geographic_reason), not measured)
+            self.assertTrue(projection.success, projection.reason)
+            self.assertEqual((projection.latitude_deg, projection.longitude_deg), (31.0, 118.0))
+
+    def test_stale_fix_unsynchronized_pose_and_large_innovation_keep_waypoint_blocked(self):
+        for fresh, synchronized, innovation in ((False, True, 0.1), (True, False, 0.1), (True, True, 3.1)):
+            self.fix_fresh, self.synchronized, self.innovation = fresh, synchronized, innovation
+            status, projection = self.status_and_projection()
+            self.assertEqual(status.alignment_state, UgvStatus.ALIGNMENT_DEGRADED)
+            self.assertEqual(status.transform_version, 1)
+            self.assertFalse(projection.success)

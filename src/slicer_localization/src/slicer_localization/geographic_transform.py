@@ -82,6 +82,15 @@ class EnuFrame:
                               horizontal - WGS84_E2 * WGS84_A * math.cos(auxiliary) ** 3)
         return GeoPoint(math.degrees(latitude), math.degrees(math.atan2(y, x)))
 
+    def unproject_xy(self, east, north):
+        """Recover latitude and longitude at the origin ellipsoid height."""
+        # The equal-height surface curves away from the ENU tangent plane.
+        # Refine Up on that surface while keeping East and North fixed.
+        up = 0.0
+        for _ in range(2):
+            _, _, up = self.project(self.horizontal_geodetic((east, north, up)))
+        return self.horizontal_geodetic((east, north, up))
+
 
 @dataclass(frozen=True)
 class MapFromEnu:

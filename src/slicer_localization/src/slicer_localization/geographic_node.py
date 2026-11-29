@@ -9,6 +9,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import NavSatFix
 from slicer_interfaces.msg import UgvStatus
+from slicer_interfaces.srv import MapToWgs84, MapToWgs84Response
 
 from .alignment import AlignmentLimits, PlanarPose
 from .geographic_session import GeographicSession, GeographicUnavailable
@@ -67,6 +68,7 @@ class RosGeographicSession:
                              self._lio_pose, queue_size=50),
         ]
         self._timer = rospy.Timer(rospy.Duration(0.1), self._tick, reset=True)
+        self._map_to_wgs84_service = rospy.Service("/ugv/map_to_wgs84", MapToWgs84, self._map_to_wgs84)
 
     def _fix(self, message):
         received = rospy.Time.now().to_nsec()
@@ -158,6 +160,26 @@ class RosGeographicSession:
                 raise GeographicUnavailable("Geographic navigation requires an explicitly enabled replay or field profile")
             return self._session.project(latitude, longitude, altitude_ellipsoid_m, yaw_enu_rad)
 
+    def _map_to_wgs84(self, request):
+        point = request.map_point
+        if point.header.frame_id != self._map_frame:
+            return MapToWgs84Response(reason="Point must be in the map frame")
+        with self._lock:
+            now = rospy.Time.now()
+            if point.header.stamp.is_zero() or not 0 <= (now - point.header.stamp).to_sec() <= 1.0:
+                return MapToWgs84Response(reason="Map point has expired")
+            status = self._status(now)
+            if status.alignment_state != status.ALIGNMENT_READY or not status.wgs84_valid:
+                return MapToWgs84Response(
+                    reason=status.geographic_reason or "Waiting for a fresh map-synchronized RTK position"
+                )
+            try:
+                target = self._session.unproject(point.pose.position.x, point.pose.position.y)
+            except ValueError as error:
+                return MapToWgs84Response(reason=str(error))
+            return MapToWgs84Response(success=True, latitude_deg=target.latitude, longitude_deg=target.longitude,
+                                     transform_version=status.transform_version)
+
     def verify(self, projected, after_stamp_ns, tolerance_m):
         with self._lock:
             return self._session.verify(projected, after_stamp_ns, rospy.Time.now().to_nsec(), tolerance_m)
@@ -208,11 +230,10 @@ class RosGeographicSession:
                 message.geographic_reason = "No fresh RTK Fixed position"
             elif not self._healthy(now_ns):
                 message.geographic_reason = "Synchronized positioning unavailable or GNSS innovation too large"
-            elif not fix.covariance_measured:
-                message.geographic_reason = "RTK using conservative assumed horizontal uncertainty"
             else:
                 message.alignment_state = message.ALIGNMENT_READY
-                message.geographic_reason = ""
+                message.geographic_reason = ("" if fix.covariance_measured else
+                                             "RTK using conservative assumed horizontal uncertainty")
         return message
 
     def _tick(self, _event):

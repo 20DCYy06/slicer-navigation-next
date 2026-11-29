@@ -18,20 +18,26 @@ def grid_cell(grid, x, y):
     return my * grid.info.width + mx
 
 
-def preparation_candidate(grid, pose, footprint, distance, *, stop_reserve=0.0):
-    """Place the waypoint within a corridor checked over its full distance."""
-    if not 0.0 <= stop_reserve <= distance:
-        raise ValueError("preparation stop reserve lies outside the checked corridor")
+def grid_occupancy(grid):
     info = grid.info
     if (not .001 <= info.resolution <= 1
             or not info.width or not info.height or len(grid.data) != info.width * info.height):
         return None
     origin = info.origin.position.x, info.origin.position.y, yaw_of(info.origin.orientation)
-    start = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
-    if not all(math.isfinite(value) for value in (*origin, *start)):
+    if not all(math.isfinite(value) for value in origin):
         return None
-    occupancy = dict(origin=origin, resolution=info.resolution, width=info.width,
-                     height=info.height, data=grid.data)
+    return dict(origin=origin, resolution=info.resolution, width=info.width,
+                height=info.height, data=grid.data)
+
+
+def preparation_candidate(grid, pose, footprint, distance, *, stop_reserve=0.0):
+    """Place the waypoint within a corridor checked over its full distance."""
+    if not 0.0 <= stop_reserve <= distance:
+        raise ValueError("preparation stop reserve lies outside the checked corridor")
+    occupancy = grid_occupancy(grid)
+    start = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+    if occupancy is None or not all(math.isfinite(value) for value in start):
+        return None
     x, y, yaw = start
     for turn in (0, 1, -1, 2, -2, 3, -3, 4):
         angle = turn * math.pi / 4

@@ -3,6 +3,7 @@
 
 from collections import deque
 import math
+import sys
 
 import actionlib
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -24,12 +25,18 @@ EARTH_NORTH_M = 6378137.0 * (1.0 - 0.0066943799901413165) + HEIGHT_M
 
 class GeographicPlant(Plant):
     def __init__(self):
+        self.reverse_count = 0
         super().__init__()
         self.fix = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=2)
         self.quality = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=2)
         self.source_stamps = deque(maxlen=512)
         self.fix_count = 0
         self.fix_timer = rospy.Timer(rospy.Duration(0.05), self.publish_fix)
+
+    def on_velocity(self, message):
+        super().on_velocity(message)
+        if message.twist.linear.x < -.02:
+            self.reverse_count += 1
 
     def publish_fix(self, _event):
         stamp = rospy.Time.now()
@@ -59,10 +66,11 @@ class GeographicPlant(Plant):
 def geographic_goal(east_m):
     return NavigateToPointGoal(mode=NavigateToPointGoal.WGS84,
                                latitude_deg=0.0, longitude_deg=math.degrees(east_m / EARTH_EAST_M),
+                               has_yaw=True, yaw_enu_rad=math.pi,
                                timeout=rospy.Duration(40), require_geographic_verification=True)
 
 
-def check(plant):
+def check(plant, standalone=False):
     snapshots = []
     grids = deque(maxlen=1)
     local_poses = deque(maxlen=1)
@@ -75,6 +83,10 @@ def check(plant):
                      lambda pose: fused_inputs.append(pose), queue_size=5)
     action = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
     assert action.wait_for_server(rospy.Duration(12)), "public action not online"
+    preparation = action
+    if standalone:
+        preparation = actionlib.ActionClient("/ugv/calibrate_rtk", NavigateToPointAction)
+        assert preparation.wait_for_server(rospy.Duration(5)), "standalone RTK calibration action not online"
     wait_for(lambda: snapshots and snapshots[-1].gnss_valid and snapshots[-1].pose_valid
              and snapshots[-1].base_online and snapshots[-1].stopped, timeout=12)
     assert not snapshots[-1].wgs84_valid and not snapshots[-1].yaw_enu_valid, snapshots[-1]
@@ -91,7 +103,8 @@ def check(plant):
     wait_for(preparation_observed, timeout=12)
 
     feedback = []
-    canceled = action.send_goal(geographic_goal(2.65),
+    preparation_goal = NavigateToPointGoal() if standalone else geographic_goal(2.65)
+    canceled = preparation.send_goal(preparation_goal,
                                 feedback_cb=lambda _handle, value: feedback.append(value))
     wait_for(lambda: (any(value.phase == value.PREPARING for value in feedback)
                       and plant.motion_count > 0) or canceled.get_result(), timeout=18)
@@ -103,16 +116,43 @@ def check(plant):
     wait_for(lambda: snapshots[-1].transform_version == 0)
     wait_for(preparation_observed, timeout=12)
 
+    start = plant.x, plant.y
+    reverse_before = plant.reverse_count
+    if standalone:
+        feedback.clear()
+        calibration = preparation.send_goal(NavigateToPointGoal(),
+                                            feedback_cb=lambda _handle, value: feedback.append(value))
+        wait_for(calibration.get_result, timeout=43)
+        result = calibration.get_result()
+        assert result.code == NavigateToPointResult.SUCCESS and result.stop_valid and result.stopped, result
+        assert any(value.phase == value.PREPARING for value in feedback), feedback
+        wait_for(lambda: snapshots[-1].alignment_state == UgvStatus.ALIGNMENT_READY
+                 and snapshots[-1].transform_version == 1 and snapshots[-1].stopped)
+        assert plant.reverse_count > reverse_before, "No guarded reverse motion during calibration return"
+        assert math.dist((plant.x, plant.y), start) <= .10, (start, plant.x, plant.y)
+        assert snapshots[-1].active_velocity_source == "zero", snapshots[-1]
+        print(f"Standalone RTK calibration returned within {math.dist((plant.x, plant.y), start):.3f} m of start")
     feedback.clear()
-    final = action.send_goal(geographic_goal(2.65),
-                             feedback_cb=lambda _handle, value: feedback.append(value))
+    projection_started_at = []
+    def on_navigation_feedback(_handle, value):
+        feedback.append(value)
+        if value.projected_target_valid and not projection_started_at:
+            projection_started_at.append((plant.x, plant.y, plant.reverse_count))
+
+    final = action.send_goal(geographic_goal(2.65), feedback_cb=on_navigation_feedback)
     wait_for(final.get_result, timeout=43)
     result = final.get_result()
     assert result.code == NavigateToPointResult.SUCCESS, result
     assert result.stop_valid and result.stopped and result.position_error_valid, result
     assert result.error_source == "gnss_xy", result
+    assert not result.yaw_error_valid, result
     assert any(value.projected_target_valid and value.transform_version == 1 for value in feedback)
+    assert any(value.phase == value.PREPARING for value in feedback) is not standalone, feedback
+    if not standalone:
+        assert projection_started_at[0][2] > reverse_before, "WGS84 navigation skipped the calibration return"
+        assert math.dist(projection_started_at[0][:2], start) <= .15, (start, projection_started_at[0])
     assert math.hypot(plant.x - 2.65, plant.y) < 0.30, (plant.x, plant.y)
+    assert abs(plant.yaw) < 0.30, plant.yaw
     wait_for(lambda: snapshots[-1].wgs84_valid and snapshots[-1].yaw_enu_valid)
     geographic = snapshots[-1]
     assert geographic.wgs84_stamp in tuple(plant.source_stamps), geographic
@@ -129,7 +169,8 @@ def check(plant):
         assert observation.pose.covariance[0] > 0 and observation.pose.covariance[7] > 0
     else:
         assert not fused_inputs
-    print(f"Simulated WGS84 preparation cancel and verified arrival passed ({plant.x:.3f} m final)")
+    timing = "reused standalone alignment" if standalone else "automatic alignment fallback"
+    print(f"Simulated WGS84 {timing} and verified arrival passed ({plant.x:.3f} m final)")
 
 
 def main():
@@ -140,7 +181,7 @@ def main():
         raise RuntimeError("The test requires the simulated driver on an isolated ROS Master")
     plant = GeographicPlant()
     try:
-        check(plant)
+        check(plant, standalone="--standalone" in rospy.myargv(argv=sys.argv))
     finally:
         timers = (plant.fix_timer, plant.timer)
         for timer in timers:

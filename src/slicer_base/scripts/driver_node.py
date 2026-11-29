@@ -284,6 +284,16 @@ class BaseDriver:
                 link, self.protocol, chassis, self.recovery_tools = load_hardware()
                 self.odom = chassis.Odometry(wheel_odometry_config(self.config))
                 self.recovery = self.recovery_tools.LinkRecovery(arm_watchdog=True)
+                port = self.config["serial_port"]
+                if port != "auto":
+                    device = Path(port)
+                    reason = f"C30D USB 未连接 · {port}"
+                    while not rospy.is_shutdown() and not device.exists():
+                        rospy.logwarn_throttle(10., reason)
+                        self.publish_status(False, reason)
+                        time.sleep(.2)
+                if rospy.is_shutdown():
+                    return
                 self.car = link.Chassis(self.config)
                 self.car.configure(self.config["encoder_signs"])
                 self.car.require_body_control()

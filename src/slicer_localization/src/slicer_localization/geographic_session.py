@@ -273,6 +273,18 @@ class GeographicSession:
         yaw = None if yaw_enu_rad is None else wrap_yaw(yaw_enu_rad + self.transform.yaw)
         return ProjectedGoal(original, yaw_enu_rad, x, y, yaw, self.version)
 
+    def unproject(self, x, y):
+        if not all(finite(value) for value in (x, y)):
+            raise ValueError("Map target must have finite horizontal coordinates")
+        if self.transform is None:
+            raise GeographicUnavailable("Geographic transform unavailable")
+        dx, dy = x - self.transform.translation[0], y - self.transform.translation[1]
+        east, north = rotate_xy((dx, dy), -self.transform.yaw)
+        if math.hypot(east, north) > self.max_site_radius_m:
+            raise ValueError("Map target falls outside the geographic site")
+        point = self.frame.unproject_xy(east, north)
+        return self.validate_site(point.latitude, point.longitude)
+
     def _map_observation(self, observation, antenna_enu, map_pose, lio_pose):
         # The precommit yaw offset stays frozen. The incoming yaw is LIO's
         # fixed-session observation, independent from the global EKF update.
