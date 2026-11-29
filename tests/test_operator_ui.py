@@ -168,6 +168,29 @@ class OperatorTaskTest(unittest.TestCase):
                 button.click()
                 request.assert_called_once_with(role, "start")
 
+    def test_navigation_service_waiting_menu_and_stop_feedback(self):
+        self.ui.services.executable = "/fake/service/launcher"
+        self.ui.services._states["navigation"] = "active"
+        self.ui.nav_server_stamp = rospy.Time()
+        self.ui.update_buttons()
+        button = self.ui.service_buttons["navigation"]
+        self.assertEqual(button.text(), "导航 · 等待接口 ▾")
+        menu = self.ui.service_menus["navigation"]
+        with patch.object(menu, "popup") as popup:
+            button.click()
+            popup.assert_called_once()
+        self.assertEqual([action.text() for action in menu.actions()], ["停止导航", "重启导航"])
+        with patch.object(self.ui.services, "change_work") as request:
+            menu.actions()[0].trigger()
+            request.assert_called_once_with("navigation", "stop")
+
+        self.ui.services.operation, self.ui.services.running_role = "stop", "navigation"
+        self.ui.nav_server_stamp = self.time
+        self.ui.update_buttons()
+        self.assertEqual(button.text(), "导航 · 停止中…")
+        self.assertFalse(button.isEnabled())
+        self.assertEqual(self.ui.navigation_block, "导航服务正在切换")
+
     def test_navigation_button_resets_on_action_terminal(self):
         self.select()
         button = self.ui.navigation_button

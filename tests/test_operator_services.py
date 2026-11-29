@@ -152,6 +152,15 @@ class OperatorServicesTest(unittest.TestCase):
         self.wait_idle()
         self.assertEqual(stopping, [True])
 
+    def test_navigation_restart_replaces_only_navigation_and_resets_readiness(self):
+        self.panel.enter()
+        self.wait_idle()
+        stopped = QtTest.QSignalSpy(self.panel.navigation_stopped)
+        self.panel.change_work("navigation", "restart")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service restart navigation"])
+        self.assertEqual(len(stopped), 1)
+
     def test_active_navigation_unit_waits_for_action_ready(self):
         self.panel.enter()
         self.wait_idle()

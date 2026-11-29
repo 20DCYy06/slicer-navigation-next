@@ -156,9 +156,13 @@ class ServicePanel(QtWidgets.QWidget):
     def running(self, role):
         return self._states.get(role) == "active"
 
+    def pending_change(self, role):
+        if self.operation in MUTATIONS and self.running_role == role:
+            return self.operation
+        return next((verb for verb, name in self._pending if name == role and verb in MUTATIONS), None)
+
     def changing(self, role):
-        return ((self.operation in MUTATIONS and self.running_role == role)
-                or any(pending_role == role for _, pending_role in self._pending))
+        return self.pending_change(role) is not None
 
     def toggle_work(self, role):
         self.change_work(role, "stop" if self.running(role) else "start")
@@ -166,7 +170,7 @@ class ServicePanel(QtWidgets.QWidget):
     def change_work(self, role, verb):
         if not self.executable or self.stopping_work or self.changing(role):
             return
-        if verb == "start" and role == "navigation":
+        if role == "navigation" and (verb == "start" or (verb == "restart" and not self.running("localization"))):
             self._pending.append(("start", "localization"))
         self._pending.append((verb, role))
         if self.operation is None:
@@ -256,7 +260,8 @@ class ServicePanel(QtWidgets.QWidget):
                 self.command_failed.emit(f"{ROLES[role]}{VERBS[verb]}失败 · {output}")
             if success and verb == "restart" and role == "master":
                 self.output.appendPlainText("ROS Master 已重启，请重新打开界面。")
-            if success and verb == "stop" and role in ("navigation", "base", "master"):
+            if success and (verb == "stop" and role in ("navigation", "base", "master")
+                            or verb == "restart" and role == "navigation"):
                 self.navigation_stopped.emit()
             if not success and verb == "start" and role == "vision":
                 self.vision_start_failed.emit("视觉服务启动失败，请查看服务日志")

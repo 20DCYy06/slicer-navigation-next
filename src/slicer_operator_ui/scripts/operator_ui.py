@@ -30,7 +30,7 @@ from slicer_air_ground_msgs.msg import V2State
 from slicer_client import UgvClient, UgvClientError
 from slicer_operator_ui.air_ground_control import AirGroundControl
 from slicer_operator_ui.map_panel import MapPanel
-from slicer_operator_ui.services import ServicePanel, indicate_running
+from slicer_operator_ui.services import ServicePanel, VERBS, indicate_running
 
 try:
     from slicer_visual_grasp.msg import GraspAction, GraspGoal
@@ -460,11 +460,10 @@ class Operator(QtWidgets.QWidget):
             widget = self.field_button(
                 side, f"启动{label}", lambda _checked, key=role: self.open_service_control(key))
             self.service_buttons[role] = widget
-            if role != "navigation":
-                menu = QtWidgets.QMenu(widget)
-                menu.addAction(f"停止{label}", lambda _checked=False, key=role: self.services.change_work(key, "stop"))
-                menu.addAction(f"重启{label}", lambda _checked=False, key=role: self.services.change_work(key, "restart"))
-                self.service_menus[role] = menu
+            menu = QtWidgets.QMenu(widget)
+            menu.addAction(f"停止{label}", lambda _checked=False, key=role: self.services.change_work(key, "stop"))
+            menu.addAction(f"重启{label}", lambda _checked=False, key=role: self.services.change_work(key, "restart"))
+            self.service_menus[role] = menu
         air_ground_button = self.field_button(side, "启动空地通信节点", lambda: self.air_ground.toggle())
         self.air_ground = AirGroundControl(air_ground_button, self.events)
         self.calibration_button = self.field_button(side, "配准", self.toggle_calibration)
@@ -506,7 +505,7 @@ class Operator(QtWidgets.QWidget):
         return widget
 
     def open_service_control(self, role):
-        if role in self.service_menus and self.services.running(role):
+        if self.services.running(role):
             button = self.service_buttons[role]
             self.service_menus[role].popup(button.mapToGlobal(QtCore.QPoint(0, button.height())))
         else:
@@ -628,7 +627,8 @@ class Operator(QtWidgets.QWidget):
         stopping = self.services.stopping_work
         if self.base is not None and fresh(self.base.header.stamp) and self.base.hold:
             self.cancel_calibration()
-        calibration_available = (self.calibration_status is not None
+        nav_change = self.services.pending_change("navigation")
+        calibration_available = (not nav_change and self.calibration_status is not None
                                  and fresh(self.calibration_status.header.stamp, 1.0)
                                  and action_transport_ready(self.calibration_client))
         calibration_busy = calibration_available and any(
@@ -638,10 +638,13 @@ class Operator(QtWidgets.QWidget):
         stationary = self.stationary()
         self.grasp.update_actions(not (self.active or calibrating or calibration_busy or drive_block or stopping)
                                   and stationary)
-        nav_available = fresh(self.nav_server_stamp, 1.0) and action_transport_ready(self.client)
+        nav_available = not nav_change and fresh(self.nav_server_stamp, 1.0) and action_transport_ready(self.client)
         self.services.set_navigation_ready(nav_available)
-        if not nav_available:
-            nav_block = "请先点「启动导航」"
+        if nav_change:
+            nav_block = "导航服务正在切换"
+        elif not nav_available:
+            nav_block = ("正在等待导航接口" if self.services.running("navigation")
+                         else "请先点「启动导航」")
         elif stopping:
             nav_block = "正在停止作业"
         elif calibrating or calibration_busy:
@@ -683,17 +686,24 @@ class Operator(QtWidgets.QWidget):
                             ("base", base_ready), ("navigation", nav_available)):
             widget = self.service_buttons[role]
             active = self.services.running(role)
-            enabled = bool(self.services.executable and not self.services.changing(role)
-                           and not self.services.stopping_work)
-            indicate_running(widget, ready and active)
-            manages_service = role in self.service_menus
-            widget.setToolTip(("点击选择停止或重启" if manages_service else "点击停止")
-                              if active else "点击启动")
+            change = self.services.pending_change(role)
+            enabled = bool(self.services.executable and not change and not self.services.stopping_work)
+            indicate_running(widget, ready and active and not change)
+            widget.setToolTip("点击选择停止或重启" if active else "点击启动")
             widget.setEnabled(enabled)
-            if manages_service:
-                name = FIELD_SERVICE_NAMES[role]
-                status = "等待数据" if role == "localization" and not ready else "运行中"
-                caption(widget, f"{name} · {status} ▾" if active else f"启动{name}")
+            name = FIELD_SERVICE_NAMES[role]
+            if change:
+                text = f"{name} · {VERBS[change]}中…"
+            elif active:
+                status = "运行中"
+                if role == "localization" and not ready:
+                    status = "等待数据"
+                elif role == "navigation":
+                    status = "已就绪" if ready else "等待接口"
+                text = f"{name} · {status} ▾"
+            else:
+                text = f"启动{name}"
+            caption(widget, text)
 
 
     def drive_blocked(self):
