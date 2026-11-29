@@ -22,7 +22,7 @@ import rospy
 from sensor_msgs.msg import LaserScan, NavSatFix, NavSatStatus
 
 from slicer_interfaces.msg import (
-    NavigateToPointActionFeedback, NavigateToPointFeedback as Feedback,
+    NavigateToPointActionFeedback, NavigateToPointActionGoal, NavigateToPointFeedback as Feedback,
     NavigateToPointGoal as Goal, NavigateToPointResult as Result, UgvStatus,
 )
 from slicer_interfaces.srv import MapToWgs84
@@ -30,7 +30,7 @@ from slicer_air_ground_msgs.msg import V2State
 from slicer_client import UgvClient, UgvClientError
 from slicer_operator_ui.air_ground_control import AirGroundControl
 from slicer_operator_ui.map_panel import MapPanel
-from slicer_operator_ui.services import ServicePanel
+from slicer_operator_ui.services import ServicePanel, indicate_running
 
 try:
     from slicer_visual_grasp.msg import GraspAction, GraspGoal
@@ -48,7 +48,6 @@ CALIBRATION_PHASES = {
 }
 FIX = {0: "未知", 1: "单点", 2: "Float", 3: "Fixed"}
 RECEIVER_FIX = {"single": "单点", "differential": "差分", "PPS": "PPS", "RTK float": "Float", "RTK fixed": "Fixed"}
-ALIGNMENT = {0: "未配准", 1: "退化", 2: "可用"}
 RESULT_NAMES = {
     Result.SUCCESS: "已到达", Result.CANCELED: "已取消", Result.REPLACED: "已换目标",
     Result.INVALID_GOAL: "目标无效", Result.LOCALIZATION_UNAVAILABLE: "定位不可用",
@@ -156,6 +155,12 @@ QPushButton, QComboBox, QLineEdit {
 }
 QPushButton:hover, QPushButton:checked { background: #2d566d; }
 QPushButton:disabled { background: #172630; color: #7d94a0; border-color: #293c47; }
+QPushButton#FieldToggle {
+    min-height: 35px; padding-left: 12px; text-align: left;
+    font-weight: 600; background: #203848;
+}
+QPushButton#FieldToggle:hover { background: #2d566d; }
+QPushButton#FieldToggle:disabled { background: #293846; color: #aabac4; }
 QPushButton#TaskAction { background: #85283e; border-color: #b46576; font-weight: 600; }
 QPushButton#TaskAction:hover { background: #a0344f; }
 QPushButton#TaskAction:disabled { background: #592735; color: #d6aeb9; }
@@ -375,6 +380,7 @@ class Operator(QtWidgets.QWidget):
         self.calibration_cancel_pending = self.calibration_finished = False
         self.map_to_wgs84 = self.waypoint = None
         self.navigation_goal = self.navigation_coordinates = None
+        self.observed_goal = None
         self.navigation_block = ""
         self.preview = None
         self.preview_mode = None
@@ -389,7 +395,7 @@ class Operator(QtWidgets.QWidget):
         self.last_displayed_result = ""
         self.local_result = False
         self.record_path = ""
-        self.ros_ready = False
+        self.ros_ready = self.rtk_ready = False
         self.build()
         self.timer = QtCore.QTimer(self, interval=100)
         self.timer.timeout.connect(self.drain_events)
@@ -415,53 +421,53 @@ class Operator(QtWidgets.QWidget):
         side.setSpacing(5)
         self.build_readouts(side)
 
+        self.tools = QtWidgets.QDialog(self, windowTitle="操作工具")
+        self.tools.resize(370, 350)
+        tools_layout = QtWidgets.QVBoxLayout(self.tools)
         self.tabs = QtWidgets.QTabWidget()
-        self.tabs.setMinimumHeight(108)
-        self.tabs.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Ignored)
-        side.addWidget(self.tabs, 1)
+        tools_layout.addWidget(self.tabs)
         self.build_target_tab()
 
         rtk = QtWidgets.QWidget()
         readout = QtWidgets.QVBoxLayout(rtk)
-        readout.setContentsMargins(6, 5, 6, 5)
-        calibration = QtWidgets.QGridLayout()
-        calibration.setContentsMargins(0, 0, 0, 0)
-        self.calibration_button = button("开始配准", self.toggle_calibration, calibration, 0, 0)
-        self.calibration_button.setObjectName("TaskAction")
         self.calibration_text = message("RTK 配准接口未就绪")
-        readout.addLayout(calibration)
-        readout.addWidget(self.calibration_text)
-        self.rtk_pose = message("等待读取定位")
+        readout.addWidget(self.rtk_freshness)
         self.rtk_receiver = message("等待读取接收机")
-        readout.addWidget(self.rtk_pose)
         readout.addWidget(self.rtk_receiver)
+        readout.addWidget(self.calibration_text)
         readout.addStretch()
         self.tabs.addTab(self.scroll_panel(rtk), "RTK")
         self.grasp = GraspPanel(self.events, lambda: self.services.ensure_vision())
         self.tabs.addTab(self.scroll_panel(self.grasp), "抓取")
 
-        actions = QtWidgets.QGridLayout()
-        actions.setSpacing(4)
-        self.navigation_button = button("导航", self.toggle_navigation, actions, 0, 0)
-        self.navigation_button.setObjectName("TaskAction")
-        self.navigation_button.setToolTip("导航到已选目标，再次点击取消")
-        self.record_button = button("录包", self.record, actions, 0, 1)
-        air_ground_button = button("空地通信", lambda: self.air_ground.toggle(), actions, 0, 2)
-        air_ground_button.setObjectName("AirGroundAction")
-        self.air_ground = AirGroundControl(air_ground_button, self.events)
-        self.notice = message("等待车端服务")
-        self.record_text = message()
-        for row, widget in enumerate((self.notice, self.record_text), start=1):
-            widget.setObjectName("OperatorNotice")
-            actions.addWidget(widget, row, 0, 1, 3)
-        self.record_text.hide()
-        side.addLayout(actions)
-
         self.services = ServicePanel(os.environ.get("SLICER_SERVICE_RUN"))
         self.services.stop_requested.connect(self.stop_services)
         self.services.navigation_stopped.connect(self.navigation_stopped)
         self.services.vision_start_failed.connect(self.grasp.start_failed)
-        side.addWidget(self.services)
+        self.tabs.addTab(self.scroll_panel(self.services), "服务")
+
+        self.notice = message()
+        self.notice.setObjectName("OperatorNotice")
+        self.record_text = message()
+        self.record_text.setObjectName("OperatorNotice")
+        self.record_text.hide()
+        self.waypoint_text = self.notice
+        self.service_buttons = {}
+        for role, label in (("rtk", "启动RTK"), ("base", "启动底盘"), ("navigation", "启动导航")):
+            self.service_buttons[role] = self.field_button(
+                side, label, lambda _checked, name=role: self.services.toggle_work(name))
+        air_ground_button = self.field_button(side, "启动空地通信节点", lambda: self.air_ground.toggle())
+        self.air_ground = AirGroundControl(air_ground_button, self.events)
+        self.calibration_button = self.field_button(side, "配准", self.toggle_calibration)
+        self.record_button = self.field_button(side, "录包", self.record)
+        side.addWidget(self.notice)
+        side.addWidget(self.record_text)
+        side.addStretch(1)
+
+        self.services.command_failed.connect(lambda error: caption(self.notice, error, "stop"))
+        self.services.enter()
+        self.sidebar.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.sidebar.customContextMenuRequested.connect(self.open_tools_menu)
         self.tabs.currentChanged.connect(self.update_buttons)
         self.mode_changed()
         self.resize(1280, 720)
@@ -482,34 +488,39 @@ class Operator(QtWidgets.QWidget):
         scroll.setWidget(content)
         return scroll
 
-    def build_readouts(self, sidebar):
-        self.rtk_headline = message("RTK状态 · 等待数据")
-        self.rtk_headline.setObjectName("RtkHeadline")
-        self.rtk_freshness = message("等待新鲜 RTK  |  map")
-        self.rtk_freshness.setObjectName("RtkFreshness")
-        sidebar.addWidget(self.rtk_headline)
-        sidebar.addWidget(self.rtk_freshness)
+    @staticmethod
+    def field_button(sidebar, label, callback):
+        widget = QtWidgets.QPushButton(label, objectName="FieldToggle")
+        widget.clicked.connect(callback)
+        indicate_running(widget, False)
+        sidebar.addWidget(widget)
+        return widget
 
+    def open_tools_menu(self, position):
+        menu = QtWidgets.QMenu()
+        for index, title in enumerate(("输入导航坐标", "RTK 详情", "抓取与释放", "服务诊断")):
+            menu.addAction(title, lambda _checked=False, index=index: self.open_tools(index))
+        menu.exec_(self.sidebar.viewport().mapToGlobal(position))
+
+    def open_tools(self, index):
+        self.tabs.setCurrentIndex(index)
+        self.tools.show()
+        self.tools.raise_()
+
+    def build_readouts(self, sidebar):
         card = QtWidgets.QWidget(objectName="ReadoutCard")
         lines = QtWidgets.QVBoxLayout(card)
-        lines.setContentsMargins(8, 5, 8, 5)
-        lines.setSpacing(2)
-        self.position_text = message("当前位置 · —")
-        self.waypoint_text = message("Waypoint · 等待打点")
-        self.alignment_text = message("配准 · 等待状态")
-        self.mission_text = message("任务阶段 · 等待状态")
-        self.scan_text = message("MID360 扫描 · 等待新数据")
-        self.lio_text = message("LIO · 等待新数据")
-        self.base_text = message("底盘驱动 · 等待状态")
-        self.speed_text = message("速度 · —")
-        for label in (self.alignment_text, self.mission_text, self.scan_text, self.lio_text,
-                      self.base_text, self.position_text, self.waypoint_text, self.speed_text):
+        lines.setContentsMargins(10, 9, 10, 9)
+        lines.setSpacing(5)
+        self.rtk_headline = message("RTK · — 颗")
+        self.rtk_freshness = message()
+        self.mission_text = message("任务 · 等待状态")
+        self.scan_text = message("MID360 · 等待新数据")
+        self.base_text = message("底盘 · 等待状态")
+        self.rtk_pose = message("当前位置 · —\n导航目标 · —")
+        for label in (self.rtk_headline, self.mission_text, self.scan_text, self.base_text, self.rtk_pose):
             lines.addWidget(label)
-        scroll = self.scroll_panel(card)
-        scroll.setObjectName("LiveReadouts")
-        scroll.setMinimumHeight(112)
-        scroll.setMaximumHeight(126)
-        sidebar.addWidget(scroll)
+        sidebar.addWidget(card)
 
     def build_target_tab(self):
         nav = QtWidgets.QWidget(objectName="TargetForm")
@@ -542,7 +553,10 @@ class Operator(QtWidgets.QWidget):
         form.addWidget(self.drive_hint, 6, 0, 1, 2)
         self.details = message()
         form.addWidget(self.details, 7, 0, 1, 2)
-        form.setRowStretch(8, 1)
+        self.navigation_button = button("导航", self.toggle_navigation, form, 8, 0, 2)
+        self.navigation_button.setObjectName("TaskAction")
+        self.navigation_button.setToolTip("导航到已选目标，再次点击取消")
+        form.setRowStretch(9, 1)
         self.mode.currentIndexChanged.connect(self.mode_changed)
 
     def connect_ros(self):
@@ -557,6 +571,7 @@ class Operator(QtWidgets.QWidget):
             topics = [
                 ("/air_ground/v2/state", V2State, "air_ground_state"),
                 ("/ugv/navigate/status", GoalStatusArray, "navigation_status"),
+                ("/ugv/navigate/goal", NavigateToPointActionGoal, "navigation_goal"),
                 ("/ugv/calibrate_rtk/status", GoalStatusArray, "calibration_status"),
                 ("/ugv/navigate/feedback", NavigateToPointActionFeedback, "other_feedback"),
                 ("/gnss/diagnostics", DiagnosticArray, "gnss"),
@@ -644,6 +659,15 @@ class Operator(QtWidgets.QWidget):
         if not calibrating and not self.calibration_finished:
             caption(self.calibration_text, calibration_block or "等待开始配准")
         self.record_button.setEnabled(bool(self.record_executable and self.ros_ready and not self.saving_recording))
+        indicate_running(self.calibration_button, calibrating)
+        indicate_running(self.record_button, self.recording_active)
+        base_ready = bool(self.base and fresh(self.base.header.stamp) and self.base.base_online)
+        for role, ready in (("rtk", self.rtk_ready), ("base", base_ready), ("navigation", nav_available)):
+            widget = self.service_buttons[role]
+            indicate_running(widget, ready and self.services.running(role))
+            widget.setToolTip("点击停止" if self.services.running(role) else "点击启动")
+            widget.setEnabled(bool(self.services.executable and not self.services.changing(role)))
+
 
     def drive_blocked(self):
         base = self.base
@@ -729,7 +753,6 @@ class Operator(QtWidgets.QWidget):
         if self.waypoint is not None:
             self.waypoint.dialog.reject()
         coordinates = f"map X {x:.3f} m，Y {y:.3f} m"
-        caption(self.waypoint_text, f"Waypoint · {coordinates}")
         caption(self.notice, f"Waypoint · {coordinates}")
 
         dialog = QtWidgets.QMessageBox(self)
@@ -945,7 +968,6 @@ class Operator(QtWidgets.QWidget):
         except OSError as error:
             caption(self.record_text, str(error))
             return
-        self.record_button.setText("停止录包")
         caption(self.record_text, "正在启动录包")
         Thread(target=self.read_record_output, args=(self.recorder,), daemon=True).start()
 
@@ -969,36 +991,36 @@ class Operator(QtWidgets.QWidget):
         aligned = status is not None and bool(status.transform_version)
         self.rtk_receiver.setVisible(not aligned)
         self.calibration_text.setVisible(not aligned or self.calibration_goal is not None)
-        if not aligned:
-            caption(self.rtk_pose, (status.geographic_reason if status and fresh(status.header.stamp)
-                                    else "") or "等待配准")
-            return
-        current = "—"
-        if fresh(status.header.stamp) and status.wgs84_valid:
+        current = target = "—"
+        valid = status is not None and fresh(status.header.stamp)
+        if valid and status.wgs84_valid:
             current = f"{status.wgs84_latitude_deg:.8f}°, {status.wgs84_longitude_deg:.8f}°"
-        target = "—"
+        elif (self.fix and fresh(self.fix.header.stamp, 2.5)
+              and self.fix.status.status != NavSatStatus.STATUS_NO_FIX
+              and all(map(math.isfinite, (self.fix.latitude, self.fix.longitude)))):
+            current = f"{self.fix.latitude:.8f}°, {self.fix.longitude:.8f}°"
         if self.navigation_coordinates is not None:
             latitude, longitude, version = self.navigation_coordinates
-            if version is None or version == status.transform_version:
+            if version is None or (valid and version == status.transform_version):
                 target = f"{latitude:.8f}°, {longitude:.8f}°"
+        if valid and self.observed_goal and status.goal_id == self.observed_goal.goal_id.id:
+            goal = self.observed_goal.goal
+            if goal.mode == Goal.WGS84:
+                target = f"{goal.latitude_deg:.8f}°, {goal.longitude_deg:.8f}°"
         caption(self.rtk_pose, f"当前位置 · {current}\n导航目标 · {target}")
 
     def show_status(self):
         self.show_rtk_positions(self.base)
-        for label, name, stamp in ((self.scan_text, "MID360 扫描", self.scan_stamp),
-                                   (self.lio_text, "LIO", self.lio_stamp)):
-            ready = fresh(stamp, 1.0)
-            caption(label, f"{name} · 就绪" if ready else f"{name} · 等待新数据", "ok" if ready else "warn")
-
+        scan_ready = fresh(self.scan_stamp, 1.0)
+        lio_ready = fresh(self.lio_stamp, 1.0)
+        radar = "就绪" if scan_ready else "等待新数据"
+        if scan_ready and not lio_ready:
+            radar += " · 等待 LIO"
+        caption(self.scan_text, f"MID360 · {radar}", "ok" if scan_ready else "warn")
         status = self.base
         if status is None or not fresh(status.header.stamp):
-            if self.ros_ready:
-                reason = "状态未连接" if status is None else "状态过期"
-                caption(self.base_text, f"底盘驱动 · {reason}", "warn")
-                caption(self.alignment_text, "配准 · 等待状态", "warn")
-                caption(self.mission_text, "任务阶段 · 等待状态", "warn")
-                caption(self.position_text, "当前位置 · —")
-                caption(self.speed_text, "速度 · —", "warn")
+            caption(self.base_text, "底盘 · 状态未连接", "warn")
+            caption(self.mission_text, "任务 · 等待状态", "warn")
             return
         if status.estop:
             base, tone = "急停", "stop"
@@ -1010,26 +1032,16 @@ class Operator(QtWidgets.QWidget):
             base, tone = "驻车", "warn"
         else:
             base, tone = "在线", "ok"
-        speed = (f"{status.velocity.twist.linear.x:.2f} m/s"
-                 if status.velocity_valid and fresh(status.velocity.header.stamp) else "—")
-        base_details = f"底盘驱动 · {base} · {stop_label(status.stop_valid, status.stopped)}"
+        details = f"底盘 · {base} · {stop_label(status.stop_valid, status.stopped)}"
         if not status.base_online and status.reason:
-            base_details += f" · {status.reason}"
-        caption(self.base_text, base_details, tone)
-        phases = PHASES.get(status.phase, "未知")
-        caption(self.mission_text, f"任务阶段 · {phases}", "ok" if status.phase == status.IDLE else "warn")
-        source = status.active_velocity_source or "—"
-        caption(self.speed_text, f"速度 · {speed} · {source}", "ok" if speed != "—" else "warn")
-
-        align = ALIGNMENT.get(status.alignment_state, "未知")
-        caption(self.alignment_text, f"配准 · {align}", "ok" if status.alignment_state == status.ALIGNMENT_READY else "warn")
-        position = status.pose.pose.position
-        pose = f"{position.x:.2f}, {position.y:.2f} m" if status.pose_valid else "—"
-        caption(self.position_text, f"当前位置 · {pose}")
+            details += f" · {status.reason}"
+        caption(self.base_text, details, tone)
+        phase = ("配准" if self.calibration_goal is not None else PHASES.get(status.phase, "未知"))
+        caption(self.mission_text, f"任务 · {phase}")
         if (not self.active and not self.local_result and status.last_result_valid and status.navigation_reason
                 and status.last_goal_id != self.last_displayed_result):
             result = RESULT_NAMES.get(status.last_result_code, status.last_result_code)
-            caption(self.details, f"{result} · {status.navigation_reason}")
+            caption(self.notice, f"{result} · {status.navigation_reason}")
             self.last_displayed_result = status.last_goal_id
 
     def show_receiver(self):
@@ -1051,6 +1063,8 @@ class Operator(QtWidgets.QWidget):
         if fix_type == "Fixed":
             tone = "ok"
         caption(self.rtk_headline, f"RTK状态 · {fix_type}（卫星 {value_text(fields.get('satellites'))}）", tone)
+        self.rtk_ready = fields.get("serial_connected") == "true" or bool(
+            self.fix and fresh(self.fix.header.stamp, 2.5))
         usable = quality.get("fresh_rtk_usable") == "true"
         caption(self.rtk_freshness, "新鲜 RTK 可用  |  map" if usable else "等待新鲜 RTK  |  map")
 
@@ -1079,11 +1093,12 @@ class Operator(QtWidgets.QWidget):
                 self.ros_ready = True
                 caption(self.notice, "已连接车端")
                 self.connect_map()
-                QtCore.QTimer.singleShot(700, self.air_ground.start)
             elif event == "air_ground_state":
                 self.air_ground.receive(value)
             elif event == "status":
                 self.base = value
+            elif event == "navigation_goal":
+                self.observed_goal = value
             elif event == "navigation_status":
                 if value.header.stamp > self.nav_stopped_at:
                     self.nav_server_stamp = value.header.stamp
@@ -1121,6 +1136,7 @@ class Operator(QtWidgets.QWidget):
                 self.navigation_goal = self.navigation_coordinates = None
                 self.local_result = True
                 caption(self.details, result_text(*value))
+                caption(self.notice, result_text(*value))
                 if self.base is not None:
                     self.last_displayed_result = self.base.last_goal_id
             elif event == "calibration_feedback":
@@ -1136,8 +1152,7 @@ class Operator(QtWidgets.QWidget):
                 if goal is self.calibration_goal:
                     description = calibration_result_text(state, result)
                     self.finish_calibration(description)
-                    if state != GoalStatus.SUCCEEDED or result is None or result.code != Result.SUCCESS:
-                        caption(self.notice, f"配准 · {description}")
+                    caption(self.notice, f"配准 · {description}")
             elif event == "calibration_service_stopped":
                 if value is self.calibration_goal:
                     self.finish_calibration("导航服务已停止 · 停稳未确认")
@@ -1156,7 +1171,6 @@ class Operator(QtWidgets.QWidget):
                 self.recorder = None
                 self.saving_recording = False
                 self.recording_active = False
-                self.record_button.setText("录包")
                 saved = self.record_path and any(Path(self.record_path).glob("*.bag"))
                 if value in (0, -signal.SIGINT, 130):
                     result = "录包已结束" if saved else "录包未生成"

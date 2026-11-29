@@ -1,5 +1,5 @@
 [Unit]
-Description=Slicer localization, perception and RTK
+Description=Slicer lidar localization and perception
 BindsTo=slicer-field-master.service
 After=slicer-field-master.service
 

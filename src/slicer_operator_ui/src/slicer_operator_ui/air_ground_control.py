@@ -8,6 +8,8 @@ from PyQt5 import QtCore
 import rospy
 from std_srvs.srv import Trigger
 
+from .services import indicate_running
+
 
 class AirGroundControl(QtCore.QObject):
     def __init__(self, button, events):
@@ -50,10 +52,8 @@ class AirGroundControl(QtCore.QObject):
                 self.notice("空地通信停止未确认")
             self.stop_deadline = None
         running = self.alive() and self.stop_deadline is None
-        self.button.setText("空地通信 · 运行" if running else "空地通信")
+        indicate_running(self.button, running)
         self.button.setToolTip("点击停止空地通信" if running else "点击启动空地通信")
-        color = "#215c45" if running else "#66373a"
-        self.button.setStyleSheet(f"QPushButton {{ background-color: {color}; }}")
         self.button.setEnabled(bool(self.program) and not self.closed
                                and self.start_deadline is None and self.stop_deadline is None)
 

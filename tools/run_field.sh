@@ -13,7 +13,14 @@ if [[ -x "$control" ]] && "$control" installed; then
             printf '%s\n' 'Managed services use ~/.config/slicer/services/field.env for launch settings.' >&2
             exit 2
         fi
+        settings="$HOME/.config/slicer/services/field.env"
+        if [[ -f "$settings" ]]; then
+            source "$settings"
+        fi
         "$control" start localization
+        if [[ ${SLICER_OUTDOOR:-true} == true ]]; then
+            "$control" start rtk
+        fi
         exec "$control" start navigation
     fi
     "$control" verify-ui

@@ -111,6 +111,18 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.events.put(("grasp_status", status))
         self.ui.drain_events()
 
+    def test_sidebar_has_six_primary_controls_in_requested_order(self):
+        layout = self.ui.sidebar.widget().layout()
+        labels = [layout.itemAt(i).widget().text() for i in range(layout.count())
+                  if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
+        self.assertEqual(labels, ["启动RTK", "启动底盘", "启动导航", "启动空地通信节点", "配准", "录包"])
+
+    def test_navigation_service_control_is_available_when_hold_is_active(self):
+        with patch.object(self.ui.services, "executable", "/bin/true"):
+            self.status(hold=True)
+            self.assertTrue(self.ui.service_buttons["navigation"].isEnabled())
+            self.assertFalse(self.ui.navigation_button.isEnabled())
+
     def test_navigation_toggles_from_start_to_cancel(self):
         self.select()
         button = self.ui.navigation_button
@@ -145,17 +157,14 @@ class OperatorTaskTest(unittest.TestCase):
         status.header.stamp = self.time
         self.ui.events.put(("calibration_status", status))
         self.ui.drain_events()
-        self.ui.tabs.setCurrentIndex(1)
-        buttons = [item for item in self.ui.tabs.currentWidget().findChildren(QtWidgets.QPushButton)
-                   if item.text() == "开始配准"]
-        self.assertEqual(len(buttons), 1)
+        buttons = [self.ui.calibration_button]
         return buttons[0]
 
     def test_calibration_starts_without_coordinates_and_returns_to_red_after_success(self):
         button = self.calibration_ready()
         self.assertIsNone(self.ui.preview)
         self.assertTrue(button.isEnabled())
-        self.assertEqual(button.objectName(), "TaskAction")
+        self.assertEqual(button.objectName(), "FieldToggle")
         self.assertFalse(button.property("running"))
         button.click()
         self.assertTrue(button.property("running"))
@@ -213,10 +222,7 @@ class OperatorTaskTest(unittest.TestCase):
         self.assertTrue(self.ui.grasp.pick_button.isEnabled())
 
     def test_older_backend_disables_calibration_and_leaves_navigation_available(self):
-        self.ui.tabs.setCurrentIndex(1)
-        buttons = [item for item in self.ui.tabs.currentWidget().findChildren(QtWidgets.QPushButton)
-                   if item.text() == "开始配准"]
-        self.assertEqual(len(buttons), 1)
+        buttons = [self.ui.calibration_button]
         self.assertFalse(buttons[0].isEnabled())
         self.assertIn("接口未就绪", self.ui.calibration_text.text())
         self.ui.tabs.setCurrentIndex(0)
@@ -522,12 +528,10 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.events.put(("lio_stamp", self.time))
         self.ui.drain_events()
         self.assertIn("就绪", self.ui.scan_text.text())
-        self.assertIn("就绪", self.ui.lio_text.text())
 
         self.time += rospy.Duration(2)
         self.ui.drain_events()
         self.assertIn("等待新数据", self.ui.scan_text.text())
-        self.assertIn("等待新数据", self.ui.lio_text.text())
 
     def test_rtk_readout_keeps_fixed_separate_from_fresh_corrections(self):
         fix = NavSatFix(status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX))

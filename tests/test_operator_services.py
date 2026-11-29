@@ -67,6 +67,23 @@ class OperatorServicesTest(unittest.TestCase):
         stop()
         self.assertTrue(self.panel.stopping_work)
 
+    def test_rtk_toggle_uses_only_receiver_service(self):
+        self.panel.toggle_work("rtk")
+        self.wait_idle()
+        (self.directory / "status").write_text("rtk active")
+        self.panel.enter()
+        self.wait_idle()
+        self.panel.toggle_work("rtk")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service start rtk", "service stop rtk"])
+
+    def test_running_navigation_toggles_stop_without_stopping_localization(self):
+        self.panel.enter()
+        self.wait_idle()
+        self.panel.toggle_work("navigation")
+        self.wait_idle()
+        self.assertEqual(self.commands(), ["service stop navigation"])
+
     def test_navigation_button_starts_localization_before_navigation(self):
         self.click("启动导航")
         self.wait_idle()

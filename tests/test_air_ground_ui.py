@@ -33,15 +33,15 @@ class AirGroundUiTest(unittest.TestCase):
             time.sleep(.01)
         self.fail("Timed out waiting for Qt process")
 
-    def test_button_in_same_row_as_navigation_and_recording(self):
+    def test_bridge_button_is_fourth_and_starts_red(self):
         with patch.object(Operator, "connect_ros"):
             window = Operator()
         self.addCleanup(window.close)
-        layout = window.navigation_button.parentWidget().layout()
-        grids = [layout.itemAt(i).layout() for i in range(layout.count())]
-        actions = next(grid for grid in grids if grid and grid.indexOf(window.navigation_button) >= 0)
-        for column, widget in enumerate((window.navigation_button, window.record_button, window.air_ground.button)):
-            self.assertEqual(actions.getItemPosition(actions.indexOf(widget))[:2], (0, column))
+        layout = window.sidebar.widget().layout()
+        controls = [layout.itemAt(i).widget() for i in range(layout.count())
+                    if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
+        self.assertIs(controls[3], window.air_ground.button)
+        self.assertFalse(window.air_ground.button.property("dot_ready"))
 
     def test_green_red_restart_and_close_own_process(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -58,10 +58,10 @@ class AirGroundUiTest(unittest.TestCase):
             with patch.object(rospy.Time, "now", return_value=rospy.Time(100)):
                 controller.receive(heartbeat)
             controller.refresh()
-            self.assertIn("运行", button.text())
+            self.assertTrue(button.property("dot_ready"))
             controller.toggle()
             self.until(lambda: controller.process.state() == QtCore.QProcess.NotRunning)
-            self.assertNotIn("运行", button.text())
+            self.assertFalse(button.property("dot_ready"))
             controller.toggle()
             self.until(lambda: controller.process.state() == QtCore.QProcess.Running)
             controller.close()

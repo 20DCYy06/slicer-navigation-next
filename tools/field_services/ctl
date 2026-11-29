@@ -5,12 +5,12 @@ release=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 workspace="$HOME/.config/slicer/services/workspace"
 runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 pin="$runtime/slicer-field/release"
-roles=(master base localization navigation vision)
+roles=(master rtk base localization navigation vision)
 action=${1:-}
 role=${2:-}
 
 usage() {
-    printf '%s\n' 'Usage: ./current/run service {status|start|stop|restart|logs} [master|base|localization|navigation|vision]' >&2
+    printf '%s\n' 'Usage: ./current/run service {status|start|stop|restart|logs} [master|rtk|base|localization|navigation|vision]' >&2
     exit 2
 }
 
@@ -33,7 +33,7 @@ fi
 (( $# <= 2 )) || usage
 case "$role" in
     "") ;;
-    master|base|localization|navigation|vision) roles=("$role") ;;
+    master|rtk|base|localization|navigation|vision) roles=("$role") ;;
     *) usage ;;
 esac
 case "$action" in
