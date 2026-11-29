@@ -16,7 +16,7 @@ import yaml
 
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import Control, ControlResponse, NavigationAuthority, NavigationAuthorityResponse
-from slicer_base.motion_guard import MotionLimits, body_twist_between, swept_clear
+from slicer_base.motion_guard import MotionGuard, MotionLimits, body_twist_between
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
@@ -37,7 +37,7 @@ def is_latched(message):
 
 class Guard:
     def __init__(self, limits):
-        self.limits = limits
+        self.motion = MotionGuard(limits)
         self.buffer = tf2_ros.Buffer()
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.lock = Lock()
@@ -90,32 +90,26 @@ class Guard:
                         observed = None
             self.lio = received, stamp, message.header.frame_id, xy_yaw, observed
 
-    def check(self, requested, output, previous, now, ros_now):
+    def command(self, requested, previous, dt, now, ros_now):
         with self.lock:
             grid_sample, lio_sample = self.grid, self.lio
         if (lio_sample is None or lio_sample[-1] is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
-            return "Guard requires fresh advancing LIO odometry"
+            return self.motion.sensor_stale("Guard requires fresh advancing LIO odometry")
         if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, 1.5):
-            return "Guard requires a fresh local costmap"
-        _, _, frame, grid = grid_sample
+            return self.motion.sensor_stale("Guard requires a fresh local costmap")
+        _, grid_stamp, frame, grid = grid_sample
         try:
             transform = self.buffer.lookup_transform(frame, "base_link", rospy.Time())
             if not age_valid(now, transform.header.stamp, now, ros_now, .5):
-                return "Guard requires fresh base TF"
+                return self.motion.sensor_stale("Guard requires fresh base TF")
             translation = transform.transform.translation
             pose = translation.x, translation.y, yaw_of(transform.transform.rotation)
             if not all(isfinite(value) for value in pose):
                 raise ValueError("invalid TF")
         except (tf2_ros.TransformException, ValueError):
-            return "Guard requires base TF in the local costmap frame"
-        candidates = [(linear, 0., angular) for linear, angular in (requested, output, previous)]
-        candidates.append(lio_sample[-1])
-        for linear, lateral, angular in set(candidates):
-            horizon = self.limits.horizon((linear, lateral, angular), .5)
-            if not swept_clear(pose, linear, angular, self.limits.footprint, grid, horizon, lateral=lateral):
-                return "Guard blocked the swept braking footprint"
-        return ""
+            return self.motion.sensor_stale("Guard requires base TF in the local costmap frame")
+        return self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp)
 
 
 class MuxNode:
@@ -130,6 +124,7 @@ class MuxNode:
             self.policy.emergency(True, time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
         self.guard = Guard(self.limits)
+        self.guard_owner = None
         self.lock = Lock()
         self.driver = None
         self.output = ZERO
@@ -256,15 +251,20 @@ class MuxNode:
             previous = self.output
             dt = min(self.period, max(0., now - self.output_time))
         reason = ""
+        owner = (epoch, goal_id, source) if requested != ZERO and source != "teleop" else None
+        if self.guard_owner != owner:
+            self.guard.motion.reset()
+            self.guard_owner = owner
         if requested == ZERO:
             output = ZERO
-        else:
-            requested = self.limits.clip(requested)
+        elif source == "teleop":
             output = self.limits.output(requested, previous, dt)
-            if source != "teleop":
-                reason = self.guard.check(requested, output, previous, now, stamp)
-                if reason:
-                    output = ZERO
+        else:
+            output, reason = self.guard.command(requested, previous, dt, now, stamp)
+            if reason.startswith("HARD_STOP"):
+                rospy.logwarn_throttle(1., reason)
+            elif reason.startswith("SOFT_CAP"):
+                rospy.loginfo_throttle(1., "%s output=%.3f m/s", reason, abs(output[0]))
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             fresh = self.refresh_driver(now, stamp)

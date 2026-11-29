@@ -1,0 +1,8 @@
+# Convert a fresh horizontal map point using the active geographic alignment.
+geometry_msgs/PoseStamped map_point
+---
+bool success
+string reason
+float64 latitude_deg
+float64 longitude_deg
+uint64 transform_version

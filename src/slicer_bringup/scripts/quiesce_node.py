@@ -51,23 +51,23 @@ def quiesce(hold):
     deadline = time.monotonic() + 8
     states = deque(maxlen=1)
     status_subscriber = rospy.Subscriber("/ugv/status", UgvStatus, states.append, queue_size=1)
-    navigation = Action("/ugv/navigate")
-    vision = Action("/ugv/grasp")
+    navigation = "/ugv/navigate"
+    actions = {name: Action(name) for name in (navigation, "/ugv/calibrate_rtk", "/ugv/grasp")}
     topics = {name for name, _type in rospy.get_published_topics()}
 
     def updated():
         return (states and fresh(states[-1].header.stamp, rospy.Time.now())
-                and ("/ugv/navigate/status" not in topics or navigation.statuses)
-                and ("/ugv/grasp/status" not in topics or vision.statuses))
+                and all(f"{name}/status" not in topics or action.statuses
+                        for name, action in actions.items()))
 
     wait_until(updated, deadline, "fresh vehicle or action status unavailable")
-    nav_goals = navigation.active() | {states[-1].goal_id, states[-1].nav_goal_id} - {""}
-    vision_goals = vision.active()
-    wait_until(lambda: ((not nav_goals or navigation.connected()) and
-                        (not vision_goals or vision.connected())),
+    goals = {name: action.active() for name, action in actions.items()}
+    status_goals = {states[-1].goal_id, states[-1].nav_goal_id} - {""}
+    goals[navigation] |= status_goals - set().union(*goals.values())
+    wait_until(lambda: all(not goals[name] or action.connected() for name, action in actions.items()),
                deadline, "an active action has no reachable cancel endpoint")
-    navigation.cancel_goals(nav_goals)
-    vision.cancel_goals(vision_goals)
+    for name, action in actions.items():
+        action.cancel_goals(goals[name])
     if hold:
         rospy.wait_for_service("/ugv/control/hold", timeout=max(.1, deadline - time.monotonic()))
         result = rospy.ServiceProxy("/ugv/control/hold", Control)()
@@ -76,15 +76,16 @@ def quiesce(hold):
     requested_at = rospy.Time.now()
 
     def confirmed():
-        navigation.cancel_goals(navigation.active())
-        vision.cancel_goals(vision.active())
+        active = [action.active() for action in actions.values()]
+        for action, goals in zip(actions.values(), active):
+            action.cancel_goals(goals)
         status = states[-1]
         now = rospy.Time.now()
         return (fresh(status.header.stamp, now) and (not hold or status.hold)
                 and status.stop_valid and status.stopped
                 and status.velocity_valid and fresh(status.velocity.header.stamp, now)
                 and status.velocity.header.stamp > requested_at and status.active_velocity_source == "zero"
-                and not (status.goal_id or status.nav_goal_id or navigation.active() or vision.active()))
+                and not (status.goal_id or status.nav_goal_id or any(active)))
 
     failure = "no fresh measured stop with inactive actions"
     if hold:
