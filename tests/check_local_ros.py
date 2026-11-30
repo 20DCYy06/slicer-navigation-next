@@ -31,7 +31,8 @@ def wait_for(predicate, timeout=6.0):
 
 
 class Plant:
-    def __init__(self):
+    def __init__(self, scan_range=12.0):
+        self.scan_range = scan_range
         self.lock = Lock()
         self.x = self.y = self.yaw = 0.0
         self.last_command = None
@@ -51,6 +52,11 @@ class Plant:
         self.scan = rospy.Publisher("/scan", LaserScan, queue_size=1)
         rospy.Subscriber("/ugv/internal/body_velocity", TwistStamped, self.on_velocity, queue_size=1)
         self.timer = rospy.Timer(rospy.Duration(0.05), self.tick)
+        rospy.on_shutdown(self.stop)
+
+    def stop(self):
+        self.timer.shutdown()
+        self.timer.join(timeout=.5)
 
     def on_velocity(self, msg):
         with self.lock:
@@ -92,7 +98,7 @@ class Plant:
             scan.angle_increment = 2 * math.pi / 1440
             scan.angle_max = scan.angle_min + scan.angle_increment * 1439
             scan.range_min = 0.03
-            scan.range_max = 12.0
+            scan.range_max = self.scan_range
             scan.ranges = [float("inf")] * 1440
             self.scan.publish(scan)
 

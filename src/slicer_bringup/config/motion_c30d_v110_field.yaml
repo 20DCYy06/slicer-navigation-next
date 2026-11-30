@@ -2,11 +2,13 @@
 max_linear_mps: 0.80
 max_angular_rps: 0.45
 linear_acceleration_mps2: 0.45
+normal_decel_mps2: 0.70
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.45
 soft_decel_mps2: 0.30
 guard_reaction_sec: 0.25
 guard_hard_stop_m: 0.40
+guard_soft_stop_m: 0.55
 # At the local costmap's 4 Hz publication rate, two frames are about 0.25 s apart.
 guard_soft_frames: 2
 min_navigation_linear_mps: 0.0175

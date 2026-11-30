@@ -7,11 +7,11 @@ global_costmap:
   rolling_window: true
   track_unknown_space: true
   always_send_full_costmap: true
-  width: 60.0
-  height: 60.0
-  resolution: 0.10
+  width: 140.0
+  height: 140.0
+  resolution: 0.15
   update_frequency: 2.5
-  publish_frequency: 4.0
+  publish_frequency: 2.5
   footprint_padding: 0.0
   plugins: &layers
     - {name: obstacle_layer, type: "costmap_2d::ObstacleLayer"}

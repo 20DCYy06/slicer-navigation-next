@@ -17,13 +17,17 @@ class MotionLimits:
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
-        for name, default in (("soft_decel_mps2", .30),
+        for name, default in (("normal_decel_mps2", self.linear_acceleration_mps2),
+                              ("soft_decel_mps2", .30),
                               ("guard_reaction_sec", .25),
                               ("guard_hard_stop_m", .40)):
             value = float(settings.get(name, default))
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
+        self.guard_soft_stop_m = float(settings.get("guard_soft_stop_m", self.guard_hard_stop_m))
+        if not math.isfinite(self.guard_soft_stop_m) or self.guard_soft_stop_m < self.guard_hard_stop_m:
+            raise ValueError("guard_soft_stop_m must be finite and >= guard_hard_stop_m")
         self.guard_soft_frames = settings.get("guard_soft_frames", 2)
         if type(self.guard_soft_frames) is not int or self.guard_soft_frames not in (2, 3):
             raise ValueError("guard_soft_frames must be 2 or 3")
@@ -47,7 +51,12 @@ class MotionLimits:
 
     def output(self, command, previous, dt):
         linear, angular = self.clip(command)
-        linear_step = self.linear_acceleration_mps2 * dt
+        # Ramp to zero before reversing, then apply the acceleration limit.
+        if previous[0] * linear < 0.:
+            linear = 0.
+        linear_rate = (self.normal_decel_mps2 if abs(linear) < abs(previous[0])
+                       else self.linear_acceleration_mps2)
+        linear_step = linear_rate * dt
         angular_step = self.angular_acceleration_rps2 * dt
         return (max(previous[0] - linear_step, min(previous[0] + linear_step, linear)),
                 max(previous[1] - angular_step, min(previous[1] + angular_step, angular)))
@@ -58,15 +67,16 @@ class MotionLimits:
                    abs(angular) / self.angular_acceleration_rps2 + timeout)
 
     def guard_lookahead(self, speed):
-        return (self.guard_hard_stop_m + speed ** 2 / (2 * self.soft_decel_mps2)
+        return (self.guard_soft_stop_m + speed ** 2 / (2 * self.soft_decel_mps2)
                 + speed * self.guard_reaction_sec)
 
     def braking_distance(self, speed):
         return speed ** 2 / (2 * self.linear_braking_mps2) + speed * self.guard_reaction_sec
 
-    def braking_speed(self, distance):
-        # Invert braking_distance() to bound the command, independently of LIO speed.
-        deceleration = self.linear_braking_mps2
+    def braking_speed(self, distance, deceleration=None):
+        # Invert v² / (2a) + v * reaction_time for either braking rate.
+        if deceleration is None:
+            deceleration = self.linear_braking_mps2
         reaction = deceleration * self.guard_reaction_sec
         return math.sqrt(reaction ** 2 + 2 * deceleration * distance) - reaction
 
@@ -109,7 +119,7 @@ class MotionGuard:
         return math.inf if collision is None else collision * (speed / scale)
 
     def command(self, requested, previous, dt, pose, observed, grid, grid_stamp):
-        if requested == ZERO:
+        if requested == previous == ZERO:
             self.reset()
             return ZERO, ""
         if grid is None or grid_stamp is None or pose is None or observed is None:
@@ -143,7 +153,7 @@ class MotionGuard:
         reason = ""
         if self.blocked_frames >= self.limits.guard_soft_frames:
             deceleration = self.limits.soft_decel_mps2
-            cap = math.sqrt(2 * deceleration * (distance - self.limits.guard_hard_stop_m))
+            cap = self.limits.braking_speed(max(0., distance - self.limits.guard_soft_stop_m), deceleration)
             target = min(target, max(cap, abs(previous[0]) - deceleration * dt))
             if target < speed:
                 reason = f"SOFT_CAP d_free={distance:.3f} m cap={cap:.3f} m/s (APPROACH_OBSTACLE)"
