@@ -75,7 +75,8 @@ def main():
     drive(1.9, .8)
     assert speeds[-1] > .78, statuses[-1].reason
     at = len(speeds)
-    drive(.85, .8, obstacle=1.4)
+    soft_frames = rospy.get_param("/ugv/motion/guard_soft_frames")
+    drive(.85 + .275 * (soft_frames - 2), .8, obstacle=1.4)
     soft = speeds[at:]
     assert .53 < soft[-1] < .7 and soft[0] >= .78, soft
     assert max(a-b for a,b in zip([.8] + soft, soft)) <= .01501, soft
