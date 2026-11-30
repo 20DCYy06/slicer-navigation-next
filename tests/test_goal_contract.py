@@ -48,7 +48,7 @@ class VerifiedArrivalContract(unittest.TestCase):
                                    xy_tolerance_m=xy, has_yaw=True, yaw_tolerance_rad=0.24)
         return Task(None, 0.0, 10.0, "arrival", goal, preparation=preparation)
 
-    def test_verified_geographic_goal_configures_full_xy_tolerance_without_yaw(self):
+    def test_verified_geographic_goal_configures_an_approach_margin_without_yaw(self):
         task = self.task()
         self.server.last_config = None
         self.server.move_base = Mock()
@@ -59,7 +59,8 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.server.services.submit.assert_called_once()
         configure, xy, yaw, preparation = self.server.services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
-        self.assertEqual(xy, 0.20)
+        self.assertAlmostEqual(xy, 0.16)
+        self.assertEqual(self.server.tolerances(task)[0], 0.20)
         self.assertEqual(yaw, 3.15)
         self.assertFalse(preparation)
 

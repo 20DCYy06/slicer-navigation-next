@@ -543,7 +543,7 @@ class NavigationServer:
             return
         if not task.preparation and not task.requires_yaw:
             position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
-            if position_error <= self.tolerances(task)[0]:
+            if position_error <= self.tolerances(task, approaching=task.move_sent)[0]:
                 self.begin_stop(task, Result.SUCCESS, "Target position reached")
                 return
         self.drive(task, now, base)
@@ -722,7 +722,7 @@ class NavigationServer:
         if task.config is None:
             if self.last_config is not None and not self.last_config.done:
                 return
-            xy, yaw = self.tolerances(task)
+            xy, yaw = self.tolerances(task, approaching=True)
             task.config = self.last_config = self.services.submit(self.move_base.configure, xy, yaw, task.preparation)
         if not task.config.done:
             return
@@ -828,10 +828,13 @@ class NavigationServer:
                 self.publish_return_velocity(task.authority_id, *command)
 
     @staticmethod
-    def tolerances(task):
+    def tolerances(task, *, approaching=False):
         if task.preparation:
             return .20, 3.15
         xy = task.goal.xy_tolerance_m or .20
+        if approaching and task.goal.require_geographic_verification:
+            # Leave room for the pose to settle before the stopped MAP and GNSS checks.
+            xy *= .8
         yaw = (task.goal.yaw_tolerance_rad or .30) if task.requires_yaw else 3.15
         return xy, yaw
 
