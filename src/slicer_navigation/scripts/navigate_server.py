@@ -626,6 +626,8 @@ class NavigationServer:
             return False
         if self.geo.ready:
             if task.calibration:
+                if not self.claim_motion(task, self.base):
+                    return False
                 task.alignment_version = self.geo.version
                 self.begin_stop(task, Result.SUCCESS, "Checking measured stop for the current RTK alignment")
                 return False
@@ -993,13 +995,18 @@ class NavigationServer:
         self.reset_private_motion(task)
 
     def confirm_return(self, task, pose):
+        arrived = task.return_path.arrived(pose)
         with self.dispatch_lock:
             if self.admitted_goal != task.owner:
                 return
+            aligned = self.geo.ready and self.geo.version == task.alignment_version
             if task.calibration:
                 self.admitted_goal = None
-        if not task.return_path.arrived(pose):
+        if not arrived:
             self.finish(task, Result.NO_PATH, "Stopped outside the RTK preparation start tolerance")
+        elif not aligned:
+            self.finish(task, Result.LOCALIZATION_UNAVAILABLE,
+                        "Returned to the RTK preparation start, but the committed alignment is no longer ready or current")
         elif task.calibration:
             self.finish(task, Result.SUCCESS, "RTK alignment committed and return to start confirmed")
         else:
