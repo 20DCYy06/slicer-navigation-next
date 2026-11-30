@@ -1,0 +1,30 @@
+# Clockwise is positive, including in feedback and result.
+float64 angle_deg
+duration timeout
+---
+uint16 SUCCESS=0
+uint16 CANCELED=1
+uint16 REPLACED=2
+uint16 INVALID_GOAL=3
+uint16 LOCALIZATION_UNAVAILABLE=4
+uint16 OUTSIDE_MAP=6
+uint16 NO_PATH=7
+uint16 MANUAL_OVERRIDE=8
+uint16 ESTOP=9
+uint16 BASE_FAULT=10
+uint16 TIMEOUT=11
+uint16 STOP_NOT_CONFIRMED=13
+uint16 HELD=14
+uint16 BLOCKED=15
+uint16 BUSY=16
+
+uint16 code
+string reason
+bool stop_valid
+bool stopped
+float64 turned_deg
+float64 error_deg
+---
+float64 turned_deg
+float64 remaining_deg
+float64 angular_speed_degps

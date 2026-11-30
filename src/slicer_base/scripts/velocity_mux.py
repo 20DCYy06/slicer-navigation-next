@@ -279,7 +279,7 @@ class MuxNode:
             fresh = self.refresh_driver(now, stamp)
             if ((epoch, goal_id) != (self.policy.epoch, self.policy.goal_id)
                     or selection != self.policy.select(now)):
-                source, output = "zero", ZERO
+                source, output, reason = "zero", ZERO, ""
             self.set_output(output, now, stamp)
             status = UgvStatus()
             status.header.stamp = stamp

@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import sys
+from threading import Lock
 import unittest
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -113,6 +114,8 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         server = NavigationServer.__new__(NavigationServer)
         server.base = UgvStatus(base_online=True, stop_valid=True, stopped=True, velocity_valid=True)
         server.stop_freshness, server.stop_timeout = 0.5, 3.0
+        server.dispatch_lock = Lock()
+        server.admitted_goal = server.admitted_handle = server.relative_task = None
         server.cache_refresh = None
         server.grid_after = rospy.Time()
         server.scan_stamp = rospy.Time.from_sec(9.9)
@@ -153,6 +156,8 @@ class InterruptedActionContract(unittest.TestCase):
         self.server = NavigationServer.__new__(NavigationServer)
         self.server.stop_freshness = .5
         self.server.stop_timeout = 3.
+        self.server.dispatch_lock = Lock()
+        self.server.admitted_goal = self.server.admitted_handle = self.server.relative_task = None
         self.server.current_pose = Mock(return_value=None)
         self.server.release = Mock()
         self.server.ownership = Mock()
