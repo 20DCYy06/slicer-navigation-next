@@ -27,6 +27,24 @@ if [[ "$action" == verify-ui ]]; then
     if [[ -f "$pin" && $(<"$pin") != "$release" ]]; then
         error 'The running services belong to a different release. Open the pinned UI or restart the master after stopping it safely.'
     fi
+    if [[ ! -s "$pin" ]] || ! systemctl --user is-active --quiet slicer-field-master.service; then
+        if /usr/bin/python3 - <<'PYPROBE'
+import socket
+with socket.socket() as probe:
+    probe.settimeout(.25)
+    raise SystemExit(probe.connect_ex(("127.0.0.1", 11311)) != 0)
+PYPROBE
+        then
+            error 'ROS port 11311 belongs to an external session. Stop that session safely before starting this release.'
+        fi
+    fi
+    exit 0
+fi
+
+if [[ "$action" == wait-ui ]]; then
+    if ! timeout 12s bash -c 'until [[ -s "$1" && $(<"$1") == "$2" ]]; do sleep .1; done' _ "$pin" "$release"; then
+        error 'The ROS Master for this release did not start. See ./current/run service logs master.'
+    fi
     exit 0
 fi
 
