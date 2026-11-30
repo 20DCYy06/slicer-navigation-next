@@ -277,9 +277,12 @@ class MuxNode:
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             fresh = self.refresh_driver(now, stamp)
-            if ((epoch, goal_id) != (self.policy.epoch, self.policy.goal_id)
-                    or selection != self.policy.select(now)):
-                source, output, reason = "zero", ZERO, ""
+            latest = self.policy.select(now)
+            same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest[0])
+            if not same_owner or selection != latest:
+                source, output = "zero", ZERO
+                if not same_owner or not reason.startswith("HARD_STOP"):
+                    reason = ""
             self.set_output(output, now, stamp)
             status = UgvStatus()
             status.header.stamp = stamp

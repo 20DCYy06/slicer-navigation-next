@@ -1,4 +1,5 @@
 """Public motion admission, scoped authority and measured terminal results."""
+from importlib.util import module_from_spec, spec_from_file_location
 import math
 from pathlib import Path
 from queue import SimpleQueue
@@ -21,6 +22,41 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigat
 from navigate_server import NavigationServer, map_pose
 from slicer_navigation.goal_ownership import GoalOwnership
 from slicer_navigation.motion_actions import DIRECT, GO, TURN
+
+
+class MuxGuardOwnership(unittest.TestCase):
+    def test_hard_stop_follows_owner_across_command_updates(self):
+        script = Path(__file__).resolve().parents[1] / "src/slicer_base/scripts/velocity_mux.py"
+        spec = spec_from_file_location("slicer_mux_node", script)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for owner_changes in (False, True):
+            with self.subTest(owner_changes=owner_changes):
+                node = module.MuxNode.__new__(module.MuxNode)
+                node.lock = Lock()
+                node.driver = node.guard_owner = None
+                node.refresh_driver = Mock(return_value=True)
+                node.set_output = Mock()
+                node.status_pub = Mock()
+                node.output = (0., 0.)
+                node.output_time, node.period = 9.95, .05
+                node.policy = SimpleNamespace(
+                    epoch=7, goal_id="old", online=True, held=False, manual=False, estop=False,
+                    select=Mock(side_effect=[("nav", (.20, 0.)), ("nav", (.19, 0.))]),
+                )
+
+                def guard_command(*_):
+                    if owner_changes:
+                        node.policy.goal_id = "new"
+                    return (0., 0.), "HARD_STOP obstacle"
+
+                node.guard = SimpleNamespace(motion=Mock(), command=guard_command)
+                with patch.object(module.rospy.Time, "now", return_value=rospy.Time.from_sec(10.)), \
+                        patch.object(module.time, "monotonic", return_value=10.):
+                    node.tick()
+                status = node.status_pub.publish.call_args.args[0]
+                self.assertEqual(node.set_output.call_args.args[0], (0., 0.))
+                self.assertEqual(status.reason.startswith("HARD_STOP"), not owner_changes)
 
 
 class MotionActionOwnership(unittest.TestCase):
@@ -164,6 +200,22 @@ class MotionActionOwnership(unittest.TestCase):
         revoke.value = NavigationAuthorityResponse(accepted=True)
         self.assertFalse(self.server.claim_motion(new, self.server.base))
         self.server.services.submit.assert_called_with(self.server.claim, new.authority_id, True, 0)
+
+    def test_canceled_direct_gets_terminal_result_when_replaced(self):
+        direct = self.handle(self.direct_goal())
+        successor = self.handle(self.direct_goal())
+        self.server.on_goal(direct, motion_kind=DIRECT)
+        self.server.receive_events()
+        self.server.on_cancel(direct, motion_kind=DIRECT)
+        self.server.receive_events()
+        self.now = rospy.Time.from_sec(10.2)
+        self.measure_stop(10.1)
+        self.server.on_goal(successor, motion_kind=DIRECT)
+        with patch.object(self.server, "stop_confirmed", side_effect=[True, False]) as stop:
+            self.server.receive_events()
+        stop.assert_called_once()
+        self.assertEqual(direct.set_canceled.call_args.args[0].code, BaseGoResult.CANCELED)
+        self.assertIs(self.server.task.handle, successor)
 
     def test_old_pose_reference_failure_does_not_report_distance(self):
         task, handle = self.start_go()

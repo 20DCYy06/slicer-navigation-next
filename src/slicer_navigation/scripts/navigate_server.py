@@ -431,8 +431,7 @@ class NavigationServer:
                     if old.external_stop:
                         self.finish(old, old.stop_code, old.reason)
                     elif old.stop_code == Result.CANCELED:
-                        code = Result.CANCELED if self.stop_confirmed(old) else Result.STOP_NOT_CONFIRMED
-                        self.finish(old, code, old.reason)
+                        self.finish(old, Result.CANCELED, old.reason, replacing_canceled=True)
                     else:
                         self.finish(old, Result.REPLACED, "Replaced by a new goal")
                 self.task = value
@@ -936,7 +935,7 @@ class NavigationServer:
                     self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No fresh stopped odom pose for RTK calibration")
                 return
             if task.return_path is not None:
-                self.confirm_return(task, pose)
+                self.confirm_return(task, stamp, pose)
             else:
                 self.confirm_preparation(task, stamp, pose)
             return
@@ -962,16 +961,26 @@ class NavigationServer:
             self.update_direct_pose(task)
         self.finish(task, Result.SUCCESS, "Target reached and measured stop confirmed", confirm_at=now)
 
+    def rtk_stop_confirmed(self, task, pose_stamp=None):
+        # The caller holds dispatch_lock so base callbacks cannot invalidate the stop while it is used.
+        base = self.base
+        if self.admitted_goal != task.owner or not self.stop_confirmed(task, base):
+            return False
+        if task.stop_observed_at is None:
+            task.stop_observed_at = base.velocity.header.stamp
+        return pose_stamp is None or pose_stamp >= task.stop_observed_at
+
     def confirm_calibration(self, task):
         with self.dispatch_lock:
-            if self.admitted_goal != task.owner:
+            if not self.rtk_stop_confirmed(task):
                 return
             aligned = self.geo.ready and self.geo.version == task.alignment_version
             self.admitted_goal = None
         if aligned:
-            self.finish(task, Result.SUCCESS, "Current RTK alignment retained at measured stop")
+            self.finish(task, Result.SUCCESS, "Current RTK alignment retained at measured stop", confirmed_stop=True)
         else:
-            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No qualified alignment at measured stop")
+            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No qualified alignment at measured stop",
+                        confirmed_stop=True)
 
     def confirm_preparation(self, task, stamp, pose):
         trace = task.preparation_trace
@@ -985,7 +994,7 @@ class NavigationServer:
             return
         # A callback may have queued a cancel or replacement before this tick.
         with self.dispatch_lock:
-            if self.admitted_goal != task.owner:
+            if not self.rtk_stop_confirmed(task, stamp):
                 return
             aligned = self.geo.commit(True)
         if not aligned:
@@ -999,28 +1008,29 @@ class NavigationServer:
         rospy.loginfo("RTK return started: goal=%s path=%.2f m", task.goal_id, route.distance)
         self.reset_private_motion(task)
 
-    def confirm_return(self, task, pose):
+    def confirm_return(self, task, stamp, pose):
         arrived = task.return_path.arrived(pose)
         with self.dispatch_lock:
-            if self.admitted_goal != task.owner:
+            if not self.rtk_stop_confirmed(task, stamp):
                 return
             aligned = self.geo.ready and self.geo.version == task.alignment_version
-            if task.calibration:
-                self.admitted_goal = None
-        if not arrived:
-            self.finish(task, Result.NO_PATH, "Stopped outside the RTK preparation start tolerance")
-        elif not aligned:
-            self.finish(task, Result.LOCALIZATION_UNAVAILABLE,
-                        "Returned to the RTK preparation start, but the committed alignment is no longer ready or current")
-        elif task.calibration:
-            self.finish(task, Result.SUCCESS, "RTK alignment committed and return to start confirmed")
-        else:
-            self.refresh_alignment_maps()
-            task.return_path = None
-            task.return_progress = None
-            task.accepted = monotonic()
-            task.phase, task.reason = Feedback.PLANNING, "Refreshing costmaps after alignment return"
-            self.reset_private_motion(task)
+            if not arrived:
+                code, reason = Result.NO_PATH, "Stopped outside the RTK preparation start tolerance"
+            elif not aligned:
+                code = Result.LOCALIZATION_UNAVAILABLE
+                reason = "Returned to the RTK preparation start, but the committed alignment is no longer ready or current"
+            elif task.calibration:
+                code, reason = Result.SUCCESS, "RTK alignment committed and return to start confirmed"
+            else:
+                self.refresh_alignment_maps()
+                task.return_path = None
+                task.return_progress = None
+                task.accepted = monotonic()
+                task.phase, task.reason = Feedback.PLANNING, "Refreshing costmaps after alignment return"
+                self.reset_private_motion(task)
+                return
+            self.admitted_goal = None
+        self.finish(task, code, reason, confirmed_stop=True)
 
     def refresh_alignment_maps(self):
         self.cache_refresh = self.services.submit(self.move_base.refresh_costmaps, self.geo.version)
@@ -1053,13 +1063,14 @@ class NavigationServer:
             result.altitude_ellipsoid_m = goal.altitude_ellipsoid_m
         return result
 
-    def finish(self, task, code, reason, *, confirm_at=None):
+    def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False, confirmed_stop=False):
         with self.dispatch_lock:
             base = self.base
             controller = self.motion_measurement(task) if task.motion_kind else None
             if confirm_at is not None:
                 if self.admitted_goal != task.owner or not self.stop_confirmed(task, base):
                     return
+                confirmed_stop = True
                 if task.stop_observed_at is None:
                     task.stop_observed_at = base.velocity.header.stamp
                 if controller is None or task.motion_stamp < task.stop_observed_at:
@@ -1070,13 +1081,18 @@ class NavigationServer:
                     controller = None
                 elif not controller.arrived():
                     code, reason = Result.NO_PATH, "Final stopped pose is outside the motion tolerance"
+            elif replacing_canceled:
+                confirmed_stop = self.stop_confirmed(task, base)
+                if not confirmed_stop:
+                    code = Result.STOP_NOT_CONFIRMED
             elif task.motion_kind and code in (Result.CANCELED, MotionResult.BLOCKED):
                 if not self.stop_confirmed(task, base):
                     return
+                confirmed_stop = True
             result = (motion_result(task.motion_kind, code, reason, controller) if task.motion_kind
                       else self.result_for(task.goal, code, reason))
             if code != Result.REPLACED:
-                result.stop_valid, result.stopped = self.observed_stop(task, base)
+                result.stop_valid, result.stopped = (True, True) if confirmed_stop else self.observed_stop(task, base)
             self.ownership.cancel(task.owner)
             if self.admitted_goal == task.owner:
                 self.admitted_goal = None

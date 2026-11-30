@@ -106,7 +106,7 @@ class RtkCalibrationContract(unittest.TestCase):
         handle.set_succeeded.assert_not_called()
         self.server.velocity.publish.assert_not_called()
 
-    def start_return(self, *, wgs84=False):
+    def start_preparation_stop(self, *, wgs84=False):
         from slicer_navigation.rtk_return import OdomTrace
 
         task, handle = self.start_calibration(wgs84=wgs84)
@@ -122,11 +122,80 @@ class RtkCalibrationContract(unittest.TestCase):
         self.now = rospy.Time.from_sec(10.2)
         self.server.return_pose.return_value = self.now, (1.2, 0.0, 0.0)
         self.update_measurement(10.1)
+        return task, handle
 
+    def start_return(self, *, wgs84=False):
+        task, handle = self.start_preparation_stop(wgs84=wgs84)
         self.server.confirm_stop(task, task.stop_deadline - 0.1)
         handle.set_succeeded.assert_not_called()
         self.assertIsNotNone(task.return_path)
         return task, handle
+
+    def lose_stop_during_pose_lookup(self, pose):
+        self.server.base.stopped = False
+        return self.now, pose
+
+    def test_preparation_rechecks_measured_stop_before_commit(self):
+        task, handle = self.start_preparation_stop()
+        self.server.return_pose.side_effect = lambda: self.lose_stop_during_pose_lookup((1.2, 0.0, 0.0))
+        self.server.confirm_stop(task, task.stop_deadline - .1)
+        self.server.geo.commit.assert_not_called()
+        self.assertIsNone(task.return_path)
+        handle.set_succeeded.assert_not_called()
+
+    def test_standalone_return_rechecks_measured_stop_before_success(self):
+        task, handle = self.start_return()
+        self.server.return_pose.side_effect = lambda: self.lose_stop_during_pose_lookup((.03, 0.0, 0.0))
+        self.stop_at_start(task)
+        self.assertIs(self.server.task, task)
+        handle.set_succeeded.assert_not_called()
+        self.server.return_pose.side_effect = None
+        self.server.base.stopped = True
+        self.server.confirm_stop(task, task.stop_deadline - .1)
+        self.assertTrue(handle.set_succeeded.call_args.args[0].stopped)
+
+    def test_first_wgs84_rechecks_measured_stop_before_resuming(self):
+        task, _ = self.start_return(wgs84=True)
+        self.server.return_pose.side_effect = lambda: self.lose_stop_during_pose_lookup((.03, 0.0, 0.0))
+        self.stop_at_start(task)
+        self.assertIsNotNone(task.return_path)
+        self.server.move_base.refresh_costmaps.assert_not_called()
+
+    def test_return_requires_pose_after_the_renewed_stop_boundary(self):
+        task, handle = self.start_return()
+
+        def resume_stop_during_pose_lookup():
+            self.server.base.stopped = False
+            self.server.on_base(self.server.base)
+            self.update_measurement(10.36)
+            self.server.base.stopped = True
+            self.server.on_base(self.server.base)
+            return rospy.Time.from_sec(10.34), (.03, 0.0, 0.0)
+
+        self.server.return_pose.side_effect = resume_stop_during_pose_lookup
+        self.stop_at_start(task)
+        handle.set_succeeded.assert_not_called()
+        self.assertEqual(task.stop_observed_at, rospy.Time.from_sec(10.36))
+        self.server.return_pose.side_effect = None
+        self.server.confirm_stop(task, task.stop_deadline - .1)
+        self.assertTrue(handle.set_succeeded.call_args.args[0].stopped)
+
+    def test_idempotent_calibration_rechecks_measured_stop_before_success(self):
+        task, handle = self.start_calibration()
+        self.server.move(task, task.accepted + .1)
+        self.server.move(task, task.accepted + .2)
+        self.now = rospy.Time.from_sec(10.2)
+        self.update_measurement(10.1)
+        confirm = self.server.confirm_calibration
+
+        def lose_stop_before_confirmation(current):
+            self.server.base.stopped = False
+            confirm(current)
+
+        with patch.object(self.server, "confirm_calibration", side_effect=lose_stop_before_confirmation):
+            self.server.confirm_stop(task, task.stop_deadline - .1)
+        self.assertIs(self.server.task, task)
+        handle.set_succeeded.assert_not_called()
 
     def test_alignment_is_only_successful_after_return_and_fresh_stop(self):
         task, handle = self.start_return()
