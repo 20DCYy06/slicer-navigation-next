@@ -34,8 +34,18 @@ class AlignmentReturn:
     def __init__(self, trace):
         self.start = trace.start
         points = list(trace.points)
-        if math.dist(trace.pose[:2], points[-1]) > .005:
-            points.append(trace.pose[:2])
+        stop = trace.pose[:2]
+        if math.dist(stop, points[-1]) > .005:
+            if len(points) > 1:
+                previous, last = points[-2:]
+                forward = sum((end - near) * (near - far)
+                              for end, near, far in zip(stop, last, previous))
+                # The stop sample can retract along the last recorded leg.
+                # Trim that leg to the measured stop instead of adding a backtrack.
+                if forward <= 0.:
+                    points.pop()
+            if math.dist(stop, points[-1]) > .005:
+                points.append(stop)
         self.points = tuple(reversed(points))
         self.remaining = [0.] * len(points)
         for index in range(len(points) - 2, -1, -1):

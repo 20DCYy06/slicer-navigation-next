@@ -53,6 +53,18 @@ class CalibrationReturnTest(unittest.TestCase):
         self.assertLess(route.command(pose, 0., grid, LIMITS, .5)[0], 0.)
         self.assertEqual(route.command((.06, 0., 0.), 0., grid, LIMITS, .5), (0., 0.))
 
+    def test_stopped_pose_retraction_does_not_create_a_reversed_tail(self):
+        trace = OdomTrace(rospy.Time.from_sec(1.), (0., 0., 0.))
+        for sample in range(1, 16):
+            trace.record(rospy.Time.from_sec(1. + sample * .2), (sample * .1, 0., 0.))
+        stop = (1.49, 0., 0.)
+        trace.record(rospy.Time.from_sec(4.1), stop)
+        route = AlignmentReturn(trace)
+        self.assertEqual(route.points[0], stop[:2])
+        target = route.target((1.32, 0., 0.))
+        self.assertAlmostEqual(target[0], .97)
+        self.assertEqual(target[1], 0.)
+
     def test_rear_obstacle_or_unobserved_space_blocks_a_reverse_command(self):
         for state in (100, -1):
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, "observed clear"):
