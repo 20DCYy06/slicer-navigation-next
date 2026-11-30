@@ -26,6 +26,7 @@ class OdomTrace:
 
 class AlignmentReturn:
     position_tolerance = .08
+    approach_tolerance = .8 * position_tolerance
     yaw_tolerance = .12
     track_tolerance = .15
     lookahead = .35
@@ -45,8 +46,9 @@ class AlignmentReturn:
         self.segment = 0
         self.distance = self.remaining[0]
 
-    def arrived(self, pose):
-        return (math.dist(pose[:2], self.start[:2]) <= self.position_tolerance
+    def arrived(self, pose, *, approaching=False):
+        tolerance = self.approach_tolerance if approaching else self.position_tolerance
+        return (math.dist(pose[:2], self.start[:2]) <= tolerance
                 and abs(math.remainder(self.start[2] - pose[2], math.tau)) <= self.yaw_tolerance)
 
     def target(self, pose):
@@ -76,7 +78,7 @@ class AlignmentReturn:
 
     def command(self, pose, measured_speed, grid, limits, max_speed):
         start_distance = math.dist(pose[:2], self.start[:2])
-        if start_distance <= self.position_tolerance:
+        if start_distance <= self.approach_tolerance:
             self.distance = start_distance
             if self.arrived(pose) or measured_speed > .02:
                 return 0., 0.

@@ -26,6 +26,7 @@ EARTH_NORTH_M = 6378137.0 * (1.0 - 0.0066943799901413165) + HEIGHT_M
 class GeographicPlant(Plant):
     def __init__(self):
         self.reverse_count = 0
+        self.rtk_fixed = True
         super().__init__()
         self.fix = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=2)
         self.quality = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=2)
@@ -43,14 +44,17 @@ class GeographicPlant(Plant):
         with self.lock:
             east = self.x + 0.065 * math.cos(self.yaw)
             north = self.y + 0.065 * math.sin(self.yaw)
+        fixed = self.rtk_fixed
         message = NavSatFix(latitude=math.degrees(north / EARTH_NORTH_M),
                             longitude=math.degrees(east / EARTH_EAST_M), altitude=HEIGHT_M,
-                            status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX))
+                            status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX if fixed
+                                                else NavSatStatus.STATUS_FIX))
         message.header.stamp, message.header.frame_id = stamp, "gnss_link"
         epoch = f"010000.{stamp.nsecs:09d}"
         self.fix_count += 1
-        values = {"session": "isolated-synthetic", "gga_quality": "4", "fix_valid": "true",
-                  "fresh_rtk_usable": "true", "gga_utc_time": epoch, "receiver_gst_gga_match": "false"}
+        values = {"session": "isolated-synthetic", "gga_quality": "4" if fixed else "1", "fix_valid": "true",
+                  "fresh_rtk_usable": "true" if fixed else "false", "gga_utc_time": epoch,
+                  "receiver_gst_gga_match": "false"}
         if self.fix_count % 20 == 0:
             values.update(receiver_gst_utc_time=epoch, receiver_gst_gga_match="true",
                           receiver_gst_lat_std_m="0.03", receiver_gst_lon_std_m="0.03")
@@ -181,13 +185,55 @@ def main():
         raise RuntimeError("The test requires the simulated driver on an isolated ROS Master")
     plant = GeographicPlant()
     try:
-        check(plant, standalone="--standalone" in rospy.myargv(argv=sys.argv))
+        args = rospy.myargv(argv=sys.argv)
+        if "--return-rtk-loss" in args:
+            check_return_rtk_loss(plant)
+        else:
+            check(plant, standalone="--standalone" in args)
     finally:
         timers = (plant.fix_timer, plant.timer)
         for timer in timers:
             timer.shutdown()
         for timer in timers:
             timer.join(timeout=1.0)
+
+
+def check_return_rtk_loss(plant):
+    status, grids, odom = (deque(maxlen=1) for _ in range(3))
+    rospy.Subscriber("/ugv/status", UgvStatus, status.append, queue_size=1)
+    rospy.Subscriber("/ugv/internal/move_base/local_costmap/costmap", OccupancyGrid, grids.append, queue_size=1)
+    rospy.Subscriber("/odom", Odometry, odom.append, queue_size=1)
+    calibration = actionlib.ActionClient("/ugv/calibrate_rtk", NavigateToPointAction)
+    assert calibration.wait_for_server(rospy.Duration(12))
+    wait_for(lambda: status and status[-1].gnss_valid and status[-1].pose_valid and status[-1].stopped,
+             timeout=12)
+    assert status[-1].transform_version == 0
+    assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted
+    footprint = rospy.get_param("/ugv/motion/footprint")
+    wait_for(lambda: grids and odom and preparation_candidate(grids[-1], odom[-1].pose.pose, footprint, 2.0),
+             timeout=12)
+    start = plant.x, plant.y
+    action = calibration.send_goal(NavigateToPointGoal(timeout=rospy.Duration(40)))
+    wait_for(lambda: plant.reverse_count or action.get_result(), timeout=30)
+    assert action.get_result() is None and plant.reverse_count, action.get_result()
+    plant.rtk_fixed = False
+    wait_for(lambda: status[-1].alignment_state == UgvStatus.ALIGNMENT_DEGRADED)
+    assert action.get_result() is None, "RTK must degrade before the return result"
+    wait_for(action.get_result, timeout=20)
+    result = action.get_result()
+    assert result.code == NavigateToPointResult.LOCALIZATION_UNAVAILABLE, result
+    assert result.stop_valid and result.stopped and status[-1].transform_version == 1, result
+    assert math.dist((plant.x, plant.y), start) <= .10, (start, plant.x, plant.y)
+
+    plant.rtk_fixed = True
+    wait_for(lambda: status[-1].alignment_state == UgvStatus.ALIGNMENT_READY)
+    previous = plant.motion_count
+    retry = calibration.send_goal(NavigateToPointGoal(timeout=rospy.Duration(8)))
+    wait_for(retry.get_result, timeout=12)
+    result = retry.get_result()
+    assert result.code == NavigateToPointResult.SUCCESS and result.stop_valid and result.stopped, result
+    assert plant.motion_count == previous and status[-1].transform_version == 1
+    print("RTK degraded during reverse return, failed at measured stop, and retained alignment for stationary retry")
 
 
 if __name__ == "__main__":

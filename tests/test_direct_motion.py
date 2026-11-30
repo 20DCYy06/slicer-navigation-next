@@ -45,6 +45,14 @@ class NavigateDirectTest(unittest.TestCase):
         self.assertGreater(direct.command()[0], 0.)
         self.assertLess(direct.command()[0], .5)
 
+    def test_drive_keeps_a_margin_inside_the_final_tolerance(self):
+        direct = NavigateDirect(1., 0., LIMITS)
+        direct.observe((.91, 0., 0.))
+        self.assertTrue(direct.arrived())
+        self.assertGreater(direct.command()[0], 0.)
+        direct.observe((.93, 0., 0.))
+        self.assertEqual(direct.command(), (0., 0.))
+
 
 if __name__ == "__main__":
     unittest.main()

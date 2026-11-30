@@ -44,6 +44,15 @@ class CalibrationReturnTest(unittest.TestCase):
         self.assertLess(linear, 0.)
         self.assertLess(angular, 0.)
 
+    def test_return_drives_inside_the_final_stop_tolerance(self):
+        route, grid = self.route(), occupancy()
+        for sample in range(15, 0, -1):
+            route.command((sample * .1, 0., 0.), 0., grid, LIMITS, .5)
+        pose = (.075, 0., 0.)
+        self.assertTrue(route.arrived(pose))
+        self.assertLess(route.command(pose, 0., grid, LIMITS, .5)[0], 0.)
+        self.assertEqual(route.command((.06, 0., 0.), 0., grid, LIMITS, .5), (0., 0.))
+
     def test_rear_obstacle_or_unobserved_space_blocks_a_reverse_command(self):
         for state in (100, -1):
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, "observed clear"):

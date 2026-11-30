@@ -589,7 +589,12 @@ class NavigationServer:
                 return
         with self.dispatch_lock:
             controller = self.motion_measurement(task)
-            arrived = controller is not None and controller.arrived()
+            if controller is None:
+                arrived = False
+            elif task.motion_kind == DIRECT and task.phase == Feedback.NAVIGATING:
+                arrived = controller.ready_to_stop()
+            else:
+                arrived = controller.arrived()
         if controller is None:
             if task.motion_kind != DIRECT or task.grant is not None or now - task.accepted >= self.startup_timeout:
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
@@ -782,7 +787,7 @@ class NavigationServer:
     def drive_return(self, task, now, base):
         _, pose = self.return_pose()
         route = task.return_path
-        if route.arrived(pose):
+        if route.arrived(pose, approaching=True):
             self.begin_stop(task, Result.SUCCESS, "Returned to the RTK preparation start")
             return
         grid = self.local_grid

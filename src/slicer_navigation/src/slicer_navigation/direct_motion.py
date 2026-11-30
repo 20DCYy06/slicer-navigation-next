@@ -27,10 +27,14 @@ class NavigateDirect:
     def arrived(self):
         return self.remaining <= self.position_tolerance
 
+    def ready_to_stop(self):
+        # Leave room for the pose estimate to settle inside the final tolerance.
+        return self.remaining <= .8 * self.position_tolerance
+
     def command(self):
         if not math.isfinite(self.remaining) or not math.isfinite(self.heading_error):
             raise ValueError("A valid current map pose is required for direct navigation")
-        if self.arrived():
+        if self.ready_to_stop():
             return 0., 0.
         angular = math.copysign(min(self.limits.max_angular_rps, .30, 1.5 * abs(self.heading_error)),
                                 self.heading_error)
