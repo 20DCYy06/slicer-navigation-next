@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -59,6 +60,7 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
       throw std::invalid_argument("invalid goal approach deceleration or response time");
     nh.param("min_obstacle_dist", min_obstacle_dist_, 0.);
     nh.param("sim_time", clearance_horizon_, 1.7);
+    nh.param("trace_zero_transitions", trace_zero_transitions_, false);
     if (!std::isfinite(min_obstacle_dist_) || min_obstacle_dist_ < 0. ||
         !std::isfinite(clearance_horizon_) || clearance_horizon_ <= 0.)
       throw std::invalid_argument("invalid DWA clearance or simulation time");
@@ -99,8 +101,14 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     stamped.header.stamp = ros::Time::now();
     stamped.header.frame_id = "base_link";
     stamped.target_stamp = goal_.header.stamp;
-    bool valid = computeCommand(command);
-    if (valid && !clearanceSatisfied(command)) {
+    ControlTrace trace;
+    ControlTrace* diagnostic = trace_zero_transitions_ ? &trace : nullptr;
+    bool valid = computeCommand(command, diagnostic);
+    if (diagnostic) {
+      trace.candidate_v = command.linear.x;
+      trace.candidate_w = command.angular.z;
+    }
+    if (valid && !clearanceSatisfied(command, diagnostic)) {
       command = geometry_msgs::Twist();
       last_drive_ = command;
       last_forward_output_ = 0.;
@@ -108,16 +116,66 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     }
     if (valid) stamped.twist = command;
     command_pub_.publish(stamped);
+    if (diagnostic) reportTrace(trace, stamped, valid);
     return valid;
   }
 
  private:
-  bool clearanceSatisfied(const geometry_msgs::Twist& command) const {
+  struct ControlTrace {
+    const char* reason = "delegate_command";
+    ros::Time current_goal_stamp;
+    double candidate_v = 0., candidate_w = 0.;
+    double obstacle_x = std::numeric_limits<double>::quiet_NaN();
+    double obstacle_y = std::numeric_limits<double>::quiet_NaN();
+    double sweep_time = std::numeric_limits<double>::quiet_NaN();
+    bool braking = false;
+  };
+
+  static bool note(ControlTrace* trace, const char* reason, bool result) {
+    if (trace) trace->reason = reason;
+    return result;
+  }
+
+  void reportTrace(const ControlTrace& trace, const PlannerVelocity& command, bool valid) {
+    const bool moving = command.twist.linear.x != 0. || command.twist.angular.z != 0.;
+    const std::string event = moving && !trace.braking ? "" : trace.reason;
+    const auto goal = trace.current_goal_stamp.isZero() ? command.target_stamp : trace.current_goal_stamp;
+    if (last_trace_goal_ != goal) {
+      last_trace_goal_ = goal;
+      last_trace_event_.clear();
+      reported_trace_events_.clear();
+    }
+    if (event == last_trace_event_) return;
+    const auto previous = last_trace_event_;
+    last_trace_event_ = event;
+    const auto key = (aligned_ ? "cruise:" : "heading:") + (event.empty() ? "resumed_after_" + previous : event);
+    if (!reported_trace_events_.insert(key).second) return;
+    ROS_INFO_STREAM_NAMED("heading_dwa_trace",
+        "HeadingDWA " << (event.empty() ? "resumed" : trace.reason)
+        << " previous=" << (previous.empty() ? "none" : previous)
+        << " command_stamp=" << command.header.stamp << " plan_goal_stamp=" << command.target_stamp
+        << " current_goal_stamp=" << trace.current_goal_stamp << " aligned=" << aligned_
+        << " valid=" << valid << " candidate=(" << trace.candidate_v << ',' << trace.candidate_w
+        << ") output=(" << command.twist.linear.x << ',' << command.twist.angular.z
+        << ") lethal_cell_center=(" << trace.obstacle_x << ',' << trace.obstacle_y
+        << ") sweep_seconds=" << trace.sweep_time);
+  }
+
+  static bool clearanceBlocked(ControlTrace* trace, double x, double y, double t) {
+    if (trace) {
+      trace->obstacle_x = x;
+      trace->obstacle_y = y;
+      trace->sweep_time = t;
+    }
+    return note(trace, "clearance_lethal", false);
+  }
+
+  bool clearanceSatisfied(const geometry_msgs::Twist& command, ControlTrace* trace) const {
     const double v = command.linear.x, w = command.angular.z;
     if (min_obstacle_dist_ == 0. || (v == 0. && w == 0.)) return true;
 
     geometry_msgs::PoseStamped robot;
-    if (!costmap_->getRobotPose(robot)) return false;
+    if (!costmap_->getRobotPose(robot)) return note(trace, "clearance_robot_pose_missing", false);
     const auto& footprint = costmap_->getUnpaddedRobotFootprint();
     double inscribed, radius;
     costmap_2d::calculateMinAndMaxDistances(footprint, inscribed, radius);
@@ -154,65 +212,70 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
             const Point2 a(footprint[i].x, footprint[i].y);
             const auto& next = footprint[(i + 1) % footprint.size()];
             const Point2 b(next.x, next.y);
-            if (segmentDistance(obstacle, a, b) <= clearance) return false;
+            if (segmentDistance(obstacle, a, b) <= clearance)
+              return clearanceBlocked(trace, cell_x, cell_y, t);
             const double cross = (b.x - a.x) * (obstacle.y - a.y) - (b.y - a.y) * (obstacle.x - a.x);
             positive |= cross > 0.;
             negative |= cross < 0.;
           }
-          if (!(positive && negative)) return false;
+          if (!(positive && negative)) return clearanceBlocked(trace, cell_x, cell_y, t);
         }
       }
     }
     return true;
   }
 
-  bool computeCommand(geometry_msgs::Twist& command) {
+  bool computeCommand(geometry_msgs::Twist& command, ControlTrace* trace) {
     command = geometry_msgs::Twist();
-    if (!currentGoalMatchesPlan()) return true;
-    if (aligned_) return cruise(command);
-    if (pending_plan_.empty()) return false;
+    if (!currentGoalMatchesPlan(trace)) return true;
+    if (aligned_) return cruise(command, trace);
+    if (pending_plan_.empty()) return note(trace, "upstream_pending_plan_empty", false);
     geometry_msgs::PoseStamped robot;
-    if (!costmap_->getRobotPose(robot)) return false;
+    if (!costmap_->getRobotPose(robot)) return note(trace, "upstream_robot_pose_missing", false);
     const double distance = distanceToGoal(robot);
-    if (!std::isfinite(distance)) return false;
+    if (!std::isfinite(distance)) return note(trace, "upstream_goal_transform_failed", false);
     if (distance <= min_distance_) {
-      if (!usePendingPlan()) return false;
+      if (!usePendingPlan()) return note(trace, "delegate_plan_rejected", false);
       aligned_ = true;
-      return cruise(command);
+      return cruise(command, trace);
     }
 
     const auto now = ros::WallTime::now().toSec();
     if (!std::isfinite(bearing_)) {
       HeadingReference reference;
-      if (!readHeadingReference(robot, reference)) return false;
+      if (!readHeadingReference(robot, reference, trace)) return false;
       acquireHeading(std::move(reference), now);
-    } else if (sideChanged() || prefixBlocked(heading_prefix_)) {
-      // Zero before turning toward a new side or a replacement path.
-      bearing_ = std::numeric_limits<double>::quiet_NaN();
-      heading_prefix_.clear();
-      return true;
+    } else {
+      const bool changed_side = sideChanged();
+      if (changed_side || prefixBlocked(heading_prefix_)) {
+        // Zero before turning toward a new side or a replacement path.
+        bearing_ = std::numeric_limits<double>::quiet_NaN();
+        heading_prefix_.clear();
+        return note(trace, changed_side ? "heading_realign_side" : "heading_realign_blocked_prefix", true);
+      }
     }
 
     const auto odom = freshOdometry();
     if (!odom) {
       ROS_WARN_THROTTLE(2., "RTK start heading needs fresh odometry");
-      return false;
+      return note(trace, "upstream_heading_odometry_missing", false);
     }
     const auto& twist = odom->twist.twist;
     const bool stopped = std::hypot(twist.linear.x, twist.linear.y) <= trans_stopped_vel_ &&
                          std::abs(twist.angular.z) <= theta_stopped_vel_;
     const double robot_yaw = tf2::getYaw(robot.pose.orientation);
     const double error = angles::shortest_angular_distance(robot_yaw, bearing_);
-    if (!std::isfinite(error) || !std::isfinite(twist.angular.z)) return false;
+    if (!std::isfinite(error) || !std::isfinite(twist.angular.z))
+      return note(trace, "upstream_heading_odometry_invalid", false);
     const auto step = heading_->update(error, twist.angular.z, stopped, now);
     if (step.failed) {
       ROS_WARN_THROTTLE(2., "RTK initial turn did not settle within its time limit");
-      return false;
+      return note(trace, "heading_timeout", false);
     }
     command.angular.z = step.angular;
     if (step.ready) {
       HeadingReference latest;
-      if (!readHeadingReference(robot, latest)) {
+      if (!readHeadingReference(robot, latest, trace)) {
         bearing_ = std::numeric_limits<double>::quiet_NaN();
         heading_prefix_.clear();
         return false;
@@ -221,14 +284,15 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
       // Complete the alignment against that path before sending it to DWA.
       if (std::abs(angles::shortest_angular_distance(robot_yaw, latest.yaw)) > tolerance_) {
         acquireHeading(std::move(latest), now);
-        return true;
+        return note(trace, "heading_realign_new_bearing", true);
       }
-      if (!usePendingPlan()) return false;
+      if (!usePendingPlan()) return note(trace, "delegate_plan_rejected", false);
       heading_prefix_.clear();
       ROS_INFO("RTK start heading settled; handed the latest path to DWA");
       aligned_ = true;
+      return note(trace, "heading_handoff", true);
     }
-    return true;
+    return note(trace, step.angular == 0. ? "heading_wait" : "heading_turn", true);
   }
 
  public:
@@ -286,9 +350,11 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     return heading_side_ && pending_side_ == -heading_side_;
   }
 
-  bool readHeadingReference(const geometry_msgs::PoseStamped& robot, HeadingReference& reference) {
+  bool readHeadingReference(const geometry_msgs::PoseStamped& robot, HeadingReference& reference,
+                            ControlTrace* trace) {
     if (!base_local_planner::transformGlobalPlan(*tf_, pending_plan_, robot, *costmap_->getCostmap(),
-            costmap_->getGlobalFrameID(), reference.local_path)) return false;
+            costmap_->getGlobalFrameID(), reference.local_path))
+      return note(trace, "upstream_heading_transform_failed", false);
     const auto& position = robot.pose.position;
     reference.yaw = pathLookaheadChord(reference.local_path.begin(), reference.local_path.end(),
         [](const auto& pose) { return HeadingPoint{pose.pose.position.x, pose.pose.position.y}; },
@@ -297,11 +363,11 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
         });
     if (!std::isfinite(reference.yaw)) {
       ROS_WARN_THROTTLE(2., "RTK start heading needs a local lookahead chord");
-      return false;
+      return note(trace, "heading_chord_missing", false);
     }
     if (prefixBlocked(reference.prefix)) {
       ROS_WARN_THROTTLE(2., "RTK start heading path prefix intersects a hard obstacle");
-      return false;
+      return note(trace, "heading_reference_blocked", false);
     }
     return true;
   }
@@ -362,38 +428,39 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
                       target.pose.position.y - robot.pose.position.y);
   }
 
-  bool cruise(geometry_msgs::Twist& command) {
+  bool cruise(geometry_msgs::Twist& command, ControlTrace* trace) {
     const bool planned = delegate_.computeVelocityCommands(command);
     const auto now = ros::WallTime::now();
     if (!planned) {
       // Brake on the last arc through a local planning miss. Each command
       // still goes through the Guard, and the bridge expires at zero speed.
-      if (last_drive_.linear.x <= 0.) return false;
+      if (last_drive_.linear.x <= 0.) return note(trace, "delegate_no_command", false);
       constexpr double braking_rate = 1.0;
       constexpr double maximum_duration = .8;
       const double elapsed = (now - last_drive_at_).toSec();
       const double initial_speed = std::min(last_drive_.linear.x, braking_rate * maximum_duration);
       const double braking_speed = initial_speed - braking_rate * elapsed;
-      if (elapsed <= 0. || braking_speed <= 0.) return false;
+      if (elapsed <= 0. || braking_speed <= 0.) return note(trace, "delegate_brake_expired", false);
       const auto odom = freshOdometry();
-      if (!odom) return false;
+      if (!odom) return note(trace, "upstream_brake_odometry_missing", false);
       const double measured = odom->twist.twist.linear.x;
-      if (!std::isfinite(measured)) return false;
+      if (!std::isfinite(measured)) return note(trace, "upstream_brake_odometry_invalid", false);
       const double speed = std::min({braking_speed, measured, last_forward_output_});
-      if (speed <= 0.) return false;
+      if (speed <= 0.) return note(trace, "delegate_brake_no_forward_speed", false);
       command = geometry_msgs::Twist();
       command.linear.x = speed;
       command.angular.z = last_drive_.angular.z * speed / last_drive_.linear.x;
+      if (trace) trace->braking = true;
     }
     if (command.linear.x <= 0.) {
       last_drive_ = command;
       last_forward_output_ = 0.;
-      return true;
+      return note(trace, command.angular.z == 0. ? "delegate_zero" : "delegate_rotate", true);
     }
     geometry_msgs::PoseStamped robot;
-    if (!costmap_->getRobotPose(robot)) return false;
+    if (!costmap_->getRobotPose(robot)) return note(trace, "upstream_robot_pose_missing", false);
     const double distance = distanceToGoal(robot);
-    if (!std::isfinite(distance)) return false;
+    if (!std::isfinite(distance)) return note(trace, "upstream_goal_transform_failed", false);
 
     // Solve distance = speed * response + speed² / (2 * deceleration).
     // Reduce both components to keep the collision-checked arc's curvature.
@@ -410,7 +477,8 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     } else {
       ROS_INFO_THROTTLE(1., "RTK DWA planning gap: braking on the last arc");
     }
-    return true;
+    return note(trace, planned ? (cap == 0. ? "approach_cap_zero" : "delegate_command")
+                               : "delegate_braking_bridge", true);
   }
 
   bool differentGoalPosition(const geometry_msgs::PoseStamped& target) const {
@@ -419,10 +487,14 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
                    target.pose.position.y - goal_.pose.position.y) > 1e-6;
   }
 
-  bool currentGoalMatchesPlan() {
+  bool currentGoalMatchesPlan(ControlTrace* trace = nullptr) {
     std::lock_guard<std::mutex> lock(goal_lock_);
-    return has_goal_ && current_goal_ && current_goal_->header.stamp == goal_.header.stamp
-        && !differentGoalPosition(*current_goal_);
+    if (trace && current_goal_) trace->current_goal_stamp = current_goal_->header.stamp;
+    if (!has_goal_) return note(trace, "upstream_no_plan", false);
+    if (!current_goal_) return note(trace, "upstream_no_current_goal", false);
+    if (current_goal_->header.stamp != goal_.header.stamp) return note(trace, "goal_stamp_mismatch", false);
+    if (differentGoalPosition(*current_goal_)) return note(trace, "goal_pose_mismatch", false);
+    return true;
   }
 
   void onGoal(const geometry_msgs::PoseStamped::ConstPtr& goal) {
@@ -463,6 +535,10 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
   double approach_decel_ = .60, approach_response_ = .25;
   double min_obstacle_dist_ = 0., clearance_horizon_ = 1.7;
   bool has_goal_ = false, aligned_ = false;
+  bool trace_zero_transitions_ = false;
+  std::string last_trace_event_;
+  std::set<std::string> reported_trace_events_;
+  ros::Time last_trace_goal_;
 };
 
 }  // namespace slicer_navigation
