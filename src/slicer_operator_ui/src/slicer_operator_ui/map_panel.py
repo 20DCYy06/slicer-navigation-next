@@ -5,6 +5,8 @@ from pathlib import Path
 from PyQt5 import QtCore, QtWidgets
 import rospkg
 
+from .satellite_basemap import SatelliteBasemap, TileSource
+
 
 TOOLBAR_STYLE = """
 QToolBar { background: #172534; padding: 5px; border-bottom: 1px solid #344d60; spacing: 7px; }
@@ -37,6 +39,13 @@ class MapPanel(QtWidgets.QWidget):
             self.tool_actions.append(action)
         self.tool_actions[0].setChecked(True)
         toolbar.addSeparator()
+        self.satellite_action = toolbar.addAction("卫星底图")
+        self.satellite_action.setCheckable(True)
+        self.satellite_action.setEnabled(False)
+        self.satellite_action.setToolTip("等待地图显示")
+        self.satellite_attribution = QtWidgets.QLabel(textFormat=QtCore.Qt.PlainText)
+        self.attribution_action = toolbar.addWidget(self.satellite_attribution)
+        self.attribution_action.setVisible(False)
         toolbar.addAction("关闭", lambda: self.close_requested.emit())
         self.layout_box.addWidget(toolbar)
 
@@ -44,6 +53,7 @@ class MapPanel(QtWidgets.QWidget):
         self.canvas.setAlignment(QtCore.Qt.AlignCenter)
         self.layout_box.addWidget(self.canvas, 1)
         self.frame = None
+        self.satellite = None
 
     def connect_rviz(self, click_topic, preview_topic, waypoint_topic):
         # Same embedded VisualizationFrame as the earlier RTK desktop.
@@ -73,7 +83,8 @@ class MapPanel(QtWidgets.QWidget):
         self.rviz_tools = tuple(self.tools.getTool(index) for index in range(len(self.tool_actions)))
         for tool, topic in zip(self.rviz_tools[1:], (click_topic, waypoint_topic)):
             tool.getPropertyContainer().subProp("Topic").setValue(topic)
-        self.marker = manager.getRootDisplayGroup().getDisplayAt(4)
+        displays = manager.getRootDisplayGroup()
+        self.marker = displays.getDisplayAt(4)
         self.marker.subProp("Topic").setValue(preview_topic)
         self.marker.setEnabled(False)
         self.layout_box.replaceWidget(self.canvas, frame)
@@ -87,6 +98,30 @@ class MapPanel(QtWidgets.QWidget):
         self.tool_timer.start()
         for action in self.tool_actions:
             action.setEnabled(True)
+        self.connect_satellite(manager, displays.getDisplayAt(1))
+
+    def connect_satellite(self, manager, costmap):
+        try:
+            source = TileSource.from_environment()
+        except ValueError as error:
+            self.satellite_action.setToolTip(str(error))
+            return
+        try:
+            display = manager.createDisplay("slicer_operator_ui/SatelliteBasemap", "卫星底图", True)
+            if display is None or display.metaObject().indexOfSlot(b"setBasemap(QImage,QVariantList)") < 0:
+                self.satellite_action.setToolTip("卫星底图显示插件不可用")
+                return
+            self.satellite_attribution.setText(source.attribution)
+            self.satellite = SatelliteBasemap(self.satellite_action, self.attribution_action, costmap, display, source)
+        except (OSError, RuntimeError):
+            self.satellite_action.setToolTip("卫星底图显示插件不可用")
+            return
+        self.satellite_action.setEnabled(True)
+        self.satellite_action.setChecked(True)
+
+    def update_satellite(self, status, convert):
+        if self.satellite is not None:
+            self.satellite.update(status, convert)
 
     def select_tool(self, index):
         move, _, waypoint = self.rviz_tools
@@ -111,6 +146,8 @@ class MapPanel(QtWidgets.QWidget):
             self.marker.setEnabled(visible)
 
     def close_map(self):
+        if self.satellite is not None:
+            self.satellite.reset()
         if self.frame is not None:
             self.tool_timer.stop()
             self.frame.getManager().stopUpdate()

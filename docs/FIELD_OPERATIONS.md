@@ -42,6 +42,20 @@ ROS_MASTER_URI=http://localhost:11311 rosservice call /ugv/control/release '{}'
 3. 点「录包」开始，绿点亮后再次点击保存。默认目录为 `~/.local/share/slicer/field-data/`。
 4. 右键侧栏可查看 RTK 详情，打开抓取与释放或服务诊断。手柄 B 键与实体 Motor 开关沿用现有行为。
 
+### 卫星底图
+
+用包含此功能的构建启动操作界面。启动前在终端或本机 `field.env` 导出地图源和署名。地图源应提供 WGS84 Web Mercator（EPSG:3857）XYZ 影像瓦片。以下公开影像源适用于美国覆盖区。
+
+```bash
+export SLICER_SATELLITE_URL='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'
+export SLICER_SATELLITE_ATTRIBUTION='USDA, USGS The National Map: Orthoimagery'
+export SLICER_SATELLITE_ZOOM=16
+```
+
+地图源配置后，工具栏「卫星底图」默认开启。RTK 配准就绪后自动加载以当时车位为中心的 3×3 瓦片，缩放级别支持 16–20，默认为 18。配准失效、加载失败或关闭开关时显示白色背景。重新打开开关可用当前车位加载另一片区域。影像仅供显示，地图上的目标点仍使用任务 `map` 坐标。
+
+需要密钥时，在 HTTPS URL 模板中写 `{key}`，用本机环境变量 `SLICER_SATELLITE_KEY` 提供实际值。磁盘缓存默认关闭。地图源条款允许时，设置 `SLICER_SATELLITE_CACHE=1` 启用 Qt HTTP 缓存，容量上限 32 MiB，路径为 `${XDG_CACHE_HOME:-$HOME/.cache}/slicer/satellite`。缓存遵循服务端 HTTP 缓存控制，使用 `{key}` 的源仅在内存中处理影像。
+
 ## 视觉伺服
 
 将[视觉仓库](https://github.com/20DCYy06/slicer-visual-grasp)按同一导航消息版本独立构建。`field.env` 中的 `SLICER_GRASP_INSTALL` 指定其安装路径，缺省为 `~/workspace/slicer-visual-grasp/install`。视觉使用常驻底盘和同一个 Master，可独立启停。
