@@ -7,26 +7,28 @@ if [[ ${1:-} == service ]]; then
     shift
     exec "$control" "$@"
 fi
+start_navigation() {
+    "$control" start localization
+    if [[ ${SLICER_OUTDOOR:-true} == true ]]; then
+        "$control" start rtk
+    fi
+    "$control" start navigation
+}
+
+managed=false
 if [[ -x "$control" ]] && "$control" installed; then
+    managed=true
+    settings="$HOME/.config/slicer/services/field.env"
+    if [[ -f "$settings" ]]; then
+        source "$settings"
+    fi
     if [[ ${1:-} != ui ]]; then
         if (( $# )); then
             printf '%s\n' 'Managed services use ~/.config/slicer/services/field.env for launch settings.' >&2
             exit 2
         fi
-        settings="$HOME/.config/slicer/services/field.env"
-        if [[ -f "$settings" ]]; then
-            source "$settings"
-        fi
-        "$control" start localization
-        if [[ ${SLICER_OUTDOOR:-true} == true ]]; then
-            "$control" start rtk
-        fi
-        exec "$control" start navigation
-    fi
-    "$control" verify-ui
-    settings="$HOME/.config/slicer/services/field.env"
-    if [[ -f "$settings" ]]; then
-        source "$settings"
+        start_navigation
+        exit
     fi
     unset ROS_HOSTNAME ROS_IP
     export ROS_MASTER_URI=http://localhost:11311
@@ -71,6 +73,13 @@ if [[ ${1:-} == ui ]]; then
     if command -v xdpyinfo >/dev/null && ! xdpyinfo >/dev/null 2>&1; then
         printf 'Cannot open X11 display %s with %s. Check the desktop login and X11 authorization.\n' "$DISPLAY" "$XAUTHORITY" >&2
         exit 1
+    fi
+    if $managed; then
+        "$control" verify-ui
+        "$control" start master
+        "$control" wait-ui
+        "$control" start base
+        start_navigation
     fi
     export SLICER_AIR_GROUND_RUN="$release/install/lib/slicer_client/air_ground_bridge.py"
     export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
