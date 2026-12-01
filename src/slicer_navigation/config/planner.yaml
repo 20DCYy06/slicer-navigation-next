@@ -40,7 +40,7 @@ DWAPlannerROS:
   # At 10 Hz the shared 0.4 m/s² limit admits at most 0.04 m/s from rest.
   # This threshold admits a DWA sample without altering the Guard or stop limits.
   min_vel_trans: 0.035
-  min_vel_theta: 0.25
+  min_vel_theta: 0.08
   max_vel_y: 0.0
   min_vel_y: 0.0
   acc_lim_y: 0.0
