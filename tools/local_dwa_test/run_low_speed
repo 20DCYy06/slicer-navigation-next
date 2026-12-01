@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -eo pipefail
+experiment=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+trial=$(cd "${1:?pass a staged release directory}" && pwd -P)
+source "$trial/env.bash"
+if rosnode list >/dev/null 2>&1; then
+    printf 'ROS 11391 is already in use. Quiesce and stop the independent session before switching.\n' >&2
+    exit 1
+fi
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/slicer-field"
+mkdir -p "$state_dir"
+exec roslaunch "$experiment/low_speed.launch" candidate_launch:="$trial/local-nav.launch" \
+    motion_config:="$guard_release/guard-motion.yaml" estop_marker:="$state_dir/estop"
