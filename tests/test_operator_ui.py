@@ -11,7 +11,8 @@ from geometry_msgs.msg import PoseStamped
 from PyQt5 import QtWidgets
 import rospy
 from sensor_msgs.msg import NavSatFix, NavSatStatus
-from slicer_interfaces.msg import NavigateToPointFeedback, NavigateToPointGoal, NavigateToPointResult, UgvStatus
+from slicer_interfaces.msg import (NavigateToPointActionFeedback, NavigateToPointActionResult, NavigateToPointFeedback,
+                                   NavigateToPointGoal, NavigateToPointResult, UgvStatus)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/src"))
@@ -98,6 +99,68 @@ class OperatorTaskTest(unittest.TestCase):
                                  stop_valid=True, stopped=True, active_velocity_source="zero", **fields)
         self.ui.base.header.stamp = self.ui.base.velocity.header.stamp = self.time
         self.ui.drain_events()
+
+    def projection(self, goal_id, x, *, version=0, valid=True, phase=NavigateToPointFeedback.NAVIGATING):
+        self.time += rospy.Duration(.01)
+        response = NavigateToPointActionFeedback()
+        response.header.stamp = self.time
+        response.status.goal_id.id = response.feedback.goal_id = goal_id
+        response.status.status = GoalStatus.ACTIVE
+        response.feedback.phase = phase
+        response.feedback.projected_target_valid = valid
+        response.feedback.transform_version = version
+        pose = response.feedback.projected_target
+        pose.header.frame_id = "map"
+        pose.pose.position.x = x
+        pose.pose.orientation.w = 1.0
+        self.ui.events.put(("other_feedback", response))
+        self.ui.drain_events()
+
+    def test_external_local_projection_waits_for_authoritative_goal(self):
+        self.ui.preview_pub = Mock()
+        self.projection("external", 5.0)
+        self.ui.preview_pub.publish.assert_not_called()
+        self.status(goal_id="external", nav_goal_id="mux-authority", phase=UgvStatus.NAVIGATING)
+        self.assertEqual(self.ui.preview_pub.publish.call_args.args[0].pose.position.x, 5.0)
+        self.ui.client.send_goal.assert_not_called()
+        self.ui.client.cancel_goal.assert_not_called()
+
+    def test_old_goal_feedback_and_result_do_not_replace_current_projection(self):
+        self.ui.preview_pub = Mock()
+        with patch.object(self.ui.map, "show_marker") as marker:
+            self.status(goal_id="old", phase=UgvStatus.NAVIGATING)
+            self.projection("old", 2.0)
+            self.status(goal_id="new", phase=UgvStatus.NAVIGATING, last_goal_id="old", last_result_valid=True)
+            self.projection("new", 7.0)
+            for goal_id in ("old", "new"):
+                terminal = NavigateToPointActionResult()
+                terminal.header.stamp = self.time
+                terminal.status.goal_id.id = goal_id
+                terminal.status.status = GoalStatus.SUCCEEDED
+                self.ui.events.put(("navigation_terminal", terminal))
+                self.projection("old", 3.0)
+                marker.assert_called_with(goal_id == "old")
+            self.assertEqual(self.ui.preview_pub.publish.call_args.args[0].pose.position.x, 7.0)
+
+    def test_active_geographic_projection_tracks_static_alignment_not_gnss_fix(self):
+        self.ui.preview_pub = Mock()
+        with patch.object(self.ui.map, "show_marker") as marker:
+            self.status(goal_id="geo", phase=UgvStatus.NAVIGATING, transform_version=6,
+                        alignment_state=UgvStatus.ALIGNMENT_DEGRADED)
+            self.projection("geo", 3.0, version=6)
+            marker.assert_called_with(True)
+            self.status(goal_id="geo", phase=UgvStatus.NAVIGATING, transform_version=7,
+                        alignment_state=UgvStatus.ALIGNMENT_READY)
+            marker.assert_called_with(False)
+            self.projection("geo", 3.0, version=6, phase=NavigateToPointFeedback.STOPPING)
+            self.assertIn("正在停车", self.ui.details.text())
+            marker.assert_called_with(False)
+            self.projection("geo", 4.0, version=7)
+            self.projection("geo", 8.0, version=6)
+            marker.assert_called_with(True)
+            self.assertEqual(self.ui.preview_pub.publish.call_args.args[0].pose.position.x, 4.0)
+            self.projection("geo", 0.0, valid=False)
+            marker.assert_called_with(False)
 
     def select(self):
         self.ui.fields[0].setText("1.25")

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Direct field client for the public navigation and visual ROS interfaces."""
 
+from collections import deque
 from dataclasses import dataclass
 import math
 import os
@@ -22,7 +23,8 @@ import rospy
 from sensor_msgs.msg import LaserScan, NavSatFix, NavSatStatus
 
 from slicer_interfaces.msg import (
-    NavigateToPointActionFeedback, NavigateToPointActionGoal, NavigateToPointFeedback as Feedback,
+    NavigateToPointActionFeedback, NavigateToPointActionGoal, NavigateToPointActionResult,
+    NavigateToPointFeedback as Feedback,
     NavigateToPointGoal as Goal, NavigateToPointResult as Result, UgvStatus,
 )
 from slicer_interfaces.srv import MapToWgs84
@@ -384,9 +386,14 @@ class Operator(QtWidgets.QWidget):
         self.map_to_wgs84 = self.waypoint = None
         self.navigation_goal = self.navigation_coordinates = None
         self.observed_goal = None
+        self.recent_navigation_goals = deque(maxlen=16)
+        self.navigation_terminals = deque(maxlen=16)
+        self.navigation_feedback = {}
+        self.marker_feedback = None
+        self.marker_tracks_navigation = False
         self.navigation_block = ""
         self.preview = None
-        self.preview_mode = None
+        self.draft_description = ""
         self.preview_pub = None
         self.recorder = None
         self.saving_recording = False
@@ -587,6 +594,7 @@ class Operator(QtWidgets.QWidget):
                 ("/air_ground/v2/state", V2State, "air_ground_state"),
                 ("/ugv/navigate/status", GoalStatusArray, "navigation_status"),
                 ("/ugv/navigate/goal", NavigateToPointActionGoal, "navigation_goal"),
+                ("/ugv/navigate/result", NavigateToPointActionResult, "navigation_terminal"),
                 ("/ugv/calibrate_rtk/status", GoalStatusArray, "calibration_status"),
                 ("/ugv/navigate/feedback", NavigateToPointActionFeedback, "other_feedback"),
                 ("/gnss/diagnostics", DiagnosticArray, "gnss"),
@@ -614,7 +622,8 @@ class Operator(QtWidgets.QWidget):
         try:
             self.map.connect_rviz(rospy.resolve_name("~map_point"), self.preview_pub.resolved_name,
                                   rospy.resolve_name("~waypoint_point"))
-            if self.preview is not None and self.preview.mode == Goal.LOCAL_POSE:
+            if (self.preview is not None and self.preview.mode == Goal.LOCAL_POSE
+                    and not self.active and not self.active_navigation_id()):
                 self.publish_preview(self.preview.local_target)
         except (ImportError, OSError, RuntimeError) as error:
             caption(self.map.canvas, f"RViz 无法加载 · {error}")
@@ -741,19 +750,23 @@ class Operator(QtWidgets.QWidget):
 
     def preview_goal(self, *_args):
         self.preview = None
-        self.map.show_marker(False)
+        show_draft = not (self.active or self.active_navigation_id() or self.marker_tracks_navigation)
+        if show_draft:
+            self.map.show_marker(False)
         values = [field.text() for field in self.fields]
         if all(value.strip() for value in values[:2]):
             try:
                 self.preview, description = target(self.mode.currentData(), *values, self.verify.isChecked())
-                if self.preview.mode == Goal.LOCAL_POSE:
+                if show_draft and self.preview.mode == Goal.LOCAL_POSE:
                     self.publish_preview(self.preview.local_target)
-                caption(self.preview_text, description)
             except ValueError as error:
-                caption(self.preview_text, str(error))
+                description = str(error)
         else:
-            caption(self.preview_text, "用 2D Nav Goal 选点，或直接输入坐标" if self.mode.currentIndex() == 0
-                    else "输入目标的纬度和经度")
+            description = ("用 2D Nav Goal 选点，或直接输入坐标" if self.mode.currentIndex() == 0
+                           else "输入目标的纬度和经度")
+        self.draft_description = description
+        if show_draft:
+            caption(self.preview_text, description)
         self.update_buttons()
 
     def map_point(self, pose):
@@ -890,6 +903,82 @@ class Operator(QtWidgets.QWidget):
             self.preview_pub.publish(marker)
             self.map.show_marker(True)
 
+    def active_navigation_id(self):
+        status = self.base
+        if (status is None or not fresh(status.header.stamp) or status.header.stamp <= self.nav_stopped_at
+                or status.phase == UgvStatus.IDLE
+                or status.goal_id in self.navigation_terminals
+                or (status.last_result_valid and status.last_goal_id == status.goal_id)):
+            return ""
+        return status.goal_id
+
+    def observe_navigation_feedback(self, message):
+        goal_id = message.status.goal_id.id
+        feedback = message.feedback
+        if (not goal_id or feedback.goal_id != goal_id or not fresh(message.header.stamp)
+                or message.header.stamp <= self.nav_stopped_at
+                or message.status.status not in (GoalStatus.ACTIVE, GoalStatus.PREEMPTING)):
+            return
+        # Keep versions separately so an old projection cannot displace a current one.
+        key = goal_id, feedback.transform_version
+        previous = self.navigation_feedback.get(key)
+        if previous is None or message.header.stamp >= previous.header.stamp:
+            self.navigation_feedback[key] = message
+
+    def update_navigation_display(self):
+        goal_id = self.active_navigation_id()
+        if self.observed_goal is not None and self.observed_goal.goal_id.id != goal_id:
+            self.observed_goal = None
+        if goal_id and self.observed_goal is None:
+            self.observed_goal = next((goal for goal in reversed(self.recent_navigation_goals)
+                                       if goal.goal_id.id == goal_id), None)
+        self.navigation_feedback = {key: message for key, message in self.navigation_feedback.items()
+                                    if fresh(message.header.stamp) and message.header.stamp > self.nav_stopped_at}
+        if not (goal_id or self.active or self.marker_tracks_navigation):
+            return
+        self.marker_tracks_navigation = bool(goal_id or self.active)
+
+        # A zero version is the server's local-map projection. A degraded GNSS fix
+        # can leave the committed geographic transform available at the same version.
+        status = self.base
+        version = (status.transform_version if goal_id and status.alignment_state != UgvStatus.ALIGNMENT_UNAVAILABLE
+                   else 0)
+        mode = self.observed_goal.goal.mode if self.observed_goal is not None else None
+        goal_messages = [message for (observed_id, _), message in self.navigation_feedback.items()
+                         if observed_id == goal_id]
+        latest = max(goal_messages, key=lambda value: value.header.stamp, default=None)
+        if latest is not None:
+            if not self.active:
+                self.local_result = False
+            caption(self.details, progress_text(latest.feedback))
+        candidates = (message for message in goal_messages if message.feedback.transform_version in (0, version))
+        message = max(candidates, key=lambda value: (value.header.stamp, not value.feedback.projected_target_valid),
+                      default=None)
+        pose = None
+        if message is not None:
+            feedback = message.feedback
+            if (feedback.projected_target_valid
+                    and (mode != Goal.WGS84 or feedback.transform_version != 0)
+                    and (mode != Goal.LOCAL_POSE or feedback.transform_version == 0)):
+                try:
+                    x, y = map_coordinates(feedback.projected_target)
+                    pose = feedback.projected_target
+                    caption(self.preview_text, f"活动目标 · map ({x:.3f}, {y:.3f}) m · 变换 {feedback.transform_version}")
+                except ValueError:
+                    pass
+        if pose is None:
+            self.marker_feedback = None
+            self.map.show_marker(False)
+            if goal_id:
+                caption(self.preview_text, "活动目标投影暂不可用")
+            elif self.active:
+                caption(self.preview_text, "等待导航反馈")
+            else:
+                caption(self.preview_text, self.draft_description)
+        elif message is not self.marker_feedback and self.preview_pub is not None:
+            self.publish_preview(pose)
+            self.marker_feedback = message
+
     def toggle_navigation(self):
         if self.active:
             self.cancel()
@@ -902,7 +991,6 @@ class Operator(QtWidgets.QWidget):
     def send_navigation(self, goal):
         self.active, self.cancel_pending = True, False
         self.local_result = False
-        self.preview_mode = goal.mode
         self.navigation_goal = goal
         self.navigation_coordinates = None
         if goal.mode == Goal.WGS84:
@@ -915,8 +1003,7 @@ class Operator(QtWidgets.QWidget):
         try:
             self.client.send_goal(
                 goal,
-                done_cb=lambda state, result: self.events.put(("result", (state, result))),
-                feedback_cb=lambda value: self.events.put(("feedback", value)),
+                done_cb=lambda state, result: self.events.put(("result", (goal, state, result))),
             )
         except UgvClientError as error:
             self.active = False
@@ -1036,14 +1123,14 @@ class Operator(QtWidgets.QWidget):
               and self.fix.status.status != NavSatStatus.STATUS_NO_FIX
               and all(map(math.isfinite, (self.fix.latitude, self.fix.longitude)))):
             current = f"{self.fix.latitude:.8f}°, {self.fix.longitude:.8f}°"
-        if self.navigation_coordinates is not None:
+        goal = self.observed_goal.goal if self.observed_goal is not None else None
+        if (self.navigation_coordinates is not None
+                and (not self.active_navigation_id() or goal == self.navigation_goal)):
             latitude, longitude, version = self.navigation_coordinates
             if version is None or (valid and version == status.transform_version):
                 target = f"{latitude:.8f}°, {longitude:.8f}°"
-        if valid and self.observed_goal and status.goal_id == self.observed_goal.goal_id.id:
-            goal = self.observed_goal.goal
-            if goal.mode == Goal.WGS84:
-                target = f"{goal.latitude_deg:.8f}°, {goal.longitude_deg:.8f}°"
+        if valid and goal is not None and goal.mode == Goal.WGS84:
+            target = f"{goal.latitude_deg:.8f}°, {goal.longitude_deg:.8f}°"
         caption(self.rtk_pose, f"当前位置 · {current}\n导航目标 · {target}")
 
     def show_status(self):
@@ -1135,7 +1222,10 @@ class Operator(QtWidgets.QWidget):
             elif event == "status":
                 self.base = value
             elif event == "navigation_goal":
-                self.observed_goal = value
+                self.recent_navigation_goals.append(value)
+            elif event == "navigation_terminal":
+                if fresh(value.header.stamp, 1.0) and value.header.stamp > self.nav_stopped_at:
+                    self.navigation_terminals.append(value.status.goal_id.id)
             elif event == "navigation_status":
                 if value.header.stamp > self.nav_stopped_at:
                     self.nav_server_stamp = value.header.stamp
@@ -1155,25 +1245,17 @@ class Operator(QtWidgets.QWidget):
                 if goal is self.navigation_goal:
                     self.navigation_coordinates = (response.latitude_deg, response.longitude_deg,
                                                    response.transform_version)
-            elif event == "feedback":
-                caption(self.details, progress_text(value))
-                if value.projected_target_valid:
-                    point = value.projected_target.pose.position
-                    self.publish_preview(value.projected_target)
-                    caption(self.preview_text, f"map ({point.x:.3f}, {point.y:.3f}) m · 变换 {value.transform_version}")
-                elif self.preview_mode == Goal.WGS84:
-                    caption(self.preview_text, "投影位置待配准确定")
             elif event == "other_feedback":
-                if (not self.active and self.base and self.base.goal_id
-                        and value.status.goal_id.id == self.base.goal_id and fresh(value.header.stamp)):
-                    self.local_result = False
-                    caption(self.details, progress_text(value.feedback))
+                self.observe_navigation_feedback(value)
             elif event == "result":
+                goal, state, result = value
+                if goal is not self.navigation_goal:
+                    continue
                 self.active = self.cancel_pending = False
                 self.navigation_goal = self.navigation_coordinates = None
                 self.local_result = True
-                caption(self.details, result_text(*value))
-                caption(self.notice, result_text(*value))
+                caption(self.details, result_text(state, result))
+                caption(self.notice, result_text(state, result))
                 if self.base is not None:
                     self.last_displayed_result = self.base.last_goal_id
             elif event == "calibration_feedback":
@@ -1220,6 +1302,7 @@ class Operator(QtWidgets.QWidget):
             self.recording_active = True
             caption(self.record_text, f"正在录包 · {self.record_path}")
         self.record_text.setVisible(bool(self.record_text.text()))
+        self.update_navigation_display()
         self.show_status()
         self.show_receiver()
         self.map.update_satellite(self.base, self.map_to_wgs84)
