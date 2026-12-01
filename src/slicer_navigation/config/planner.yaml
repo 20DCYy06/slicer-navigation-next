@@ -1,4 +1,4 @@
-base_global_planner: global_planner/GlobalPlanner
+base_global_planner: slicer_navigation/GlobalPlanner
 base_local_planner: slicer_navigation/DWAPlannerROS
 controller_frequency: 10.0
 planner_frequency: 1.0
