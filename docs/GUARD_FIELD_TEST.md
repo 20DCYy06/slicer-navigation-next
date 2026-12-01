@@ -72,19 +72,35 @@ rosrun slicer_bringup record_run.py --guard --output "$HOME/.local/share/slicer/
 
 完成后 Hold，确认停稳，结束录包，并在启动终端按 Ctrl-C 关闭独立节点。确认串口和雷达驱动退出后执行 `"$stable/run" service start base`，再按测试前的状态启动 `localization`、`rtk`、`navigation` 或 `vision`。稳定运行入口始终从原 `current` 读取。
 
-## 离线对照
+## 制动扫掠候选（离线）
 
-`feat/guard-ablation` 去除三帧接近减速，保留实测与可执行速度的物理制动预算、原请求硬停、旋转检查和原 0.15 m 硬停距离。该分支目前用于离线与 Mock 验证。用同一套足迹、0.05 m 栅格、0.10 m/s 和已有 0.25 s 反应时间，对比同一正面障碍场景。
+`feat/guard-ablation` 使用同一个 28 × 32 cm 足迹。Guard 扫掠实测速度、限幅后待发速度，以及仍可能由驱动执行的上一拍速度。实测与待发运动都非零且速度不同的时候，也检查两者间的过渡。相同轨迹只算一次。模型先按现有反应时间加一个控制周期推进，过渡轨迹在这段时间内从实测速度线性变到待发速度。随后分别将线速度和角速度制动到零。碰到占用格、未知格或地图边界时，本周期输出零。旋转余量、恢复滞回、三帧软减速和原始请求独立扫掠均已删除。`guard_hard_stop_m` 仍供原 RTK 返回路径使用。
 
-| 障碍持续入图 | 首次干预净空 | 零输出净空 | 停稳净空 |
-| --- | ---: | ---: | ---: |
-| 几何基线 | 0.226 m（限速） | 0.197 m | 0.185 m |
-| 消融候选 | 0.146 m（硬停） | 0.146 m | 0.110 m |
+在同一实测轨迹上重放 2,098 个 Guard 周期，全部复现几何基线的原判定。下表为硬停周期数。正面窗口的几何基线还出现 127 个软限速周期。
 
-在目标掉进 0.30 m 雷达盲区并被下一次更新清图的条件下，两版在五种栅格更新相位均出现模拟接触。模拟中障碍仍在时，前后障碍、未知格、图外、陈旧输入和受阻转向均保持零输出，空地和侧障碍直行通过。原请求单独拦住了两个有差异的瞬态，前进切换倒车，以及前进切换原地转向。跳过该检查后，本周期会分别输出 `(0.065, 0)` 和 `(0.065, 0.05)`，因此保留该检查直到方向切换及制动实测完成。
+| 场景 | 几何基线 | 制动扫掠候选 |
+| --- | ---: | ---: |
+| 空地 | 0 | 0 |
+| 侧障 | 89 | 0 |
+| 正面 | 14 | 0 |
+| 障碍旁旋转 | 252 | 0 |
+
+这是开环回放。候选只在原实测姿态上重新判断，正面窗口止于基线的停车位置。持续可见的正面障碍在 0.10 m/s 的模型里，候选于 0.041 m 净空时输出零，模型停稳净空约 0.005 m。目标进盲区且被清图后，两版在五种栅格更新相位下均出现模拟接触。
+
+换向对照中，当前仍向前 0.10 m/s 时，倒车请求对应的本周期可执行量为向前 0.065 m/s。车后障碍只拦实际可进入其制动范围的倒车。已有前向指令尚在驱动链、LIO 一时为零时，候选仍检查前向制动扫掠。直行切换到旋转时，两条单独的停止轨迹都可避开同一近角障碍，但过渡轨迹会触碰该占用格，候选硬停。线速度先停而角速度仍存在的情况也有独立回归。
+
+候选沿用 0.25 s 反应参数，角减速度暂用现有命令角加速度作为离线模型。实车包中局部栅格实际约每 0.40 s 发布一帧，Mux 发零到 MCU 零目标遥测的最大观测间隔约 0.15 s。遥测收到零目标和车体实际停止各有时间戳。这份实车包没有稳速时触发 Hold 的样本。候选用于离线及 Mock，实车仍用保有固定余量的几何基线，待近场目标覆盖、端到端延迟、实测制动位移和角位移及过渡响应确认后再验收。
+
+在候选 worktree 运行：
 
 ```bash
-mkdir -p field-data/guard-ablation
-/usr/bin/python3 tests/check_guard_ablation.py . ../slicer-navigation-next-guard-ablation \
-  > field-data/guard-ablation/comparison.csv
+source /opt/ros/noetic/setup.bash
+bag="$HOME/.local/share/slicer/guard-field/20261201T170034.521224Z/guard.bag"
+baseline=../slicer-navigation-next-guard-simplification
+mkdir -p field-data/guard-physical
+/usr/bin/python3 tests/check_guard_ablation.py "$baseline" . \
+  > field-data/guard-physical/simulation.csv
+/usr/bin/python3 tests/check_guard_field_replay.py "$bag" "$baseline" . \
+  --window open:40:400 --window side:455:610 --window front:640:760 --window rotation:830:990 \
+  > field-data/guard-physical/field-replay.csv 2> field-data/guard-physical/field-replay.txt
 ```
