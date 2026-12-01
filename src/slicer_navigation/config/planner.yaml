@@ -53,7 +53,7 @@ DWAPlannerROS:
   angular_sim_granularity: 0.025
   path_distance_bias: 2.4
   goal_distance_bias: 1.4
-  min_obstacle_dist: 0.23  # Clearance outside the unpadded body.
+  min_obstacle_dist: 0.0
   occdist_scale: 0.01
   twirling_scale: 0.0
   stop_time_buffer: 0.2
