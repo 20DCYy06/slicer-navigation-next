@@ -1,0 +1,6 @@
+<library path="lib/libslicer_satellite_basemap">
+  <class name="slicer_operator_ui/SatelliteBasemap"
+         type="slicer_operator_ui::SatelliteBasemapDisplay" base_class_type="rviz::Display">
+    <description>Ground imagery for the embedded Slicer operator UI.</description>
+  </class>
+</library>

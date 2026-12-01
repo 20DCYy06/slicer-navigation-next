@@ -1222,6 +1222,7 @@ class Operator(QtWidgets.QWidget):
         self.record_text.setVisible(bool(self.record_text.text()))
         self.show_status()
         self.show_receiver()
+        self.map.update_satellite(self.base, self.map_to_wgs84)
         self.air_ground.refresh()
         self.update_buttons()
         if rospy.is_shutdown():
