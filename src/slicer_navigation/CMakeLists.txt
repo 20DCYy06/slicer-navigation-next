@@ -20,5 +20,5 @@ install(TARGETS slicer_bspline_global_planner slicer_heading_dwa_planner
 install(FILES plugins/global_planner_plugin.xml plugins/local_planner_plugin.xml
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/plugins)
 install(DIRECTORY launch config DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
-catkin_install_python(PROGRAMS scripts/navigate_server.py scripts/run_move_base.py
+catkin_install_python(PROGRAMS scripts/navigate_server.py scripts/run_move_base.py scripts/run_guard_costmap.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
