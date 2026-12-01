@@ -1,0 +1,90 @@
+# Guard 独立现场测试
+
+## 启动几何基线
+
+`feat/guard-simplification` 从 `ca7c29c` 起步，包含 `2747fd4` 的 BT 接口、`25a7d60` 的在车发布和 `potato-repair-Nav` 的规控修复。基线使用原三帧软减速、0.15 m 硬停距离及 0.04 m 释放余量。默认配置的四个运动档位共享同一组实测足迹坐标。`base_link` 是底盘运动学中心在地面的投影，雷达相对它前移 0.060 m、升高 0.115 m。RTK 杆臂、雷达安装角和雷达至机械臂相对外参沿用原值。
+
+操作人先在车旁确认停车和实体 Motor 开关可用。用稳定版关闭常驻栈以交还串口和雷达，再开候选的独立 ROS 会话。保留 `current` 指针。
+
+```bash
+stable=/home/ugv/workspace/slicer-navigation-next/current
+"$stable/run" service status
+"$stable/run" service stop master
+"$stable/run" service status
+```
+
+确认 `master`、`base`、`rtk`、`localization`、`navigation`、`vision` 都已停止。在候选终端执行以下命令。`release` 取自基线 worktree 内已经封存的提交。临时配置将本次线速和角速限制为 0.10 m/s 和 0.25 rad/s。
+
+```bash
+cd /home/ugv/workspace/slicer-navigation-next-guard-simplification
+export release="$PWD/releases/$(git rev-parse HEAD)"
+test -f "$release/release.json" && source "$release/install/setup.bash"
+unset ROS_HOSTNAME
+export ROS_MASTER_URI=http://127.0.0.1:11391 ROS_IP=127.0.0.1
+export SLICER_RELEASE_MANIFEST="$release/release.json"
+
+profile="$release/install/share/slicer_bringup/config/motion_c30d_v110_field.yaml"
+guard_motion=$(mktemp /tmp/slicer-guard-motion.XXXXXX.yaml)
+sed -e 's/^max_linear_mps:.*/max_linear_mps: 0.10/' \
+    -e 's/^max_angular_rps:.*/max_angular_rps: 0.25/' "$profile" > "$guard_motion"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/slicer-field"
+mkdir -p "$state_dir"
+roslaunch slicer_bringup guard_field.launch driver_mock:=false \
+  motion_config:="$guard_motion" estop_marker:="$state_dir/estop"
+```
+
+新终端使用同一个 `release`、`setup.bash`、ROS 地址和 `SLICER_RELEASE_MANIFEST`。确认 `/scan`、`/lio/odom` 和局部栅格持续更新，`/ugv/internal/base_status` 显示底盘在线且停车确认有效。局部栅格由 `/ugv/internal/guard_costmap` 发布，`rosnode list` 中没有 `move_base` 或导航 Action 节点。定位使用本地 LIO 与 EKF。
+
+```bash
+rostopic echo -n1 /ugv/internal/base_status
+rostopic info /ugv/internal/move_base/local_costmap/costmap
+rosrun slicer_bringup record_run.py --guard --output "$HOME/.local/share/slicer/guard-field"
+```
+
+另开测试终端。车端状态仍为 Hold 时，由现场操作人执行 `rosservice call /ugv/control/release` 并核对 `accepted`。用 `rosservice call /ugv/control/hold` 立即输出零指令。手柄 B 为原软件急停，实体 Motor 开关可切断驱动。
+
+## 测试指令
+
+逐条运行，每次确认停稳后再布置下一项。速度单位为 m/s、rad/s，时长单位为秒。
+
+| 项目 | 命令 | 观察 |
+| --- | --- | --- |
+| 空地前进、后退、旋转 | `rosrun slicer_bringup guard_pulse.py 0.08 0 1`，再用 `-0.08 0 1` 和 `0 0.20 1` | 请求与实际输出、运动方向、零指令及停稳 |
+| 开阔地制动 | `rosrun slicer_bringup guard_pulse.py 0.10 0 4` | 实测速度稳定后，从另一终端调用 Hold。记录第一次 Mux 零输出到车体停稳的位移，前进、后退各重复至少三次。解除 Hold 后才能重跑 |
+| 侧方障碍 | `rosrun slicer_bringup guard_pulse.py 0.08 0 2` | 障碍最近边从车侧实体边界外约 0.15 m 开始，保持与直行路径平行。记录是否限速、停车或正常通过 |
+| 正面停车 | `rosrun slicer_bringup guard_pulse.py 0.08 0 5` | 在车头实体边界前约 0.50 m 放易见的软挡板。观察先减速还是硬停，记录首次限速、零输出和最终挡板间距 |
+| 障碍旁旋转 | `rosrun slicer_bringup guard_pulse.py 0 0.20 1`，反向用 `0 -0.20 1` | 软挡板放在车角侧方，从明确大于旋转扫掠的间距开始。停稳后分次收近，分别记录左右旋转的触发和最小间距 |
+
+空地脉冲结束时的零请求走正常减速路径。Hold 和 Guard 硬停使 Mux 立即输出零，可用于区分实际驱动制动距离。旋转再记录零输出至停止的角位移。用地面标记复核 LIO 位移和角位移，保存每次起始速度、运动方向、地面、载荷、障碍位置、零指令时间、位移和最终间距。
+
+## 看栅格和保存数据
+
+- RViz 固定坐标系用 `odom`。添加 Map（`/ugv/internal/move_base/local_costmap/costmap`）和 MarkerArray（`/ugv/internal/guard_sweep`）。Marker 显示观察运动、原请求和限幅后待执行指令的足迹采样轮廓，触发项为红色。
+- `/ugv/internal/guard_debug` 的顶层 `requested_*` 是 Mux 请求，`output_*` 是最终下发。命名为 `output_check_*` 的字段对应送入 Guard 检查的待执行指令。`trigger` 指向触发检查，`collision` 区分 `occupied`、`unknown`、`out_of_bounds`。`distance_m` 为沿扫掠路径的平移距离，旋转另看扫掠角和边缘余量。`braking_distance_m` 是模型预算，`elapsed_ms` 是 Guard 运行时间。
+- 录包终端按 Ctrl-C 封包。每次目录含 `guard.bag`、有效 `motion.yaml` 和发布 `run.json`。可用 `rostopic echo -b guard.bag -p /ugv/internal/body_velocity` 导出实际指令，用 `/lio/odom`、`/ugv/internal/wheel_odom` 及底盘驱动状态复核停车。
+- 自滤沿用底盘扫描掩膜 `|x| ≤ 0.125 m`、`|y| ≤ 0.113 m` 和独立的高位臂掩膜。前缘中心带可过滤到实测实体前边界外 15 mm，侧后线缆可能落在掩膜外。旧录包中固定左后线束后，原始回波由 77/77 帧变为 0/77 帧。新基线先固定姿态录一次空场，再在已知近场位置放标靶，分别用 `rosrun slicer_bringup record_run.py --perception-snapshot` 录 8 秒并比对原始点云、过滤点云、`/scan_raw` 和 `/scan`。出现线缆回波时先检查固定位置和实际遮挡范围。
+- 此入口复用已选本地 Costmap 配置。进入既有足迹清除区的目标可能已在栅格处理时被清掉。对车边异常结果，先交叉确认原始扫描、最终扫描和栅格。
+- FAST-LIO 在生成导航扫描前过滤距雷达 0.30 m 内的回波。按新外参计算，正前方与雷达同高的小目标可能在距 Guard 前缘约 0.245 m 时从扫描消失。在有人看护的正面停车试验中选能持续入图的软挡板，操作人看见目标丢失就 Hold。低矮窄目标的覆盖另做停车静态测量，从远到近移动标靶，记录最后仍在 `/scan` 和局部栅格中可见的距离。
+
+## 制动余量和回退
+
+先从开阔地重复试验取得各速度档的最坏零指令后位移，从障碍试验取得感知到零输出的延迟及实测剩余净空。用保守停车模型覆盖零输出后位移与 `速度 × 感知到零输出的延迟`，再用固定余量补偿栅格量化、定位和测量误差。硬停生效时还需要目标在栅格上可见，实测消失的距离是决定阈值前的约束。平移比较沿扫掠路径的净空与停车预算，旋转比较可停止角度内的真实足迹扫掠。硬停参数定案需有新几何基线实测对应的录包。
+
+完成后 Hold，确认停稳，结束录包，并在启动终端按 Ctrl-C 关闭独立节点。确认串口和雷达驱动退出后执行 `"$stable/run" service start base`，再按测试前的状态启动 `localization`、`rtk`、`navigation` 或 `vision`。稳定运行入口始终从原 `current` 读取。
+
+## 离线对照
+
+`feat/guard-ablation` 去除三帧接近减速，保留实测与可执行速度的物理制动预算、原请求硬停、旋转检查和原 0.15 m 硬停距离。该分支目前用于离线与 Mock 验证。用同一套足迹、0.05 m 栅格、0.10 m/s 和已有 0.25 s 反应时间，对比同一正面障碍场景。
+
+| 障碍持续入图 | 首次干预净空 | 零输出净空 | 停稳净空 |
+| --- | ---: | ---: | ---: |
+| 几何基线 | 0.226 m（限速） | 0.197 m | 0.185 m |
+| 消融候选 | 0.146 m（硬停） | 0.146 m | 0.110 m |
+
+在目标掉进 0.30 m 雷达盲区并被下一次更新清图的条件下，两版在五种栅格更新相位均出现模拟接触。模拟中障碍仍在时，前后障碍、未知格、图外、陈旧输入和受阻转向均保持零输出，空地和侧障碍直行通过。原请求单独拦住了两个有差异的瞬态，前进切换倒车，以及前进切换原地转向。跳过该检查后，本周期会分别输出 `(0.065, 0)` 和 `(0.065, 0.05)`，因此保留该检查直到方向切换及制动实测完成。
+
+```bash
+mkdir -p field-data/guard-ablation
+/usr/bin/python3 tests/check_guard_ablation.py . ../slicer-navigation-next-guard-ablation \
+  > field-data/guard-ablation/comparison.csv
+```

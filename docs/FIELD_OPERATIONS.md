@@ -85,6 +85,7 @@ V1.9 回退同时恢复固件和软件发布。
 
 ## 开发与排查
 
+- 独立 Guard 调试和录包见 [Guard 独立现场测试](GUARD_FIELD_TEST.md)。
 - 依赖导入、构建与封存命令见仓库根目录 `README.md`。
 - Mock 可用 `tools/build_candidate.sh --mock-only -j2` 构建。在独立 ROS Master 下从新
   `install/setup.bash` 加载环境，再运行 `roslaunch slicer_bringup ugv_mock.launch`。
