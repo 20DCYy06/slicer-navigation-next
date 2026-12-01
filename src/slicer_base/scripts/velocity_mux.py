@@ -129,7 +129,6 @@ class MuxNode:
         self.limits = MotionLimits(motion)
         self.guard = Guard(self.limits)
         self.guard_debug = GuardDebug()
-        self.guard_owner = None
         self.lock = Lock()
         self.driver = None
         self.output = ZERO
@@ -266,12 +265,6 @@ class MuxNode:
         reason = ""
         trace = self.guard_debug.new_trace()
         selected_source = source
-        owner = None
-        if source in ("nav", "mission") and (requested != ZERO or previous != ZERO):
-            owner = (epoch, goal_id, source)
-        if self.guard_owner != owner:
-            self.guard.motion.reset()
-            self.guard_owner = owner
         if source == "zero" or requested == previous == ZERO or (source == "teleop" and requested == ZERO):
             output = ZERO
         elif source == "teleop":

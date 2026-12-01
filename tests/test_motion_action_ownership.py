@@ -34,7 +34,7 @@ class MuxGuardOwnership(unittest.TestCase):
             with self.subTest(owner_changes=owner_changes, expires=expires):
                 node = module.MuxNode.__new__(module.MuxNode)
                 node.lock = Lock()
-                node.driver = node.guard_owner = None
+                node.driver = None
                 node.refresh_driver = Mock(return_value=True)
                 node.set_output = Mock()
                 node.guard_debug = Mock()

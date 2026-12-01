@@ -41,7 +41,6 @@ class MuxPublicationTest(unittest.TestCase):
         node.output = (.59, 0.)
         node.output_time = 99.95
         node.period = .05
-        node.guard_owner = (node.policy.epoch, "current", "nav")
         node.guard, node.status_pub, node.set_output = Mock(), Mock(), Mock()
         node.limits = Mock()
         node.guard_debug = GuardDebug.__new__(GuardDebug)

@@ -5,13 +5,9 @@ linear_acceleration_mps2: 0.45
 normal_decel_mps2: 0.70
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.45
-soft_decel_mps2: 0.30
 guard_reaction_sec: 0.25
 guard_hard_stop_m: 0.15
 guard_release_margin_m: 0.04
-guard_soft_stop_m: 0.25
-# Confirm on three distinct local costmap frames. Hard stops bypass this count.
-guard_soft_frames: 3
 min_navigation_linear_mps: 0.0175
 # Measured chassis and cables, with 5 mm per side in base_link.
 footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]

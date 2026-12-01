@@ -75,19 +75,23 @@ def main():
     drive(1.9, .8)
     assert speeds[-1] > .78, statuses[-1].reason
     at = len(speeds)
-    soft_frames = rospy.get_param("/ugv/motion/guard_soft_frames")
-    drive(.85 + .275 * (soft_frames - 2), .8, obstacle=1.4)
-    soft = speeds[at:]
-    assert .53 < soft[-1] < .7 and soft[0] >= .78, soft
-    assert max(a-b for a,b in zip([.8] + soft, soft)) <= .01501, soft
+    drive(1.1, .8, obstacle=1.2)
+    clear = speeds[at:]
+    assert min(clear) >= .78, clear
+    start = len(statuses)
+    at = len(speeds)
+    drive(.35, .8, obstacle=.9)
+    limited = speeds[at:]
+    assert .72 < limited[-1] < .75, limited
+    assert any("physical braking budget" in msg.reason for msg in statuses[start:]), statuses[-1].reason
     at = len(speeds)
     start = len(statuses)
-    drive(.18, .8, obstacle=.50)
+    drive(.18, .8, obstacle=.20)
     hard = speeds[at:]
     assert any("HARD_STOP" in m.reason for m in statuses[start:]), [m.reason for m in statuses[start:]]
     assert 0. in hard[:3] and hard[-1] == 0., hard
     print(f"normal down-ramp max {max(a-b for a,b in zip([.8] + normal, normal)):.3f} m/s/tick, "
-          f"soft ramp max {max(a-b for a,b in zip([.8] + soft, soft)):.3f} m/s/tick, "
+          f"no repeated-frame approach cap, physical cap {limited[-1]:.3f} m/s, "
           "first occupied hard-stop frame zeroed output")
     drive(.6, 0.)
 

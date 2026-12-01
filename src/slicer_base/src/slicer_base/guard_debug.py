@@ -27,8 +27,7 @@ class GuardDebug:
                           requested_v_mps=requested[0], requested_w_radps=requested[1],
                           output_v_mps=output[0], output_w_radps=output[1])
             if trace.phase == "evaluated":
-                values.update(trigger=trace.trigger, hard_distance_m=trace.hard_distance_m,
-                              blocked_frames=trace.blocked_frames)
+                values.update(trigger=trace.trigger, hard_distance_m=trace.hard_distance_m)
                 if trace.grid_stamp is not None:
                     values["costmap_stamp_s"] = trace.grid_stamp.to_sec()
                 for name, sweep in trace.checks.items():

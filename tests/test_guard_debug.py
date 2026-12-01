@@ -15,7 +15,7 @@ class GuardDebugTest(unittest.TestCase):
         self.limits = motion_guard.MotionLimits(dict(
             max_linear_mps=.8, max_angular_rps=.45, linear_acceleration_mps2=.45,
             angular_acceleration_rps2=1., linear_braking_mps2=.45,
-            guard_hard_stop_m=.15, guard_soft_stop_m=.20, guard_release_margin_m=.03,
+            guard_hard_stop_m=.15, guard_release_margin_m=.03,
             footprint=[[-.16, -.16], [.12, -.16], [.12, .16], [-.16, .16]],
         ))
 
