@@ -160,7 +160,7 @@ class ControlOwnership(unittest.TestCase):
                         angular_acceleration_rps2=1., linear_braking_mps2=.2,
                         footprint=[[-.1, -.1], [-.1, .1], [.2, .1], [.2, -.1]])
         limits = MotionLimits(settings)
-        assert limits.horizon((.8, 0, 0), .5) == 4.5
+        self.assertAlmostEqual(limits.braking_distance(.8), 1.8)
         self.assertAlmostEqual(limits.output((.8, .78), (0, 0), .1)[0], .04)
         self.assertAlmostEqual(limits.output((.8, .78), (0, 0), .1)[1], .1)
         settings['footprint'][2] = [-.05, 0]

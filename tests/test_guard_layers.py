@@ -60,26 +60,14 @@ class GuardLayersTest(unittest.TestCase):
         local_minimum = planners["DWAPlannerROS"]["min_obstacle_dist"]
         self.assertTrue(.22 <= local_minimum <= .25)
         self.assertGreater(global_limits["min_body_clearance_m"], local_minimum)
-        self.assertGreater(local_minimum, limits.guard_release_distance_m)
-        self.assertTrue(.12 <= limits.guard_hard_stop_m <= .15)
-        self.assertAlmostEqual(limits.guard_release_distance_m - limits.guard_hard_stop_m, .04)
+        self.assertGreater(local_minimum, limits.guard_hard_stop_m)
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
         self.assertTrue(.40 <= global_radius <= .45)
         self.assertEqual(global_limits["obstacle_soft_radius_m"], global_radius)
         self.assertEqual(local_radius, .35)
         self.assertGreater(global_radius, local_radius)
-        self.assertGreater(local_radius, limits.guard_release_distance_m)
-
-    def test_clearance_hysteresis_persists_across_zero_and_stale_samples(self):
-        fixed = {"requested": (.08, 0.), "previous": ZERO, "observed": (0., 0., 0.)}
-        self.assertGreater(self.command(grid_with_obstacle(.28), **fixed)[0][0], 0.)
-        self.assertEqual(self.command(grid_with_obstacle(.24), stamp=2, **fixed)[0], ZERO)
-        self.command(None, stamp=None, requested=ZERO, previous=ZERO, observed=(0., 0., 0.))
-        self.command(None, stamp=None, **fixed)
-        self.assertTrue(self.command(grid_with_obstacle(.28), stamp=3, **fixed)[1]
-                        .startswith("HARD_STOP "))
-        self.assertGreater(self.command(grid_with_obstacle(.32), stamp=4, **fixed)[0][0], 0.)
+        self.assertGreater(local_radius, limits.guard_hard_stop_m)
 
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
@@ -113,10 +101,10 @@ class GuardLayersTest(unittest.TestCase):
 
 
     def test_close_hit_hard_stops_even_with_stationary_odometry(self):
-        output, reason = self.command(grid_with_obstacle(.24), previous=ZERO, observed=(0., 0., 0.))
+        output, reason = self.command(grid_with_obstacle(.08), previous=ZERO, observed=(0., 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertTrue(reason.startswith("HARD_STOP "))
-        self.assertIn("d_free=0.125 m", reason)
+        self.assertIn("d_free=0.000 m", reason)
 
     def test_actual_speed_outside_physical_braking_budget_hard_stops_one_frame(self):
         grid = grid_with_obstacle(1.00)
@@ -135,21 +123,59 @@ class GuardLayersTest(unittest.TestCase):
     def test_previous_high_output_cannot_command_unsafe_speed_at_low_actual_speed(self):
         grid = grid_with_obstacle(.84)
         output, reason = self.command(grid, observed=(.1, 0., 0.))
-        self.assertAlmostEqual(output[0], .703, delta=.001)
-        self.assertTrue(reason.startswith("SOFT_CAP "))
-
-    def test_rotation_sweeps_footprint_before_publishing_angular_motion(self):
-        grid = grid_with_obstacle(.12, .16)
-        output, reason = self.command(grid, requested=(0., .45),
-                                      previous=ZERO, observed=(0., 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertTrue(reason.startswith("HARD_STOP "))
 
-    def test_rotation_requires_edge_clearance_to_release(self):
+    def test_rotation_sweeps_footprint_before_publishing_angular_motion(self):
+        grid = dict(origin=(-.90, -.83, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20 * 40 + 19] = 100  # x=[.05,.10], y=[.17,.22]
+        output, reason = self.command(grid, requested=(0., .45),
+                                      previous=(0., .45), observed=(0., 0., .45))
+        self.assertEqual(output, ZERO)
+        self.assertTrue(reason.startswith("HARD_STOP "))
+
+    def test_yaw_braking_continues_after_linear_velocity_reaches_zero(self):
+        self.settings['angular_acceleration_rps2'] = .20
+        grid = dict(origin=(-.90, -.827, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20 * 40 + 20] = 100  # x=[.10,.15], y=[.173,.223]
+        trace = motion_guard.GuardTrace()
+        output, _ = self.guard.command((.10, .20), (.10, .20), .05, POSE, (.10, 0., .20), grid, 1, trace)
+        self.assertEqual(output, ZERO)
+        self.assertEqual(trace.trigger, 'observed')
+        sweep = trace.checks['observed']
+        self.assertGreater(sweep.end, .30 + .10 / .45)
+        self.assertAlmostEqual(sweep.stop_time_s, 1.30)
+
+    def test_rotation_uses_only_footprint_and_recovers_on_a_clear_frame(self):
         inputs = {"requested": (0., .45), "previous": ZERO, "observed": (0., 0., 0.)}
-        self.assertEqual(self.command(grid_with_obstacle(.12, .24), **inputs)[0], ZERO)
-        self.assertEqual(self.command(grid_with_obstacle(.12, .36), stamp=2, **inputs)[0], ZERO)
-        self.assertGreater(self.command(grid_with_obstacle(.12, .44), stamp=3, **inputs)[0][1], 0.)
+        self.assertEqual(self.command(grid_with_obstacle(.08, .12), **inputs)[0], ZERO)
+        self.assertGreater(self.command(grid_with_obstacle(.12, .24), stamp=2, **inputs)[0][1], 0.)
+
+    def test_reversal_checks_braking_forward_then_checks_executable_reverse(self):
+        rear = grid_with_obstacle(-.28)
+        output, reason = self.command(rear, requested=(-.10, 0.), previous=(.10, 0.),
+                                      observed=(.10, 0., 0.))
+        self.assertAlmostEqual(output[0], .065)
+        self.assertEqual(reason, "")
+        output, reason = self.command(rear, requested=(-.40, 0.), previous=(-.40, 0.),
+                                      observed=(-.40, 0., 0.))
+        self.assertEqual(output, ZERO)
+        self.assertIn("observed", reason)
+
+    def test_previous_velocity_is_checked_when_odometry_has_not_caught_up(self):
+        output, reason = self.command(grid_with_obstacle(.12), requested=(-.08, 0.),
+                                      previous=(.03, 0.), observed=(0., 0., 0.))
+        self.assertEqual(output, ZERO)
+        self.assertIn("in_flight", reason)
+
+    def test_executable_turn_while_still_translating_checks_the_transition(self):
+        grid = dict(origin=(-.88956, -.83591, 0.), width=40, height=40,
+                    resolution=.05, data=[0] * 1600)
+        grid['data'][20 * 40 + 20] = 100
+        output, reason = self.command(grid, requested=(0., .20), previous=(0., .15),
+                                      observed=(.10, 0., 0.))
+        self.assertEqual(output, ZERO)
+        self.assertIn("transition", reason)
 
     def test_fresh_lower_and_zero_requests_follow_normal_deceleration(self):
         for requested in ((.35, 0.), ZERO, (-.3, 0.)):

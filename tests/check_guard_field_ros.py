@@ -58,7 +58,7 @@ def main():
     wait_for(lambda: statuses[-1].stopped and statuses[-1].active_velocity_source == "zero")
     values = [dict((pair.key, pair.value) for pair in msg.status[0].values) for msg in list(traces)]
     assert any(row.get("phase") == "evaluated" and row.get("requested_v_mps") == "0.12"
-               and float(row["output_v_mps"]) > 0. and row["output_check_motion_type"] == "straight"
+               and float(row["output_v_mps"]) > 0. and row.get("output_check_motion_type") == "straight"
                and float(row["elapsed_ms"]) >= 0. for row in values)
     assert any(marker.header.frame_id == "odom" and marker.ns == "output" and marker.points
                for message in list(sweeps) for marker in message.markers)

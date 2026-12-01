@@ -44,7 +44,7 @@ def main():
     command = TwistStamped()
     command.header.frame_id = "base_link"
 
-    def drive(duration, speed, obstacle=None):
+    def drive(duration, speed, obstacle=None, *, publish_lio=True):
         until = time.monotonic() + duration
         next_grid = 0.
         data = [0] * (grid.info.width * grid.info.height)
@@ -56,7 +56,8 @@ def main():
             stamp = rospy.Time.now()
             odom.header.stamp = transform.header.stamp = command.header.stamp = stamp
             tf_pub.sendTransform(transform)
-            odom_pub.publish(odom)
+            if publish_lio:
+                odom_pub.publish(odom)
             if time.monotonic() >= next_grid:
                 grid.header.stamp, grid.data = stamp, data
                 grid_pub.publish(grid)
@@ -74,25 +75,42 @@ def main():
     assert max(a-b for a,b in zip([.8] + normal, normal)) <= .03501, normal
     drive(1.9, .8)
     assert speeds[-1] > .78, statuses[-1].reason
+
+    motion = rospy.get_param("/ugv/motion")
+    front = max(point[0] for point in motion["footprint"])
+    braking_distance = .8 * motion["guard_reaction_sec"] + .8 ** 2 / (2 * motion["linear_braking_mps2"])
     at = len(speeds)
-    drive(1.1, .8, obstacle=1.2)
+    drive(1.1, .8, obstacle=front + braking_distance + 4 * grid.info.resolution)
     clear = speeds[at:]
     assert min(clear) >= .78, clear
+
+    # Only one map frame arrives during each obstacle step. The first one
+    # must affect the output on its own, without frame confirmation.
     start = len(statuses)
     at = len(speeds)
-    drive(.35, .8, obstacle=.9)
+    drive(.22, .8, obstacle=front + braking_distance * .65)
     limited = speeds[at:]
-    assert .72 < limited[-1] < .75, limited
-    assert any("physical braking budget" in msg.reason for msg in statuses[start:]), statuses[-1].reason
+    assert limited and min(limited) < .78, limited
+    assert any(m.reason.startswith(("HARD_STOP", "SOFT_CAP")) and "SENSOR_STALE" not in m.reason
+               for m in statuses[start:]), statuses[-1].reason
+
     at = len(speeds)
     start = len(statuses)
-    drive(.18, .8, obstacle=.20)
+    drive(.22, .8, obstacle=front - grid.info.resolution)
     hard = speeds[at:]
-    assert any("HARD_STOP" in m.reason for m in statuses[start:]), [m.reason for m in statuses[start:]]
-    assert 0. in hard[:3] and hard[-1] == 0., hard
+    assert any(m.reason.startswith("HARD_STOP") and "SENSOR_STALE" not in m.reason
+               for m in statuses[start:]), statuses[-1].reason
+    assert hard and hard[-1] == 0., hard
+
+    drive(2.5, .8)
+    assert speeds[-1] > .78, statuses[-1].reason
+    drive(.85, .8, publish_lio=False)
+    assert statuses[-1].reason.startswith("HARD_STOP SENSOR_STALE"), statuses[-1].reason
+    assert speeds[-1] == 0., speeds[-5:]
+
     print(f"normal down-ramp max {max(a-b for a,b in zip([.8] + normal, normal)):.3f} m/s/tick, "
-          f"no repeated-frame approach cap, physical cap {limited[-1]:.3f} m/s, "
-          "first occupied hard-stop frame zeroed output")
+          f"first-frame minimum braking output {min(limited):.3f} m/s, "
+          "footprint collision and stale LIO each zeroed output")
     drive(.6, 0.)
 
 

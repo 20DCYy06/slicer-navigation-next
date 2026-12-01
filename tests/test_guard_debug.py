@@ -36,33 +36,32 @@ class GuardDebugTest(unittest.TestCase):
         self.assertEqual(guard.command(*args, trace=trace), expected)
         return trace, expected
 
-    def test_request_collision_distinguishes_grid_causes(self):
+    def test_executable_collision_distinguishes_grid_causes(self):
         for cause, grid in (("occupied", self.grid()), ("unknown", self.grid(value=-1)),
                             ("out_of_bounds", self.grid(value=0, width=60))):
             with self.subTest(cause=cause):
-                trace, (output, reason) = self.check(grid)
+                trace, (output, reason) = self.check(grid, requested=(.45, 0.), previous=(.45, 0.))
                 self.assertEqual(output, (0., 0.))
-                self.assertIn("CLOSE_OBSTACLE requested", reason)
-                self.assertEqual(trace.trigger, "requested")
-                sweep = trace.checks["requested"]
+                self.assertIn("CLOSE_OBSTACLE output", reason)
+                self.assertEqual(trace.trigger, "output")
+                sweep = trace.checks["output"]
                 self.assertEqual(sweep.cause, cause)
                 self.assertEqual(sweep.motion_type, "straight")
                 self.assertAlmostEqual(sweep.distance_m, .08, delta=.001)
-                self.assertAlmostEqual(sweep.braking_distance_m, .0625)
+                self.assertAlmostEqual(sweep.braking_distance_m, .36)
 
     def test_turn_clearance_reports_zero_translation_and_sampled_heading(self):
-        trace, (output, _) = self.check(self.grid(x=.30, y=-.12), requested=(0., .4))
+        trace, (output, _) = self.check(self.grid(x=.08, y=.18), requested=(0., .4), previous=(0., .4))
         self.assertEqual(output, (0., 0.))
-        sweep = trace.checks["requested"]
+        sweep = trace.checks["output"]
         self.assertEqual(sweep.motion_type, "rotation")
         self.assertEqual(sweep.distance_m, 0.)
-        self.assertEqual(sweep.clearance_m, .15)
-        self.assertAlmostEqual(sweep.turn_horizon_s, .9)
+        self.assertAlmostEqual(sweep.stop_time_s, .7)
         self.assertGreater(sweep.pose_at(sweep.end)[2], 0.)
 
     def test_clear_arc_reports_checked_extent_and_unchanged_motion(self):
         trace, (output, reason) = self.check(self.grid(value=0), requested=(.15, .4))
-        sweep = trace.checks["requested"]
+        sweep = trace.checks["output"]
         self.assertEqual(sweep.motion_type, "arc")
         self.assertEqual(trace.trigger, "")
         self.assertTrue(math.isinf(sweep.distance_m))

@@ -27,17 +27,15 @@ class GuardDebug:
                           requested_v_mps=requested[0], requested_w_radps=requested[1],
                           output_v_mps=output[0], output_w_radps=output[1])
             if trace.phase == "evaluated":
-                values.update(trigger=trace.trigger, hard_distance_m=trace.hard_distance_m)
+                values["trigger"] = trace.trigger
                 if trace.grid_stamp is not None:
                     values["costmap_stamp_s"] = trace.grid_stamp.to_sec()
                 for name, sweep in trace.checks.items():
                     details = dict(motion_type=sweep.motion_type, collision=sweep.cause or "none",
                                    distance_m=sweep.distance_m, braking_distance_m=sweep.braking_distance_m,
-                                   edge_clearance_m=sweep.clearance_m, v_mps=sweep.twist[0],
+                                   stop_time_s=sweep.stop_time_s, v_mps=sweep.twist[0],
                                    vy_mps=sweep.twist[1], w_radps=sweep.twist[2],
                                    swept_yaw_rad=sweep.pose_at(sweep.end)[2] - sweep.pose_at(0.)[2])
-                    if sweep.motion_type == "rotation":
-                        details["turn_horizon_s"] = sweep.turn_horizon_s
                     values.update((f"{name}_check_{key}", value) for key, value in details.items())
             level = DiagnosticStatus.OK
             if reason.startswith("HARD_STOP SENSOR_STALE"):
@@ -55,7 +53,8 @@ class GuardDebug:
 
 
 def sweep_marker(stamp, frame, name, sweep, footprint, triggered):
-    color = {"observed": (.1, .8, 1.), "requested": (.9, .7, .15), "output": (.1, .95, .3)}
+    color = {"observed": (.1, .8, 1.), "in_flight": (.9, .7, .15), "output": (.1, .95, .3),
+             "transition": (.7, .35, .95)}
     marker = Marker(header=Header(stamp=stamp, frame_id=frame), ns=name,
                     type=Marker.LINE_LIST, action=Marker.ADD, lifetime=rospy.Duration(.2))
     marker.pose.orientation.w = 1.
