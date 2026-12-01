@@ -1,5 +1,6 @@
 base_to_laser:
-  translation: [0.065, 0.0, 0.095]
+  # base_link is the ground projection of the chassis kinematic centre.
+  translation: [0.060, 0.0, 0.115]
   rotation: [0.0, 0.0, 0.0, 1.0]
 laser_to_arm:
   translation: [0.0, 0.0, 0.045]

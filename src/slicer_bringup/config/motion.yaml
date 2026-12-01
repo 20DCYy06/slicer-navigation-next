@@ -3,7 +3,8 @@ max_angular_rps: 0.7853981633974483
 linear_acceleration_mps2: 0.4
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.2
-footprint: [[-0.145, -0.14], [0.2, -0.14], [0.2, 0.14], [-0.145, 0.14]]
+# Measured chassis and cables, with 5 mm per side in base_link.
+footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]
 stop_linear_mps: 0.02
 stop_angular_rps: 0.05
 stop_window_s: 1.0

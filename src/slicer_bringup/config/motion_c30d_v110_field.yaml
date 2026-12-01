@@ -13,7 +13,8 @@ guard_soft_stop_m: 0.25
 # Confirm on three distinct local costmap frames. Hard stops bypass this count.
 guard_soft_frames: 3
 min_navigation_linear_mps: 0.0175
-footprint: [[-0.145, -0.12], [0.2, -0.12], [0.2, 0.12], [-0.145, 0.12]]
+# Measured chassis and cables, with 5 mm per side in base_link.
+footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]
 stop_linear_mps: 0.01
 stop_angular_rps: 0.05
 stop_window_s: 1.0
