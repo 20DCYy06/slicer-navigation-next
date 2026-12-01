@@ -57,7 +57,7 @@ class GuardLayersTest(unittest.TestCase):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertEqual(global_map["footprint_padding"], .04)
         self.assertEqual(local_map["footprint_padding"], .03)
-        self.assertEqual(planners["DWAPlannerROS"]["min_obstacle_dist"], 0.)
+        self.assertNotIn("min_obstacle_dist", planners["DWAPlannerROS"])
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
         self.assertTrue(.40 <= global_radius <= .45)

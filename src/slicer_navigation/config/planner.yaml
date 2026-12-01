@@ -53,7 +53,6 @@ DWAPlannerROS:
   angular_sim_granularity: 0.025
   path_distance_bias: 2.4
   goal_distance_bias: 1.4
-  min_obstacle_dist: 0.0
   occdist_scale: 0.01
   twirling_scale: 0.0
   stop_time_buffer: 0.2
@@ -67,13 +66,3 @@ DWAPlannerROS:
   vth_samples: 21
   use_dwa: true
   prune_plan: false
-  start_heading_rate: 0.45
-  start_heading_tolerance: 0.12
-  start_heading_settle: 0.25
-  start_heading_timeout: 16.0
-  start_heading_min_distance: 0.20
-  start_heading_lookahead: 1.35
-  start_heading_kp: 1.6
-  start_heading_kd: 0.25
-  goal_approach_decel: 0.75
-  goal_approach_response: 0.25

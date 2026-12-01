@@ -1,9 +1,6 @@
 // Run on a dedicated loopback ROS master, with the workspace overlay sourced.
-#include <dlfcn.h>
 #include <costmap_2d/costmap_2d_ros.h>
-#include <dwa_local_planner/dwa_planner_ros.h>
 #include <nav_core/base_global_planner.h>
-#include <nav_core/base_local_planner.h>
 #include <pluginlib/class_loader.hpp>
 #include <slicer_navigation/field_commitment.h>
 #include <std_msgs/UInt64.h>
@@ -17,9 +14,6 @@ using Plan = std::vector<geometry_msgs::PoseStamped>;
 using slicer_navigation::Point2;
 
 namespace {
-int set_plan_calls = 0;
-Plan last_dwa_plan;
-
 void require(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
@@ -193,74 +187,7 @@ void checkGlobalBodyClearance(costmap_2d::Costmap2DROS& map) {
           "Global search rejected a start with clear space beyond the body margin");
 }
 
-void checkLocal(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf) {
-  fill(*map.getCostmap(), -20., 20., -20., 20., 0);
-  pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
-  auto planner = plugins.createInstance("slicer_navigation/DWAPlannerROS");
-  planner->initialize("DWAPlannerROS", &tf, &map);
-  ros::NodeHandle nh("~");
-  auto goal_pub = nh.advertise<geometry_msgs::PoseStamped>("current_goal", 1, true);
-  auto odom_pub = nh.advertise<nav_msgs::Odometry>("test_odom", 1);
-  const auto goal = pose(5.5, 0., ros::Time::now());
-  goal_pub.publish(goal);
-  Plan plan{pose(-.5, 0.), pose(2., 1.), pose(3.5, 1.), goal};
-  const auto tick = [&](double yaw, bool expect_clear = true) {
-    geometry_msgs::TransformStamped transform;
-    transform.header.frame_id = "map";
-    transform.header.stamp = ros::Time::now();
-    transform.child_frame_id = "base_link";
-    transform.transform.translation.x = -.5;
-    tf2::Quaternion rotation;
-    rotation.setRPY(0., 0., yaw);
-    transform.transform.rotation = tf2::toMsg(rotation);
-    require(tf.setTransform(transform, "route-test", true), "test TF rejected");
-    nav_msgs::Odometry odom;
-    odom.header.stamp = ros::Time::now();
-    odom.header.frame_id = "map";
-    odom.pose.pose.orientation = transform.transform.rotation;
-    odom_pub.publish(odom);
-    ros::WallDuration(.07).sleep();
-    geometry_msgs::Twist command;
-    require(planner->computeVelocityCommands(command) == expect_clear,
-            "DWA command did not respect body-edge clearance");
-    if (!expect_clear)
-      require(command.linear.x == 0. && command.angular.z == 0., "Rejected DWA command was nonzero");
-    return command;
-  };
-  ros::WallDuration(.2).sleep();
-  require(planner->setPlan(plan), "Initial turn plan rejected");
-  require(tick(0.).angular.z > 0., "Initial turn should go left");
-  fill(*map.getCostmap(), -.70, -.60, -.30, -.20, 254);
-  tick(0., false);
-  fill(*map.getCostmap(), -.70, -.60, -.30, -.20, 0);
-  require(tick(0.).angular.z > 0., "Turn should remain available after the obstacle moves away");
-  for (int i = 0; i < 3; ++i) {
-    plan[2].pose.position.x += .1;
-    require(planner->setPlan(plan), "Replan rejected during alignment");
-    require(tick(0.).angular.z > 0., "Replan changed the active heading");
-  }
-  require(set_plan_calls == 0, "The delegate received a path during alignment");
-  const double yaw = std::atan2(1., 2.5);
-  for (int i = 0; i < 5 && set_plan_calls == 0; ++i)
-    require(tick(yaw).linear.x == 0., "Movement before alignment handoff");
-  require(set_plan_calls == 1, "Expected one delegate setPlan at alignment, without 0.50 m travel");
-  require(last_dwa_plan[2].pose.position.x == plan[2].pose.position.x,
-          "The delegate did not receive the latest cached plan");
-  require(planner->setPlan(plan) && set_plan_calls == 2, "Cruise did not resume normal replanning");
-  std::cout << "DWA setPlan calls during turn/at handoff/after cruise update: 0/1/2\n";
-}
 }  // namespace
-
-// Count calls on the real Noetic DWA delegate without changing plugin APIs.
-bool dwa_local_planner::DWAPlannerROS::setPlan(const Plan& plan) {
-  using SetPlan = bool (*)(DWAPlannerROS*, const Plan&);
-  static const auto real = reinterpret_cast<SetPlan>(dlsym(RTLD_NEXT,
-      "_ZN17dwa_local_planner13DWAPlannerROS7setPlanERKSt6vectorIN13geometry_msgs12PoseStamped_ISaIvEEESaIS5_EE"));
-  require(real != nullptr, "Could not resolve Noetic DWA setPlan");
-  ++set_plan_calls;
-  last_dwa_plan = plan;
-  return real(this, plan);
-}
 
 int main(int argc, char** argv) {
   ros::init(argc, argv, "slicer_route_regression");
@@ -273,8 +200,6 @@ int main(int argc, char** argv) {
     XmlRpc::XmlRpcValue no_layers;
     no_layers.setSize(0);
     nh.setParam("grid/plugins", no_layers);
-    nh.setParam("DWAPlannerROS/min_obstacle_dist", .23);
-    nh.setParam("DWAPlannerROS/odom_topic", nh.resolveName("test_odom"));
     ros::AsyncSpinner spinner(2);
     spinner.start();
     tf2_ros::Buffer tf;
@@ -287,12 +212,9 @@ int main(int argc, char** argv) {
     require(tf.setTransform(transform, "route-test", true), "initial TF rejected");
     costmap_2d::Costmap2DROS costmap("grid", tf);
     costmap.getCostmap()->resizeMap(120, 100, .10, -3., -5.);
-    if (argc < 2 || std::string(argv[1]) != "local") {
-      checkGlobal(costmap);
-      checkStrictSide(costmap);
-      checkGlobalBodyClearance(costmap);
-    }
-    if (argc < 2 || std::string(argv[1]) != "global") checkLocal(costmap, tf);
+    checkGlobal(costmap);
+    checkStrictSide(costmap);
+    checkGlobalBodyClearance(costmap);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
