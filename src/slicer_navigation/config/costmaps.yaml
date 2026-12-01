@@ -9,7 +9,7 @@ global_costmap:
   always_send_full_costmap: true
   width: 140.0
   height: 140.0
-  resolution: 0.15
+  resolution: 0.10
   update_frequency: 2.5
   publish_frequency: 2.5
   footprint_padding: 0.04
@@ -31,7 +31,8 @@ global_costmap:
       raytrace_range: 20.0
       min_obstacle_height: -0.05
       max_obstacle_height: 0.50
-      inf_is_valid: true
+      # Cloud-to-scan leaves +Inf in bins with no retained return.
+      inf_is_valid: false
       observation_persistence: 0.0
       expected_update_rate: 0.20
   inflation_layer:
