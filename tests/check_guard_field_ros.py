@@ -6,12 +6,14 @@ import os
 import subprocess
 from urllib.parse import urlsplit
 
+from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import TwistStamped
 from nav_msgs.msg import OccupancyGrid
 import rosnode
 import rospy
 from slicer_interfaces.msg import UgvStatus
 from slicer_interfaces.srv import Control
+from visualization_msgs.msg import MarkerArray
 
 from check_local_ros import Plant, wait_for
 
@@ -33,11 +35,15 @@ def main():
     assert "/ugv/internal/slicer_navigate" not in rosnode.get_node_names()
 
     statuses, commands = deque(maxlen=1), []
+    traces, sweeps = deque(maxlen=100), deque(maxlen=100)
     subscriptions = (
         rospy.Subscriber("/ugv/internal/base_status", UgvStatus, statuses.append, queue_size=1),
         rospy.Subscriber(MISSION, TwistStamped, commands.append, queue_size=30),
+        rospy.Subscriber("/ugv/internal/guard_debug", DiagnosticArray, traces.append, queue_size=10),
+        rospy.Subscriber("/ugv/internal/guard_sweep", MarkerArray, sweeps.append, queue_size=10),
     )
-    wait_for(lambda: statuses and statuses[-1].base_online and statuses[-1].stopped)
+    wait_for(lambda: statuses and statuses[-1].base_online and statuses[-1].stopped
+             and all(subscription.get_num_connections() for subscription in subscriptions[2:]))
     assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted
     subprocess.run(["rosrun", "slicer_bringup", "guard_pulse.py", ".12", "0", "1"],
                    check=True, timeout=8)
@@ -49,7 +55,13 @@ def main():
     assert not any(command._connection_header.get("latching") == "1" for command in commands)
     assert plant.motion_count > 0, statuses[-1].reason
     wait_for(lambda: statuses[-1].stopped and statuses[-1].active_velocity_source == "zero")
-    print("Standalone odom costmap, ROS mission pulse, Guard output and measured stop verified with mock driver")
+    values = [dict((pair.key, pair.value) for pair in msg.status[0].values) for msg in list(traces)]
+    assert any(row.get("phase") == "evaluated" and row.get("requested_v_mps") == "0.12"
+               and float(row["output_v_mps"]) > 0. and row["output_check_motion_type"] == "straight"
+               and float(row["elapsed_ms"]) >= 0. for row in values)
+    assert any(marker.header.frame_id == "odom" and marker.ns == "output" and marker.points
+               for message in list(sweeps) for marker in message.markers)
+    print("Standalone costmap, ROS mission pulse, Guard diagnostics and sweep, and measured mock stop verified")
     for subscription in subscriptions:
         subscription.unregister()
 

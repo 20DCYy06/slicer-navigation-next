@@ -28,14 +28,21 @@ PERCEPTION_TOPICS = (
     "/livox/lidar", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
     "/scan", "/lio/odom", "/tf_static",
 )
+GUARD_TOPICS = (
+    "/ugv/internal/guard_debug", "/ugv/internal/driver_status",
+    "/cup_nav/emergency_stop", "/scan_raw",
+)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default=os.environ.get("SLICER_RUN_DIR", "field-data"))
     parser.add_argument("--manifest", default=os.environ.get("SLICER_RELEASE_MANIFEST"))
-    parser.add_argument("--perception-snapshot", action="store_true",
-                        help="record eight seconds of perception and lidar odometry")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--perception-snapshot", action="store_true",
+                      help="record eight seconds of perception and lidar odometry")
+    mode.add_argument("--guard", action="store_true",
+                      help="record Guard decisions, commands and measured chassis motion")
     args = parser.parse_args()
     started = datetime.now(timezone.utc)
     run = Path(args.output).expanduser().resolve() / started.strftime("%Y%m%dT%H%M%S.%fZ")
@@ -57,9 +64,11 @@ def main():
         flags = ["--duration=8"]
         topics = PERCEPTION_TOPICS
     else:
-        bag = "navigation.bag"
+        bag = "guard.bag" if args.guard else "navigation.bag"
         flags = []
         topics = list(TOPICS)
+        if args.guard:
+            topics.extend(GUARD_TOPICS)
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
                       if topic.startswith("/ugv/internal/move_base/")
