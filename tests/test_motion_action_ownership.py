@@ -37,6 +37,8 @@ class MuxGuardOwnership(unittest.TestCase):
                 node.driver = node.guard_owner = None
                 node.refresh_driver = Mock(return_value=True)
                 node.set_output = Mock()
+                node.guard_debug = Mock()
+                node.guard_debug.new_trace.return_value = None
                 node.status_pub = Mock()
                 node.output = (0., 0.)
                 node.output_time, node.period = 9.95, .05

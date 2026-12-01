@@ -3,7 +3,9 @@
 Source is slicer-ugv 34e599365da1f8a79b034d447649d0f43049754f.
 """
 
+from dataclasses import dataclass, field
 import math
+from typing import Callable
 
 from .velocity_mux import ZERO
 
@@ -86,6 +88,31 @@ class MotionLimits:
         return math.sqrt(reaction ** 2 + 2 * deceleration * distance) - reaction
 
 
+@dataclass(frozen=True)
+class SweepTrace:
+    motion_type: str
+    twist: tuple
+    distance_m: float
+    braking_distance_m: float
+    cause: str
+    clearance_m: float
+    turn_horizon_s: float
+    pose_at: Callable
+    end: float
+
+
+@dataclass
+class GuardTrace:
+    checks: dict = field(default_factory=dict)
+    trigger: str = ""
+    hard_distance_m: float = math.nan
+    blocked_frames: int = 0
+    frame: str = ""
+    grid_stamp: object = None
+    elapsed_ms: float = math.nan
+    phase: str = "skipped"
+
+
 class MotionGuard:
     def __init__(self, limits):
         self.limits = limits
@@ -104,31 +131,40 @@ class MotionGuard:
         self.reset()
         return ZERO, f"HARD_STOP d_free={distance:.3f} m cap=0.000 m/s ({reason})"
 
-    def _clearance(self, pose, twist, grid, hard_distance):
+    def _clearance(self, pose, twist, grid, hard_distance, sweeps=None):
         linear, lateral, angular = twist
         speed = math.hypot(linear, lateral)
+        margin = 0.
         if not speed:
             # Keep the existing angular stop horizon for turns in place.
             horizon = self.limits.horizon(twist, .5) if angular else 0.
             # A turn has no linear advance to compare against the margin.
             # Check the edge gap over the same angular sweep.
             margin = hard_distance if angular and self.limits.guard_release_margin_m else 0.
-            collision = swept_collision_time(pose, 0., angular, self.limits.footprint,
-                                             grid, horizon, clearance=margin)
-            return math.inf if collision is None else 0.
-
-        distance = max(self.limits.guard_lookahead(speed), self.limits.braking_distance(speed))
-        # Parameterize by arc length, or by angle if a tight turn completes a
-        # revolution within the horizon. Neither divides distance by tiny speeds.
-        if abs(angular) * distance > math.tau * speed:
-            scale, horizon = abs(angular), math.tau
+            scale = 1.
         else:
-            scale, horizon = speed, distance
-        collision = swept_collision_time(pose, linear / scale, angular / scale,
-                                         self.limits.footprint, grid, horizon, lateral=lateral / scale)
-        return math.inf if collision is None else collision * (speed / scale)
+            distance = max(self.limits.guard_lookahead(speed), self.limits.braking_distance(speed))
+            # Parameterize by arc length, or by angle if a tight turn completes a
+            # revolution within the horizon. Neither divides distance by tiny speeds.
+            if abs(angular) * distance > math.tau * speed:
+                scale, horizon = abs(angular), math.tau
+            else:
+                scale, horizon = speed, distance
+        v, vy, w = linear / scale, lateral / scale, angular / scale
+        collision, cause, end, pose_at = _swept_collision(
+            pose, v, w, self.limits.footprint, grid, horizon, lateral=vy, clearance=margin)
+        distance = math.inf if collision is None else collision * (speed / scale)
+        if sweeps is not None:
+            if speed:
+                motion = "arc" if abs(w) >= 1e-9 else "straight"
+            else:
+                motion = "rotation" if abs(w) >= 1e-9 else "stationary"
+            sweeps[twist] = SweepTrace(motion, twist, distance, self.limits.braking_distance(speed),
+                                       cause, margin, horizon if motion == "rotation" else math.nan,
+                                       pose_at, end)
+        return distance
 
-    def command(self, requested, previous, dt, pose, observed, grid, grid_stamp):
+    def command(self, requested, previous, dt, pose, observed, grid, grid_stamp, trace=None):
         if requested == previous == ZERO:
             self.reset()
             return ZERO, ""
@@ -142,14 +178,23 @@ class MotionGuard:
         hard_distance = (self.limits.guard_release_distance_m if self.obstacle_stop
                          else self.limits.guard_hard_stop_m)
         clearances = {}
+        sweeps = None if trace is None else {}
+        if trace is not None:
+            trace.hard_distance_m = hard_distance
         for name, twist in (("observed", observed), ("requested", requested_twist), ("output", output_twist)):
             if twist not in clearances:
-                clearances[twist] = self._clearance(pose, twist, grid, hard_distance)
+                clearances[twist] = self._clearance(pose, twist, grid, hard_distance, sweeps)
             distance = clearances[twist]
+            if trace is not None:
+                trace.checks[name] = sweeps[twist]
             if distance <= hard_distance:
                 self.obstacle_stop = True
+                if trace is not None:
+                    trace.trigger = name
                 return self._hard_stop(distance, f"CLOSE_OBSTACLE {name} footprint")
             if name == "observed" and distance <= self.limits.braking_distance(math.hypot(*observed[:2])):
+                if trace is not None:
+                    trace.trigger = name
                 return self._hard_stop(distance, "observed motion exceeds physical braking budget")
 
         self.obstacle_stop = False
@@ -161,6 +206,8 @@ class MotionGuard:
         elif self.grid_stamp is None or grid_stamp > self.grid_stamp:
             self.blocked_frames = min(self.blocked_frames + 1, self.limits.guard_soft_frames)
         self.grid_stamp = grid_stamp
+        if trace is not None:
+            trace.blocked_frames = self.blocked_frames
 
         speed = abs(output[0])
         target = speed
@@ -170,6 +217,10 @@ class MotionGuard:
             cap = self.limits.braking_speed(max(0., distance - self.limits.guard_soft_stop_m), deceleration)
             target = min(target, max(cap, abs(previous[0]) - deceleration * dt))
             if target < speed:
+                if trace is not None:
+                    trace.trigger = next(name for name, sweep in trace.checks.items()
+                                         if sweep.distance_m == distance
+                                         and distance <= self.limits.guard_lookahead(math.hypot(*sweep.twist[:2])))
                 reason = f"SOFT_CAP d_free={distance:.3f} m cap={cap:.3f} m/s (APPROACH_OBSTACLE)"
 
         # A high command is not observed motion. Bound the candidate even on one
@@ -178,6 +229,8 @@ class MotionGuard:
         physical_cap = self.limits.braking_speed(output_distance)
         if target > physical_cap:
             target = physical_cap
+            if trace is not None:
+                trace.trigger = "output"
             reason = (f"SOFT_CAP d_free={output_distance:.3f} m cap={physical_cap:.3f} m/s "
                       "(physical braking budget)")
         if target < speed:
@@ -213,8 +266,8 @@ def within_clearance(a, b, distance):
     return False
 
 
-def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_is_blocked=True,
-                    clearance=0.):
+def _footprint_blockage(pose, footprint, grid, threshold, unknown, outside_is_blocked=True,
+                        clearance=0.):
     """The grid uses a planar origin (x, y, yaw) and row-major occupancy data."""
     x, y, yaw = pose
     ox, oy, oa = grid['origin']
@@ -229,15 +282,21 @@ def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_
     x0, x1 = math.floor(min(p[0] for p in polygon) - margin), math.floor(max(p[0] for p in polygon) + margin)
     y0, y1 = math.floor(min(p[1] for p in polygon) - margin), math.floor(max(p[1] for p in polygon) + margin)
     if outside_is_blocked and (x0 < 0 or y0 < 0 or x1 >= grid['width'] or y1 >= grid['height']):
-        return False
+        return "out_of_bounds"
     for iy in range(max(y0, 0), min(y1 + 1, grid['height'])):
         for ix in range(max(x0, 0), min(x1 + 1, grid['width'])):
             value = grid['data'][iy * grid['width'] + ix]
             if value >= threshold or (value < 0 and unknown):
                 cell = [(ix, iy), (ix + 1, iy), (ix + 1, iy + 1), (ix, iy + 1)]
                 if intersect(polygon, cell) or (margin and within_clearance(polygon, cell, margin)):
-                    return False
-    return True
+                    return "occupied" if value >= threshold else "unknown"
+    return ""
+
+
+def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_is_blocked=True,
+                    clearance=0.):
+    return not _footprint_blockage(pose, footprint, grid, threshold, unknown, outside_is_blocked,
+                                   clearance)
 
 
 def body_twist_between(start, end, dt):
@@ -252,9 +311,8 @@ def body_twist_between(start, end, dt):
     return (c*dx + s*dy) / duration, (c*dy - s*dx) / duration, angle / dt
 
 
-def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
-                         lateral=0., clearance=0.):
-    """Return a conservative time to first footprint collision, or None."""
+def _swept_collision(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
+                     lateral=0., clearance=0.):
     extent = max(math.hypot(*point) for point in footprint)
     edge_speed = math.hypot(v, lateral) + abs(w) * extent
     turning = abs(w) >= 1e-9
@@ -267,32 +325,44 @@ def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, un
     x, y, yaw = pose
     c, s = math.cos(yaw), math.sin(yaw)
 
-    def clear(t):
+    def pose_at(t):
         if turning:
             end_yaw = yaw + w * t
             dsin = math.sin(end_yaw) - s
             dcos = math.cos(end_yaw) - c
-            sample = (x + (v * dsin + lateral * dcos) / w,
-                      y + (lateral * dsin - v * dcos) / w, end_yaw)
-        else:
-            sample = (x + t * (v * c - lateral * s), y + t * (v * s + lateral * c), yaw)
-        return footprint_clear(sample, footprint, grid, threshold, unknown, clearance=clearance)
+            return (x + (v * dsin + lateral * dcos) / w,
+                    y + (lateral * dsin - v * dcos) / w, end_yaw)
+        return (x + t * (v * c - lateral * s), y + t * (v * s + lateral * c), yaw)
 
-    if not clear(0.):
-        return 0.
+    def blockage(t):
+        return _footprint_blockage(pose_at(t), footprint, grid, threshold, unknown, clearance=clearance)
+
+    cause = blockage(0.)
+    if cause:
+        return 0., cause, 0., pose_at
     previous = 0.
     for step in range(1, steps + 1):
         t = horizon * step / steps
-        if not clear(t):
+        cause = blockage(t)
+        if cause:
             for _ in range(7):
                 middle = (previous + t) / 2
-                if clear(middle):
-                    previous = middle
-                else:
+                earlier_cause = blockage(middle)
+                if earlier_cause:
                     t = middle
-            return previous
+                    cause = earlier_cause
+                else:
+                    previous = middle
+            return previous, cause, t, pose_at
         previous = t
-    return None
+    return None, "", horizon, pose_at
+
+
+def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
+                         lateral=0., clearance=0.):
+    """Return a conservative time to first footprint collision, or None."""
+    return _swept_collision(pose, v, w, footprint, grid, horizon, threshold, unknown,
+                            lateral, clearance)[0]
 
 
 def swept_clear(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,

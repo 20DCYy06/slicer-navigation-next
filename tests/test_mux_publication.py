@@ -8,7 +8,7 @@ import rospy
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src/slicer_base/scripts"), str(ROOT / "src/slicer_base/src")]
-from velocity_mux import MuxNode
+from velocity_mux import GuardDebug, MuxNode
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
@@ -21,7 +21,15 @@ class MuxPublicationTest(unittest.TestCase):
             with self.subTest(transition=transition):
                 self.assertEqual(self.tick(transition), ZERO)
 
-    def tick(self, transition):
+    def test_debug_reports_command_actually_published_after_ownership_recheck(self):
+        for transition, phase, output in (("refresh", "evaluated", ".57"), ("revoke", "discarded", "0.0")):
+            with self.subTest(transition=transition):
+                self.tick(transition, debug=True)
+                self.assertEqual(self.debug["requested_v_mps"], "0.58")
+                self.assertAlmostEqual(float(self.debug["output_v_mps"]), float(output))
+                self.assertEqual(self.debug["phase"], phase)
+
+    def tick(self, transition, debug=False):
         node = MuxNode.__new__(MuxNode)
         node.lock = Lock()
         node.policy = VelocityMux(.25)
@@ -35,6 +43,12 @@ class MuxPublicationTest(unittest.TestCase):
         node.period = .05
         node.guard_owner = (node.policy.epoch, "current", "nav")
         node.guard, node.status_pub, node.set_output = Mock(), Mock(), Mock()
+        node.limits = Mock()
+        node.guard_debug = GuardDebug.__new__(GuardDebug)
+        node.guard_debug.diagnostics = Mock()
+        node.guard_debug.diagnostics.get_num_connections.return_value = int(debug)
+        node.guard_debug.sweep = Mock()
+        node.guard_debug.sweep.get_num_connections.return_value = 0
 
         def sweep(*args):
             with node.lock:
@@ -51,4 +65,9 @@ class MuxPublicationTest(unittest.TestCase):
         with patch("velocity_mux.time.monotonic", side_effect=[100., final_time]), \
                 patch.object(rospy.Time, "now", return_value=rospy.Time.from_sec(100.)):
             node.tick()
+        if debug:
+            diagnostic = node.guard_debug.diagnostics.publish.call_args.args[0].status[0]
+            self.debug = {value.key: value.value for value in diagnostic.values}
+        else:
+            node.guard_debug.diagnostics.publish.assert_not_called()
         return node.set_output.call_args.args[0]
