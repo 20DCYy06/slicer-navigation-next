@@ -49,3 +49,26 @@ root=~/workspace/slicer-navigation-next-global-baseline
 12:39–12:41 实车录包的重放中，280 个巡航零速帧里有 223 个复现为附加净距拒绝。只关闭净距后，223 个都恢复出速。32 个起步零速帧来自对向等待或交接，其余 57 个巡航零速帧尚未复现。两组重放均未出现原生 DWA 无解，现场录包的 Guard 无硬停或限速。模拟 0.76 m 通道在同为 0.20 m/s 的上限下，`.23` 组原地等待，`0.0` 组与原生 DWA 精简候选均通过。
 
 局部 `inf_is_valid` 单独对照。合成测试中，关闭后无回波保留历史障碍，有限射线仍清除经过的格。最新实车重建片段中，关闭后全图未知格中位数从 31,747 增至 72,065，车头前 30 cm 的测试区域两组均无未知格。两套实车 DWA 候选的局部清障配置相同。
+
+## 空地原生 DWA 转向候选
+
+`ba327d1-dwa-theta-test` 只将 `min_vel_theta` 改为 `0.08 rad/s`。同一原生采样器从静止的纯转候选从 0 条增至 6 条。模拟正侧目标的最大横偏由 56.57 cm 降至 7.51 cm，正后目标起步反向前移由 106.16 cm 降至 1.58 cm。正后目标仍有混合速度候选，实车还需核对电机低速响应。
+
+现场停稳并结束现有独立会话后，使用已有测试入口在空地给侧方和后方目标，记录首次平移、转向和实测速度。
+
+```bash
+cd ~/workspace/slicer-navigation-next-global-baseline
+./tools/local_dwa_test/run_low_speed ./releases/ba327d1-dwa-theta-test
+```
+
+另开终端运行该候选目录的 `./ui` 与 `./record`。GridPath、140×140 m 全局覆盖、0.10 m 分辨率、0.45 m 膨胀和原 Guard 继续使用同一套配置。0.075 m 和 0.05 m 的对照增加了 60 m 规划耗时，0.35 m 膨胀在测试中未增加可达用例，仍作为离线结果。
+
+## 13:24 接触片段补采
+
+暂停可能接触障碍的动态测试。现场用无动力方式复位到接触前的摆位，并记下碰到的物体部位、桌底高度和车辆对应部件高度。候选 ROS 会话已启动时，在该目录加载 `env.bash` 后录一次 6 秒静态数据。
+
+```bash
+rosbag record --duration=6 -O "perception-p0-$(date -u +%Y%m%dT%H%M%SZ).bag" \
+  /livox/lidar /cloud_registered_body /cloud_nav_filtered /scan_raw /scan \
+  /tf /tf_static /ugv/internal/move_base/local_costmap/costmap
+```
