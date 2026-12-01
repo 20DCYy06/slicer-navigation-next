@@ -10,6 +10,15 @@
 
 ## 现场操作
 
+稳定托管服务 `11311` 与独立候选 `11391` 使用同一底盘串口和雷达。若稳定服务正在运行，现场确认停车后先交接设备。稳定入口会通过既有 Hold 流程确认停稳，底盘服务停止时导航服务也会退出。
+
+```bash
+~/workspace/slicer-navigation-next/current/run service stop base
+~/workspace/slicer-navigation-next/current/run service stop localization
+```
+
+户外候选还需同样交接 GNSS 串口，用稳定入口执行 `service stop rtk`。回到稳定会话时，先结束独立候选，再用稳定入口恢复此前暂停的服务。
+
 1. 在独立候选目录执行 `./run`，另开终端在同目录执行 `./ui`。上一会话结束后再启动下一候选。
 2. 用 `./record` 录包，解除 Hold 后用 **2D Nav Goal** 发点。先从相同起点与朝向穿过 2 m 通道，稳定完成后再测 1 m。对照两个候选时沿用同一组目标和摆位。
 3. 若再次复现起步后归零或空路径，用专项候选再跑同一目标。`./run` 会打印当轮采集目录，保留该目录和相应录包。测试结束在启动终端按 `Ctrl-C`。要回到上轮 GradientPath 参考，启动 `releases/d9c505c-local-test/run`。
