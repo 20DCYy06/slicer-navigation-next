@@ -27,6 +27,7 @@ def main():
     if uri.hostname != "127.0.0.1" or uri.port in (11311, None):
         raise SystemExit("Use a dedicated loopback ROS Master")
     rospy.init_node("isolated_guard_field_check")
+    wait_for(lambda: rospy.has_param("/slicer_base_driver/mock"))
     assert rospy.get_param("/slicer_base_driver/mock") is True
     plant = Plant()
     grid = rospy.wait_for_message(GRID, OccupancyGrid, timeout=12)
