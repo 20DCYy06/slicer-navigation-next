@@ -175,6 +175,24 @@ void checkStrictSide(costmap_2d::Costmap2DROS& map) {
             << "x cost across a map cache refresh; a new goal chose the cheaper side\n";
 }
 
+void checkGlobalBodyClearance(costmap_2d::Costmap2DROS& map) {
+  ros::NodeHandle nh("~GlobalPlanner");
+  nh.setParam("continuity_cost/min_body_clearance_m", .30);
+  pluginlib::ClassLoader<nav_core::BaseGlobalPlanner> plugins("nav_core", "nav_core::BaseGlobalPlanner");
+  auto planner = plugins.createInstance("slicer_navigation/BSplineGlobalPlanner");
+  planner->initialize("GlobalPlanner", &map);
+  auto& grid = *map.getCostmap();
+  fill(grid, -20., 20., -20., 20., 0);
+  fill(grid, -.51, -.39, .41, .49, 254);
+  Plan plan;
+  require(!planner->makePlan(pose(-.5, 0.), pose(5.5, 0., ros::Time::now()), plan),
+          "Global search admitted a start inside the body-edge clearance");
+  fill(grid, -20., 20., -20., 20., 0);
+  fill(grid, -.51, -.39, .71, .79, 254);
+  require(planner->makePlan(pose(-.5, 0.), pose(5.5, 0., ros::Time::now()), plan),
+          "Global search rejected a start with clear space beyond the body margin");
+}
+
 void checkLocal(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf) {
   fill(*map.getCostmap(), -20., 20., -20., 20., 0);
   pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
@@ -186,7 +204,7 @@ void checkLocal(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf) {
   const auto goal = pose(5.5, 0., ros::Time::now());
   goal_pub.publish(goal);
   Plan plan{pose(-.5, 0.), pose(2., 1.), pose(3.5, 1.), goal};
-  const auto tick = [&](double yaw) {
+  const auto tick = [&](double yaw, bool expect_clear = true) {
     geometry_msgs::TransformStamped transform;
     transform.header.frame_id = "map";
     transform.header.stamp = ros::Time::now();
@@ -203,12 +221,19 @@ void checkLocal(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf) {
     odom_pub.publish(odom);
     ros::WallDuration(.07).sleep();
     geometry_msgs::Twist command;
-    require(planner->computeVelocityCommands(command), "heading command unavailable");
+    require(planner->computeVelocityCommands(command) == expect_clear,
+            "DWA command did not respect body-edge clearance");
+    if (!expect_clear)
+      require(command.linear.x == 0. && command.angular.z == 0., "Rejected DWA command was nonzero");
     return command;
   };
   ros::WallDuration(.2).sleep();
   require(planner->setPlan(plan), "Initial turn plan rejected");
   require(tick(0.).angular.z > 0., "Initial turn should go left");
+  fill(*map.getCostmap(), -.70, -.60, -.30, -.20, 254);
+  tick(0., false);
+  fill(*map.getCostmap(), -.70, -.60, -.30, -.20, 0);
+  require(tick(0.).angular.z > 0., "Turn should remain available after the obstacle moves away");
   for (int i = 0; i < 3; ++i) {
     plan[2].pose.position.x += .1;
     require(planner->setPlan(plan), "Replan rejected during alignment");
@@ -244,10 +269,11 @@ int main(int argc, char** argv) {
     nh.setParam("grid/global_frame", "map");
     nh.setParam("grid/robot_base_frame", "base_link");
     nh.setParam("grid/update_frequency", 0.);
-    nh.setParam("grid/footprint", "[[-0.145,-0.14],[0.20,-0.14],[0.20,0.14],[-0.145,0.14]]");
+    nh.setParam("grid/footprint", "[[-0.145,-0.12],[0.20,-0.12],[0.20,0.12],[-0.145,0.12]]");
     XmlRpc::XmlRpcValue no_layers;
     no_layers.setSize(0);
     nh.setParam("grid/plugins", no_layers);
+    nh.setParam("DWAPlannerROS/min_obstacle_dist", .23);
     nh.setParam("DWAPlannerROS/odom_topic", nh.resolveName("test_odom"));
     ros::AsyncSpinner spinner(2);
     spinner.start();
@@ -264,6 +290,7 @@ int main(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) != "local") {
       checkGlobal(costmap);
       checkStrictSide(costmap);
+      checkGlobalBodyClearance(costmap);
     }
     if (argc < 2 || std::string(argv[1]) != "global") checkLocal(costmap, tf);
   } catch (const std::exception& error) {

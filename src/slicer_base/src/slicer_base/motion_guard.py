@@ -28,6 +28,11 @@ class MotionLimits:
         self.guard_soft_stop_m = float(settings.get("guard_soft_stop_m", self.guard_hard_stop_m))
         if not math.isfinite(self.guard_soft_stop_m) or self.guard_soft_stop_m < self.guard_hard_stop_m:
             raise ValueError("guard_soft_stop_m must be finite and >= guard_hard_stop_m")
+        self.guard_release_margin_m = float(settings.get("guard_release_margin_m", 0.))
+        self.guard_release_distance_m = self.guard_hard_stop_m + self.guard_release_margin_m
+        if (not math.isfinite(self.guard_release_margin_m) or self.guard_release_margin_m < 0.
+                or self.guard_release_distance_m > self.guard_soft_stop_m):
+            raise ValueError("Guard release distance must lie between hard stop and soft stop")
         self.guard_soft_frames = settings.get("guard_soft_frames", 2)
         if type(self.guard_soft_frames) is not int or self.guard_soft_frames not in (2, 3):
             raise ValueError("guard_soft_frames must be 2 or 3")
@@ -84,6 +89,7 @@ class MotionLimits:
 class MotionGuard:
     def __init__(self, limits):
         self.limits = limits
+        self.obstacle_stop = False
         self.reset()
 
     def reset(self):
@@ -98,13 +104,17 @@ class MotionGuard:
         self.reset()
         return ZERO, f"HARD_STOP d_free={distance:.3f} m cap=0.000 m/s ({reason})"
 
-    def _clearance(self, pose, twist, grid):
+    def _clearance(self, pose, twist, grid, hard_distance):
         linear, lateral, angular = twist
         speed = math.hypot(linear, lateral)
         if not speed:
             # Keep the existing angular stop horizon for turns in place.
             horizon = self.limits.horizon(twist, .5) if angular else 0.
-            collision = swept_collision_time(pose, 0., angular, self.limits.footprint, grid, horizon)
+            # A turn has no linear advance to compare against the margin.
+            # Check the edge gap over the same angular sweep.
+            margin = hard_distance if angular and self.limits.guard_release_margin_m else 0.
+            collision = swept_collision_time(pose, 0., angular, self.limits.footprint,
+                                             grid, horizon, clearance=margin)
             return math.inf if collision is None else 0.
 
         distance = max(self.limits.guard_lookahead(speed), self.limits.braking_distance(speed))
@@ -129,16 +139,20 @@ class MotionGuard:
         output = self.limits.output(requested, previous, dt)
         requested_twist = requested[0], 0., requested[1]
         output_twist = output[0], 0., output[1]
+        hard_distance = (self.limits.guard_release_distance_m if self.obstacle_stop
+                         else self.limits.guard_hard_stop_m)
         clearances = {}
         for name, twist in (("observed", observed), ("requested", requested_twist), ("output", output_twist)):
             if twist not in clearances:
-                clearances[twist] = self._clearance(pose, twist, grid)
+                clearances[twist] = self._clearance(pose, twist, grid, hard_distance)
             distance = clearances[twist]
-            if distance <= self.limits.guard_hard_stop_m:
+            if distance <= hard_distance:
+                self.obstacle_stop = True
                 return self._hard_stop(distance, f"CLOSE_OBSTACLE {name} footprint")
             if name == "observed" and distance <= self.limits.braking_distance(math.hypot(*observed[:2])):
                 return self._hard_stop(distance, "observed motion exceeds physical braking budget")
 
+        self.obstacle_stop = False
         distance = min((clearance for twist, clearance in clearances.items()
                         if clearance <= self.limits.guard_lookahead(math.hypot(*twist[:2]))),
                        default=math.inf)
@@ -185,7 +199,22 @@ def intersect(a, b):
     return True
 
 
-def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_is_blocked=True):
+def within_clearance(a, b, distance):
+    """Test the distance between disjoint polygons in grid coordinates."""
+    for polygon, other in ((a, b), (b, a)):
+        for i, (x, y) in enumerate(polygon):
+            nx, ny = polygon[(i + 1) % len(polygon)]
+            dx, dy = nx - x, ny - y
+            length_sq = dx * dx + dy * dy
+            for px, py in other:
+                t = max(0., min(1., ((px - x) * dx + (py - y) * dy) / length_sq))
+                if (px - x - t * dx) ** 2 + (py - y - t * dy) ** 2 <= distance ** 2:
+                    return True
+    return False
+
+
+def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_is_blocked=True,
+                    clearance=0.):
     """The grid uses a planar origin (x, y, yaw) and row-major occupancy data."""
     x, y, yaw = pose
     ox, oy, oa = grid['origin']
@@ -196,8 +225,9 @@ def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_
         wx, wy = x + c * px - s * py - ox, y + s * px + c * py - oy
         polygon.append(((ca * wx + sa * wy) / grid['resolution'],
                         (-sa * wx + ca * wy) / grid['resolution']))
-    x0, x1 = math.floor(min(p[0] for p in polygon)), math.floor(max(p[0] for p in polygon))
-    y0, y1 = math.floor(min(p[1] for p in polygon)), math.floor(max(p[1] for p in polygon))
+    margin = clearance / grid['resolution']
+    x0, x1 = math.floor(min(p[0] for p in polygon) - margin), math.floor(max(p[0] for p in polygon) + margin)
+    y0, y1 = math.floor(min(p[1] for p in polygon) - margin), math.floor(max(p[1] for p in polygon) + margin)
     if outside_is_blocked and (x0 < 0 or y0 < 0 or x1 >= grid['width'] or y1 >= grid['height']):
         return False
     for iy in range(max(y0, 0), min(y1 + 1, grid['height'])):
@@ -205,7 +235,7 @@ def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_
             value = grid['data'][iy * grid['width'] + ix]
             if value >= threshold or (value < 0 and unknown):
                 cell = [(ix, iy), (ix + 1, iy), (ix + 1, iy + 1), (ix, iy + 1)]
-                if intersect(polygon, cell):
+                if intersect(polygon, cell) or (margin and within_clearance(polygon, cell, margin)):
                     return False
     return True
 
@@ -223,7 +253,7 @@ def body_twist_between(start, end, dt):
 
 
 def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, unknown=True,
-                         lateral=0.):
+                         lateral=0., clearance=0.):
     """Return a conservative time to first footprint collision, or None."""
     extent = max(math.hypot(*point) for point in footprint)
     edge_speed = math.hypot(v, lateral) + abs(w) * extent
@@ -246,7 +276,7 @@ def swept_collision_time(pose, v, w, footprint, grid, horizon, threshold=100, un
                       y + (lateral * dsin - v * dcos) / w, end_yaw)
         else:
             sample = (x + t * (v * c - lateral * s), y + t * (v * s + lateral * c), yaw)
-        return footprint_clear(sample, footprint, grid, threshold, unknown)
+        return footprint_clear(sample, footprint, grid, threshold, unknown, clearance=clearance)
 
     if not clear(0.):
         return 0.

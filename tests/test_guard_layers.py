@@ -40,10 +40,46 @@ class GuardLayersTest(unittest.TestCase):
     def command(self, grid, stamp=1, requested=CRUISE, previous=CRUISE, observed=MOVING, dt=.05):
         return self.guard.command(requested, previous, dt, POSE, observed, grid, stamp)
 
-    def test_v110_lookahead_includes_reaction_and_hard_clearance(self):
+    def test_field_navigation_clearance_descends_from_body_edge(self):
+        nav = ROOT / "src/slicer_navigation/config"
+        maps = yaml.safe_load((nav / "costmaps.yaml").read_text())
+        planners = yaml.safe_load((nav / "planner.yaml").read_text())
+        global_map, local_map = maps["global_costmap"], maps["local_costmap"]
+        global_limits = planners["GlobalPlanner"]["continuity_cost"]
         limits = motion_guard.MotionLimits(self.settings)
-        self.assertAlmostEqual(limits.guard_lookahead(.8), 1.8166667)
-        self.assertAlmostEqual(limits.guard_lookahead(.0), .55)
+        ys = [y for _, y in limits.footprint]
+        self.assertAlmostEqual(max(ys) - min(ys), .24)
+        self.assertEqual(global_map["footprint_padding"], .04)
+        self.assertEqual(local_map["footprint_padding"], .03)
+        local_minimum = planners["DWAPlannerROS"]["min_obstacle_dist"]
+        self.assertTrue(.22 <= local_minimum <= .25)
+        self.assertGreater(global_limits["min_body_clearance_m"], local_minimum)
+        self.assertGreater(local_minimum, limits.guard_release_distance_m)
+        self.assertTrue(.12 <= limits.guard_hard_stop_m <= .15)
+        self.assertAlmostEqual(limits.guard_release_distance_m - limits.guard_hard_stop_m, .04)
+        self.assertEqual(limits.guard_soft_stop_m, .25)
+        global_radius = global_map["inflation_layer"]["inflation_radius"]
+        local_radius = local_map["inflation_layer"]["inflation_radius"]
+        self.assertTrue(.40 <= global_radius <= .45)
+        self.assertEqual(global_limits["obstacle_soft_radius_m"], global_radius)
+        self.assertEqual(local_radius, .35)
+        self.assertGreater(global_radius, local_radius)
+        self.assertGreater(local_radius, limits.guard_soft_stop_m)
+
+    def test_clearance_hysteresis_persists_across_zero_and_stale_samples(self):
+        fixed = {"requested": (.08, 0.), "previous": ZERO, "observed": (0., 0., 0.)}
+        self.assertGreater(self.command(grid_with_obstacle(.36), **fixed)[0][0], 0.)
+        self.assertEqual(self.command(grid_with_obstacle(.32), stamp=2, **fixed)[0], ZERO)
+        self.guard.reset()  # Mux releases its source when both velocities are zero.
+        self.command(None, stamp=None, **fixed)
+        self.assertTrue(self.command(grid_with_obstacle(.36), stamp=3, **fixed)[1]
+                        .startswith("HARD_STOP "))
+        self.assertGreater(self.command(grid_with_obstacle(.40), stamp=4, **fixed)[0][0], 0.)
+
+    def test_v110_lookahead_includes_reaction_and_soft_clearance(self):
+        limits = motion_guard.MotionLimits(self.settings)
+        self.assertAlmostEqual(limits.guard_lookahead(.8), 1.5166667)
+        self.assertAlmostEqual(limits.guard_lookahead(.0), .25)
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint
@@ -69,12 +105,12 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(velocity[1], 0.)
         self.assertTrue(reason.startswith("SOFT_CAP "))
         self.assertIn("d_free=1.000 m", reason)
-        self.assertIn("cap=0.450 m/s", reason)
+        self.assertIn("cap=0.600 m/s", reason)
 
         for stamp in range(103, 127):
             velocity, _ = self.command(grid, stamp=stamp, previous=velocity,
                                        observed=(velocity[0], 0., 0.))
-        self.assertAlmostEqual(velocity[0], .45, delta=.001)
+        self.assertAlmostEqual(velocity[0], .60, delta=.001)
 
     def test_clear_frame_breaks_soft_confirmation(self):
         grid = grid_with_obstacle(1.2)
@@ -87,7 +123,8 @@ class GuardLayersTest(unittest.TestCase):
 
     def test_legacy_profile_defaults_to_two_frames(self):
         for key in ("soft_decel_mps2", "guard_reaction_sec", "guard_hard_stop_m",
-                    "guard_soft_frames", "guard_soft_stop_m", "normal_decel_mps2"):
+                    "guard_soft_frames", "guard_soft_stop_m", "normal_decel_mps2",
+                    "guard_release_margin_m"):
             self.settings.pop(key, None)
         grid = grid_with_obstacle(1.2)
         self.assertEqual(self.command(grid, stamp=1), (CRUISE, ""))
@@ -95,10 +132,10 @@ class GuardLayersTest(unittest.TestCase):
 
 
     def test_close_hit_hard_stops_even_with_stationary_odometry(self):
-        output, reason = self.command(grid_with_obstacle(.60), previous=ZERO, observed=(0., 0., 0.))
+        output, reason = self.command(grid_with_obstacle(.32), previous=ZERO, observed=(0., 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertTrue(reason.startswith("HARD_STOP "))
-        self.assertIn("d_free=0.400 m", reason)
+        self.assertIn("d_free=0.120 m", reason)
 
     def test_actual_speed_outside_physical_braking_budget_hard_stops_one_frame(self):
         grid = grid_with_obstacle(1.08)
@@ -121,11 +158,17 @@ class GuardLayersTest(unittest.TestCase):
         self.assertTrue(reason.startswith("SOFT_CAP "))
 
     def test_rotation_sweeps_footprint_before_publishing_angular_motion(self):
-        grid = grid_with_obstacle(.02, .18)
+        grid = grid_with_obstacle(.12, .16)
         output, reason = self.command(grid, requested=(0., .45),
                                       previous=ZERO, observed=(0., 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertTrue(reason.startswith("HARD_STOP "))
+
+    def test_rotation_requires_edge_clearance_to_release(self):
+        inputs = {"requested": (0., .45), "previous": ZERO, "observed": (0., 0., 0.)}
+        self.assertEqual(self.command(grid_with_obstacle(.12, .24), **inputs)[0], ZERO)
+        self.assertEqual(self.command(grid_with_obstacle(.12, .36), stamp=2, **inputs)[0], ZERO)
+        self.assertGreater(self.command(grid_with_obstacle(.12, .44), stamp=3, **inputs)[0][1], 0.)
 
     def test_fresh_lower_and_zero_requests_follow_normal_deceleration(self):
         for requested in ((.35, 0.), ZERO, (-.3, 0.)):

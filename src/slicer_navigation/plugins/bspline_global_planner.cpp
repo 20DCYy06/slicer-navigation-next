@@ -42,6 +42,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
     nh.param("continuity_cost/obstacle_soft_radius_m", cost_options_.obstacle_soft_radius_m, .60);
     nh.param("continuity_cost/deviation_cap_m", cost_options_.deviation_cap_m, 1.);
     nh.param("continuity_cost/min_clearance_m", cost_options_.min_clearance_m, .23);
+    nh.param("continuity_cost/min_body_clearance_m", min_body_clearance_m_, 0.);
     nh.param("continuity_cost/rejoin_distance_m", cost_options_.rejoin_distance_m, .30);
     nh.param("continuity_cost/tracking_reserve_m", tracking_reserve_m_, 0.);
     nh.param("task_side_hysteresis", side_enabled_, false);
@@ -49,7 +50,8 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
        control_spacing_<=0. || !std::isfinite(sample_spacing_) || sample_spacing_<=0. ||
        refinements_<0 || max_cost_<0 || max_cost_>252 ||
        (cost_field_enabled_ && (!validContinuityOptions(cost_options_) ||
-        !std::isfinite(tracking_reserve_m_) || tracking_reserve_m_ < 0.)))
+        !std::isfinite(tracking_reserve_m_) || tracking_reserve_m_ < 0. ||
+        !std::isfinite(min_body_clearance_m_) || min_body_clearance_m_ < 0.)))
       throw std::invalid_argument("invalid GlobalPlanner smoothing or continuity cost configuration");
     raw_.reset(new global_planner::GlobalPlanner());
     if (cost_field_enabled_) {
@@ -118,14 +120,19 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
       return task_side_.opposes(route);
     };
     bool used_tracking_reserve = false;
+    double body_radius = 0.;
     if (cost_field_enabled_) {
       grid = snapshot();
       double inscribed, circumscribed;
       costmap_2d::calculateMinAndMaxDistances(costmap_ros_->getRobotFootprint(), inscribed, circumscribed);
-      // Reserve half a cell diagonal so a pose within an admissible cell
-      // has the required centre-to-hit clearance, not only at its centre.
-      const double clearance = std::max(cost_options_.min_clearance_m, circumscribed)
-                             + grid.getResolution() * std::sqrt(.5);
+      costmap_2d::calculateMinAndMaxDistances(costmap_ros_->getUnpaddedRobotFootprint(),
+                                              inscribed, body_radius);
+      // Convert edge clearance to a centre distance for the heading-independent
+      // mask, then account for cell quantization.
+      const double clearance = std::max({body_radius + min_body_clearance_m_, circumscribed,
+                                         cost_options_.min_clearance_m}) + grid.getResolution() * std::sqrt(.5);
+      const double soft_radius = cost_options_.obstacle_soft_radius_m
+                             + (min_body_clearance_m_ > 0. ? body_radius : 0.);
       const auto mask = [&](double radius) {
         return hardContinuityMask(grid.getCharMap(), grid.getSizeInCellsX(), grid.getSizeInCellsY(),
                                   grid.getResolution(), radius);
@@ -170,7 +177,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
         auto* costs = search_grid_.getCharMap();
         if (cost_options_.obstacle_weight > 0.)
           preferObstacleDistance(grid.getCharMap(), costs, grid.getSizeInCellsX(), grid.getSizeInCellsY(),
-                                 grid.getResolution(), clearance, cost_options_.obstacle_soft_radius_m);
+                                 grid.getResolution(), clearance, soft_radius);
         // In fully observed free space, grid traceback and route preference
         // can retain a bend where the checked straight segment needs none.
         const auto clear = [&](const Point2& p, bool) {
@@ -454,6 +461,7 @@ class BSplineGlobalPlanner : public nav_core::BaseGlobalPlanner {
   ros::Publisher raw_pub_,smooth_pub_,status_pub_;
   bool enabled_=true, smooth_observed_prefix_=false;
   double epsilon_=.03,control_spacing_=.2,sample_spacing_=.05;
+  double min_body_clearance_m_ = 0.;
   double tracking_reserve_m_=0.;
   ContinuityCostOptions cost_options_;
   bool cost_field_enabled_=false, allow_unknown_=true, side_enabled_=false;

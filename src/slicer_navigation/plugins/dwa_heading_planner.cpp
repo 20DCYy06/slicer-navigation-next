@@ -57,6 +57,11 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     if (!std::isfinite(approach_decel_) || approach_decel_ <= 0. ||
         !std::isfinite(approach_response_) || approach_response_ < 0.)
       throw std::invalid_argument("invalid goal approach deceleration or response time");
+    nh.param("min_obstacle_dist", min_obstacle_dist_, 0.);
+    nh.param("sim_time", clearance_horizon_, 1.7);
+    if (!std::isfinite(min_obstacle_dist_) || min_obstacle_dist_ < 0. ||
+        !std::isfinite(clearance_horizon_) || clearance_horizon_ <= 0.)
+      throw std::invalid_argument("invalid DWA clearance or simulation time");
     std::string odom_topic;
     nh.param<std::string>("odom_topic", odom_topic, "odom");
     ros::NodeHandle node;
@@ -94,13 +99,73 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
     stamped.header.stamp = ros::Time::now();
     stamped.header.frame_id = "base_link";
     stamped.target_stamp = goal_.header.stamp;
-    const bool valid = computeCommand(command);
+    bool valid = computeCommand(command);
+    if (valid && !clearanceSatisfied(command)) {
+      command = geometry_msgs::Twist();
+      last_drive_ = command;
+      last_forward_output_ = 0.;
+      valid = false;
+    }
     if (valid) stamped.twist = command;
     command_pub_.publish(stamped);
     return valid;
   }
 
  private:
+  bool clearanceSatisfied(const geometry_msgs::Twist& command) const {
+    const double v = command.linear.x, w = command.angular.z;
+    if (min_obstacle_dist_ == 0. || (v == 0. && w == 0.)) return true;
+
+    geometry_msgs::PoseStamped robot;
+    if (!costmap_->getRobotPose(robot)) return false;
+    const auto& footprint = costmap_->getUnpaddedRobotFootprint();
+    double inscribed, radius;
+    costmap_2d::calculateMinAndMaxDistances(footprint, inscribed, radius);
+    auto* grid = costmap_->getCostmap();
+    std::lock_guard<costmap_2d::Costmap2D::mutex_t> lock(*grid->getMutex());
+    const double resolution = grid->getResolution();
+    // Treat each occupied cell as its enclosing disk, using the physical
+    // footprint so the local costmap padding is never counted a second time.
+    const double clearance = min_obstacle_dist_ + resolution * std::sqrt(.5);
+    const double reach = radius + clearance;
+    const int steps = std::max(1, static_cast<int>(
+        std::ceil(2. * clearance_horizon_ * (std::abs(v) + std::abs(w) * radius) / resolution)));
+    const double yaw = tf2::getYaw(robot.pose.orientation);
+    for (int step = 0; step <= steps; ++step) {
+      const double t = clearance_horizon_ * step / steps;
+      const double angle = w * t, heading = yaw + angle;
+      const double half_angle = angle * .5;
+      const double distance = v * t * (std::abs(half_angle) < 1e-9 ? 1. : std::sin(half_angle) / half_angle);
+      const double x = robot.pose.position.x + distance * std::cos(yaw + half_angle);
+      const double y = robot.pose.position.y + distance * std::sin(yaw + half_angle);
+      const double c = std::cos(heading), s = std::sin(heading);
+      int left, bottom, right, top;
+      grid->worldToMapEnforceBounds(x - reach, y - reach, left, bottom);
+      grid->worldToMapEnforceBounds(x + reach, y + reach, right, top);
+      for (int row = bottom; row <= top; ++row) {
+        for (int col = left; col <= right; ++col) {
+          if (grid->getCost(col, row) != costmap_2d::LETHAL_OBSTACLE) continue;
+          double cell_x, cell_y;
+          grid->mapToWorld(col, row, cell_x, cell_y);
+          const double dx = cell_x - x, dy = cell_y - y;
+          const Point2 obstacle(c * dx + s * dy, -s * dx + c * dy);
+          bool positive = false, negative = false;
+          for (std::size_t i = 0; i < footprint.size(); ++i) {
+            const Point2 a(footprint[i].x, footprint[i].y);
+            const auto& next = footprint[(i + 1) % footprint.size()];
+            const Point2 b(next.x, next.y);
+            if (segmentDistance(obstacle, a, b) <= clearance) return false;
+            const double cross = (b.x - a.x) * (obstacle.y - a.y) - (b.y - a.y) * (obstacle.x - a.x);
+            positive |= cross > 0.;
+            negative |= cross < 0.;
+          }
+          if (!(positive && negative)) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   bool computeCommand(geometry_msgs::Twist& command) {
     command = geometry_msgs::Twist();
     if (!currentGoalMatchesPlan()) return true;
@@ -396,6 +461,7 @@ class HeadingDWAPlanner : public nav_core::BaseLocalPlanner {
   double position_only_tolerance_ = 0.;
   double min_distance_ = .2, lookahead_ = 1.35, tolerance_ = .12;
   double approach_decel_ = .60, approach_response_ = .25;
+  double min_obstacle_dist_ = 0., clearance_horizon_ = 1.7;
   bool has_goal_ = false, aligned_ = false;
 };
 
