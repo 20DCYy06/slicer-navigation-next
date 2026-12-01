@@ -8,7 +8,10 @@ import time
 import actionlib
 from actionlib.action_client import CommState
 import rospy
-from slicer_interfaces.msg import NavigateToPointAction, NavigateToPointGoal, UgvStatus
+from slicer_interfaces.msg import (
+    BaseGoAction, BaseGoGoal, BaseTurnAction, BaseTurnGoal, NavigateDirectAction,
+    NavigateDirectGoal, NavigateToPointAction, NavigateToPointGoal, UgvStatus,
+)
 
 try:
     from slicer_visual_grasp.msg import GraspAction, GraspGoal
@@ -66,7 +69,7 @@ class ActionChannel:
         self.name = name
         self.action_client = actionlib.ActionClient(name, action)
         self._lock = Lock()
-        self._current = None
+        self._calls = []
         self._server_timeout = server_timeout
 
     def ready(self):
@@ -94,21 +97,30 @@ class ActionChannel:
                 )
             except (OSError, rospy.ROSException) as error:
                 raise UgvClientError(f"{self.name}: {error}") from error
-            self._current = call
+            self._calls = [pending for pending in self._calls if not pending.done]
+            self._calls.append(call)
             return call
 
-    def current(self):
+    def current(self, *, pending=False):
         with self._lock:
-            return self._current
+            return next((call for call in reversed(self._calls) if not pending or not call.done), None)
 
     def cancel_goal(self):
-        call = self.current()
+        call = self.current(pending=True)
         return call is not None and call.cancel()
 
 
 def _finite(*values):
     if not all(isfinite(value) for value in values):
         raise ValueError("Coordinates and angles must be finite")
+
+
+def _action_timeout(timeout):
+    if timeout is None:
+        return rospy.Duration()
+    if not isfinite(timeout) or timeout < 0.:
+        raise ValueError("Action timeout must be finite and nonnegative")
+    return rospy.Duration.from_sec(timeout)
 
 
 class UgvClient:
@@ -119,6 +131,9 @@ class UgvClient:
         self._status = None
         self.navigation = ActionChannel("/ugv/navigate", NavigateToPointAction, server_timeout)
         self.calibration = ActionChannel("/ugv/calibrate_rtk", NavigateToPointAction, server_timeout)
+        self.base_go_channel = ActionChannel("/ugv/base/go", BaseGoAction, server_timeout)
+        self.base_turn_channel = ActionChannel("/ugv/base/turn", BaseTurnAction, server_timeout)
+        self.direct_navigation = ActionChannel("/ugv/navigate_direct", NavigateDirectAction, server_timeout)
         self.grasp = ActionChannel("/ugv/grasp", GraspAction, server_timeout) if GraspAction else None
         self._subscription = rospy.Subscriber(
             "/ugv/status", UgvStatus, self._cache_status, callback_args=status_cb, queue_size=1,
@@ -179,9 +194,36 @@ class UgvClient:
                                    require_geographic_verification=verify)
         return self.navigate_goal(goal, wait, **callbacks)
 
-    def calibrate_rtk(self, wait=False, *, goal=None, **callbacks):
-        return self._send(self.calibration, goal if goal is not None else NavigateToPointGoal(),
-                          wait, **callbacks)
+    def base_go(self, distance_m, max_speed_mps, wait=False, *, timeout=None, **callbacks):
+        """Drive a signed distance in metres, with positive distance forward."""
+        _finite(distance_m)
+        if not isfinite(max_speed_mps) or max_speed_mps <= 0.:
+            raise ValueError("Maximum speed must be finite and positive")
+        goal = BaseGoGoal(distance_m=distance_m, max_speed_mps=max_speed_mps,
+                          timeout=_action_timeout(timeout))
+        return self._send(self.base_go_channel, goal, wait, **callbacks)
+
+    def base_turn(self, angle_deg, wait=False, *, timeout=None, **callbacks):
+        """Turn a relative angle in degrees, with positive angle clockwise."""
+        _finite(angle_deg)
+        goal = BaseTurnGoal(angle_deg=angle_deg, timeout=_action_timeout(timeout))
+        return self._send(self.base_turn_channel, goal, wait, **callbacks)
+
+    def navigate_direct(self, x, y, wait=False, *, timeout=None, **callbacks):
+        """Drive directly to an absolute position in the map frame, in metres."""
+        _finite(x, y)
+        goal = NavigateDirectGoal(mode=NavigateDirectGoal.LOCAL_POSE, timeout=_action_timeout(timeout))
+        goal.local_target.header.frame_id = "map"
+        goal.local_target.pose.position.x, goal.local_target.pose.position.y = x, y
+        goal.local_target.pose.orientation.w = 1.
+        return self._send(self.direct_navigation, goal, wait, **callbacks)
+
+    def calibrate_rtk(self, wait=False, *, goal=None, timeout=None, **callbacks):
+        if goal is None:
+            goal = NavigateToPointGoal(timeout=_action_timeout(timeout))
+        elif timeout is not None:
+            raise ValueError("Set timeout on the explicit calibration goal")
+        return self._send(self.calibration, goal, wait, **callbacks)
 
     def pick(self, wait=False, **callbacks):
         return self._send(self.grasp, GraspGoal(command=GraspGoal.PICK) if GraspGoal else None, wait, **callbacks)
@@ -190,7 +232,8 @@ class UgvClient:
         return self._send(self.grasp, GraspGoal(command=GraspGoal.RELEASE) if GraspGoal else None, wait, **callbacks)
 
     def cancel_current(self):
-        channels = (self.navigation, self.calibration, self.grasp)
-        calls = [channel.current() for channel in channels if channel is not None]
+        channels = (self.navigation, self.calibration, self.base_go_channel, self.base_turn_channel,
+                    self.direct_navigation, self.grasp)
+        calls = [channel.current(pending=True) for channel in channels if channel is not None]
         pending = [call for call in calls if call is not None and not call.done]
         return bool(pending) and max(pending, key=lambda call: call.started).cancel()

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(slicer_interfaces)
 find_package(catkin REQUIRED COMPONENTS actionlib_msgs geometry_msgs message_generation std_msgs)
-add_action_files(FILES NavigateToPoint.action)
+add_action_files(FILES NavigateToPoint.action BaseGo.action BaseTurn.action NavigateDirect.action)
 add_message_files(FILES UgvStatus.msg NavigationVelocity.msg)
 add_service_files(FILES Control.srv Servo.srv NavigationAuthority.srv MapToWgs84.srv)
 generate_messages(DEPENDENCIES actionlib_msgs geometry_msgs std_msgs)

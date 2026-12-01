@@ -1,0 +1,37 @@
+# Absolute position in map. Orientation is not a final heading command.
+uint8 LOCAL_POSE=1
+uint8 mode
+geometry_msgs/PoseStamped local_target
+duration timeout
+---
+uint16 SUCCESS=0
+uint16 CANCELED=1
+uint16 REPLACED=2
+uint16 INVALID_GOAL=3
+uint16 LOCALIZATION_UNAVAILABLE=4
+uint16 OUTSIDE_MAP=6
+uint16 NO_PATH=7
+uint16 MANUAL_OVERRIDE=8
+uint16 ESTOP=9
+uint16 BASE_FAULT=10
+uint16 TIMEOUT=11
+uint16 STOP_NOT_CONFIRMED=13
+uint16 HELD=14
+uint16 BLOCKED=15
+uint16 BUSY=16
+
+uint16 code
+string reason
+bool stop_valid
+bool stopped
+float64 position_error_m
+---
+uint8 IDLE=0
+uint8 PREPARING=1
+uint8 PLANNING=2
+uint8 NAVIGATING=3
+uint8 VERIFYING=4
+uint8 STOPPING=5
+
+uint8 phase
+float64 remaining_distance_m

@@ -26,6 +26,7 @@ class OdomTrace:
 
 class AlignmentReturn:
     position_tolerance = .08
+    approach_tolerance = .8 * position_tolerance
     yaw_tolerance = .12
     track_tolerance = .15
     lookahead = .35
@@ -33,8 +34,18 @@ class AlignmentReturn:
     def __init__(self, trace):
         self.start = trace.start
         points = list(trace.points)
-        if math.dist(trace.pose[:2], points[-1]) > .005:
-            points.append(trace.pose[:2])
+        stop = trace.pose[:2]
+        if math.dist(stop, points[-1]) > .005:
+            if len(points) > 1:
+                previous, last = points[-2:]
+                forward = sum((end - near) * (near - far)
+                              for end, near, far in zip(stop, last, previous))
+                # The stop sample can retract along the last recorded leg.
+                # Trim that leg to the measured stop instead of adding a backtrack.
+                if forward <= 0.:
+                    points.pop()
+            if math.dist(stop, points[-1]) > .005:
+                points.append(stop)
         self.points = tuple(reversed(points))
         self.remaining = [0.] * len(points)
         for index in range(len(points) - 2, -1, -1):
@@ -45,8 +56,9 @@ class AlignmentReturn:
         self.segment = 0
         self.distance = self.remaining[0]
 
-    def arrived(self, pose):
-        return (math.dist(pose[:2], self.start[:2]) <= self.position_tolerance
+    def arrived(self, pose, *, approaching=False):
+        tolerance = self.approach_tolerance if approaching else self.position_tolerance
+        return (math.dist(pose[:2], self.start[:2]) <= tolerance
                 and abs(math.remainder(self.start[2] - pose[2], math.tau)) <= self.yaw_tolerance)
 
     def target(self, pose):
@@ -76,7 +88,7 @@ class AlignmentReturn:
 
     def command(self, pose, measured_speed, grid, limits, max_speed):
         start_distance = math.dist(pose[:2], self.start[:2])
-        if start_distance <= self.position_tolerance:
+        if start_distance <= self.approach_tolerance:
             self.distance = start_distance
             if self.arrived(pose) or measured_speed > .02:
                 return 0., 0.

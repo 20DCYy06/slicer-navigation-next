@@ -13,6 +13,8 @@ from slicer_interfaces.srv import Control
 
 
 ACTIVE = (GoalStatus.PENDING, GoalStatus.ACTIVE, GoalStatus.PREEMPTING, GoalStatus.RECALLING)
+MOTION_ACTIONS = ("/ugv/navigate", "/ugv/calibrate_rtk", "/ugv/base/go", "/ugv/base/turn",
+                  "/ugv/navigate_direct", "/ugv/grasp")
 
 
 def wait_until(predicate, deadline, reason):
@@ -51,8 +53,7 @@ def quiesce(hold):
     deadline = time.monotonic() + 8
     states = deque(maxlen=1)
     status_subscriber = rospy.Subscriber("/ugv/status", UgvStatus, states.append, queue_size=1)
-    navigation = "/ugv/navigate"
-    actions = {name: Action(name) for name in (navigation, "/ugv/calibrate_rtk", "/ugv/grasp")}
+    actions = {name: Action(name) for name in MOTION_ACTIONS}
     topics = {name for name, _type in rospy.get_published_topics()}
 
     def updated():
@@ -62,8 +63,6 @@ def quiesce(hold):
 
     wait_until(updated, deadline, "fresh vehicle or action status unavailable")
     goals = {name: action.active() for name, action in actions.items()}
-    status_goals = {states[-1].goal_id, states[-1].nav_goal_id} - {""}
-    goals[navigation] |= status_goals - set().union(*goals.values())
     wait_until(lambda: all(not goals[name] or action.connected() for name, action in actions.items()),
                deadline, "an active action has no reachable cancel endpoint")
     for name, action in actions.items():

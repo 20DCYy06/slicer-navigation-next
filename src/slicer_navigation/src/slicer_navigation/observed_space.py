@@ -11,11 +11,11 @@ def grid_cell(grid, x, y):
     resolution = grid.info.resolution
     if not math.isfinite(resolution) or resolution <= 0:
         return None
-    mx = math.floor((x - origin.x) / resolution)
-    my = math.floor((y - origin.y) / resolution)
+    mx = (x - origin.x) / resolution
+    my = (y - origin.y) / resolution
     if not (0 <= mx < grid.info.width and 0 <= my < grid.info.height):
         return None
-    return my * grid.info.width + mx
+    return math.floor(my) * grid.info.width + math.floor(mx)
 
 
 def grid_occupancy(grid):

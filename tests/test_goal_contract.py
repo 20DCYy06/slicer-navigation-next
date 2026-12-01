@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import sys
+from threading import Lock
 import unittest
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -47,7 +48,7 @@ class VerifiedArrivalContract(unittest.TestCase):
                                    xy_tolerance_m=xy, has_yaw=True, yaw_tolerance_rad=0.24)
         return Task(None, 0.0, 10.0, "arrival", goal, preparation=preparation)
 
-    def test_verified_geographic_goal_configures_full_xy_tolerance_without_yaw(self):
+    def test_verified_geographic_goal_configures_an_approach_margin_without_yaw(self):
         task = self.task()
         self.server.last_config = None
         self.server.move_base = Mock()
@@ -58,7 +59,8 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.server.services.submit.assert_called_once()
         configure, xy, yaw, preparation = self.server.services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
-        self.assertEqual(xy, 0.20)
+        self.assertAlmostEqual(xy, 0.16)
+        self.assertEqual(self.server.tolerances(task)[0], 0.20)
         self.assertEqual(yaw, 3.15)
         self.assertFalse(preparation)
 
@@ -113,6 +115,8 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         server = NavigationServer.__new__(NavigationServer)
         server.base = UgvStatus(base_online=True, stop_valid=True, stopped=True, velocity_valid=True)
         server.stop_freshness, server.stop_timeout = 0.5, 3.0
+        server.dispatch_lock = Lock()
+        server.admitted_goal = server.admitted_handle = server.relative_task = None
         server.cache_refresh = None
         server.grid_after = rospy.Time()
         server.scan_stamp = rospy.Time.from_sec(9.9)
@@ -153,6 +157,8 @@ class InterruptedActionContract(unittest.TestCase):
         self.server = NavigationServer.__new__(NavigationServer)
         self.server.stop_freshness = .5
         self.server.stop_timeout = 3.
+        self.server.dispatch_lock = Lock()
+        self.server.admitted_goal = self.server.admitted_handle = self.server.relative_task = None
         self.server.current_pose = Mock(return_value=None)
         self.server.release = Mock()
         self.server.ownership = Mock()

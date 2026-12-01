@@ -281,9 +281,12 @@ class MuxNode:
             fresh = self.refresh_driver(now, stamp)
             # A fresh sample from the same owner can wait one tick. Only publish
             # the output checked using the original, still-fresh command.
-            if ((epoch, goal_id) != (self.policy.epoch, self.policy.goal_id)
-                    or source != self.policy.select(now)[0] or now >= expires):
+            latest_source = self.policy.select(now)[0]
+            same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest_source)
+            if not same_owner or now >= expires:
                 source, output = "zero", ZERO
+                if not same_owner or not reason.startswith("HARD_STOP"):
+                    reason = ""
             self.set_output(output, now, stamp)
             status = UgvStatus()
             status.header.stamp = stamp

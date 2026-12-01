@@ -1,10 +1,14 @@
 # BT 与现场客户端接口
 
-ROS1 Noetic。导航、视觉与 BT 统一使用 `slicer_interfaces` **1.0.0**（导航仓库标签 `interfaces-v1.0.0`）生成的消息。`UgvStatus` 的 MD5 为 `87dfec19f130b37600b8f255ea260cce`，三个工程须使用同一导航安装重新构建。客户端和服务端使用同一个 `ROS_MASTER_URI`。配套视觉版本为 [slicer-visual-grasp v1.1.0](https://github.com/20DCYy06/slicer-visual-grasp/tree/v1.1.0)。
+ROS1 Noetic。导航、视觉与 BT 从同一个导航发布安装加载 `slicer_interfaces`，客户端和服务端使用同一个 `ROS_MASTER_URI`。现有 `UgvStatus` 的 MD5 为 `87dfec19f130b37600b8f255ea260cce`。新增的三个运动 Action 由本候选生成，BT 须加载候选安装后重新构建。配套视觉版本为 [slicer-visual-grasp v1.1.0](https://github.com/20DCYy06/slicer-visual-grasp/tree/v1.1.0)。
 
 | 名称 | 类型 | 调用及功能 | 结果与取消 |
 | --- | --- | --- | --- |
 | `/ugv/navigate` | `slicer_interfaces/NavigateToPointAction` | 发送本地 `map` 或 WGS84 目标。首个 WGS84 目标可触发配准准备。 | `SUCCEEDED`、`code=SUCCESS` 且 `stop_valid`、`stopped` 均为真表示到点停稳。取消本目标并等终态。失败读 `code`、`reason`。 |
+| `/ugv/base/go` | `slicer_interfaces/BaseGoAction` | 从受理时的 odom 位姿沿初始航向直行，`distance_m` 正前进、负后退，`max_speed_mps` 为正的速度上限。 | 按 [BT 基础运动接口](BT_MOTION_INTERFACE.md) 判断停稳和误差。 |
+| `/ugv/base/turn` | `slicer_interfaces/BaseTurnAction` | 从受理时的 odom 航向累计原地转角，`angle_deg` 顺时针为正，支持多圈。 | 按 [BT 基础运动接口](BT_MOTION_INTERFACE.md) 判断停稳和误差。 |
+| `/ugv/navigate_direct` | `slicer_interfaces/NavigateDirectAction` | `LOCAL_POSE=1`，指定 `map` 绝对位置，Guard 保护直达。 | `BLOCKED` 表示通道遇阻且已停稳。 |
+| `/ugv/calibrate_rtk` | `slicer_interfaces/NavigateToPointAction` | 用默认 `mode=0` 的目标请求独立配准，可填 `timeout`。 | 新配准成功表示已回本次起点、停稳且当前配准可用。已配准时复用，详见 [重试语义](BT_MOTION_INTERFACE.md#calibratertk)。 |
 | `/ugv/status` | `slicer_interfaces/UgvStatus` | 订阅约 10 Hz 的车辆状态，含地图位姿、WGS84、ENU 航向、速度、GNSS、配准与当前目标。 | 用有效位和对应观测时间判断数据可用性。`last_goal_id`、`last_result_code` 描述最近终态。 |
 | `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发。软件急停在本次运行内锁存，重启底盘后恢复到 Hold，再显式解除 Hold。 |
 | `/ugv/cmd_vel/mission` | `geometry_msgs/TwistStamped` | 视觉等任务节点向常驻 Mux 发布 `base_link` 指令。`linear.x` 为 m/s，`angular.z` 为 rad/s，时间戳用本机 ROS 时间并递增。 | Mux 接受任务流时收回旧导航权。停发后指令在 0.25 秒内过期并归还任务速度权。BT 调抓取 Action 时由视觉节点管理该 Topic。 |
@@ -41,6 +45,8 @@ ROS1 Noetic。导航、视觉与 BT 统一使用 `slicer_interfaces` **1.0.0**�
 | 12 `GEOGRAPHIC_VERIFICATION_FAILED` | 地理到点复核失败 |
 | 13 `STOP_NOT_CONFIRMED` | 停车确认超时 |
 | 14 `HELD` | Hold 锁定或任务速度源接管导航。结合 `reason` 与最新速度源判断 |
+| 15 `BLOCKED` | 新运动 Action 的 Guard 或有效地图通道遇阻，且已确认停稳 |
+| 16 `BUSY` | 新运动 Action 遇到相对运动占用，或相对动作发起时已有活动动作 |
 
 ## 抓取与控制权交接
 
@@ -93,8 +99,11 @@ goal = client.navigate_map(x, y, yaw=None)  # 已确认的现场目标，单位 
 
 | API | 用途 |
 | --- | --- |
+| `base_go(distance_m, max_speed_mps, wait=False, *, timeout=None)` | 有符号直行，单位 m、m/s。 |
+| `base_turn(angle_deg, wait=False, *, timeout=None)` | 有符号原地转向，单位度，顺时针为正。 |
+| `navigate_direct(x, y, wait=False, *, timeout=None)` | `map` 绝对位置直达。 |
 | `navigate_map(x, y, yaw=None, wait=False)` | 本地地图导航。 |
-| `navigate_wgs84(lat, lon, wait=False, verify=False)` | 经纬度导航，可显式要求地理到点复核。 |
+| `navigate_wgs84(lat, lon, wait=False, verify=False)` | 经纬度导航。配送目标显式传 `verify=True`。 |
 | `calibrate_rtk(wait=False)` | 调用已经启用的独立配准 Action。 |
 | `pick(wait=False)`、`release(wait=False)` | 视觉动作，需要匹配的视觉安装和服务端。 |
 | `cancel_current()` | 只取消此客户端最近派发且仍活动的目标。 |
