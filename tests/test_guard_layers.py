@@ -17,7 +17,7 @@ MOVING = (.8, 0., 0.)
 ZERO = (0., 0.)
 
 
-def grid_with_obstacle(x=None, y=0., value=100, width=100):
+def grid_with_obstacle(x=None, y=0., value=100, width=105):
     grid = dict(origin=(-2., -2., 0.), width=width, height=100, resolution=.04,
                 data=[0] * (width * 100))
     if x is not None:
@@ -42,8 +42,8 @@ class GuardLayersTest(unittest.TestCase):
 
     def test_v110_lookahead_includes_reaction_and_hard_clearance(self):
         limits = motion_guard.MotionLimits(self.settings)
-        self.assertAlmostEqual(limits.guard_lookahead(.8), 1.6666667)
-        self.assertAlmostEqual(limits.guard_lookahead(.0), .40)
+        self.assertAlmostEqual(limits.guard_lookahead(.8), 1.8166667)
+        self.assertAlmostEqual(limits.guard_lookahead(.0), .55)
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint
@@ -60,40 +60,39 @@ class GuardLayersTest(unittest.TestCase):
         self.assertTrue(motion_guard.swept_clear(POSE, .4, 0., footprint, grid, 2.))
         self.assertAlmostEqual(time * .4, .48, delta=.02)
 
-    def test_one_soft_frame_preserves_cruise_and_second_soft_frame_ramps_to_cap(self):
+    def test_third_distinct_soft_frame_starts_ramp(self):
         grid = grid_with_obstacle(1.2)
-        self.assertEqual(self.command(grid, stamp=100), (CRUISE, ""))
-        self.assertEqual(self.command(grid, stamp=100), (CRUISE, ""))
-        velocity, reason = self.command(grid, stamp=101)
+        for stamp in (100, 100, 101, 101):
+            self.assertEqual(self.command(grid, stamp=stamp), (CRUISE, ""))
+        velocity, reason = self.command(grid, stamp=102)
         self.assertAlmostEqual(velocity[0], .785)
         self.assertEqual(velocity[1], 0.)
         self.assertTrue(reason.startswith("SOFT_CAP "))
         self.assertIn("d_free=1.000 m", reason)
-        self.assertIn("cap=0.600 m/s", reason)
+        self.assertIn("cap=0.450 m/s", reason)
 
-        for stamp in range(102, 122):
+        for stamp in range(103, 127):
             velocity, _ = self.command(grid, stamp=stamp, previous=velocity,
                                        observed=(velocity[0], 0., 0.))
-        self.assertAlmostEqual(velocity[0], .60, delta=.001)
+        self.assertAlmostEqual(velocity[0], .45, delta=.001)
 
     def test_clear_frame_breaks_soft_confirmation(self):
         grid = grid_with_obstacle(1.2)
-        self.assertEqual(self.command(grid, stamp=100), (CRUISE, ""))
-        self.assertEqual(self.command(grid_with_obstacle(), stamp=101), (CRUISE, ""))
-        self.assertEqual(self.command(grid, stamp=102), (CRUISE, ""))
+        for stamp in range(100, 102):
+            self.assertEqual(self.command(grid, stamp=stamp), (CRUISE, ""))
+        self.assertEqual(self.command(grid_with_obstacle(), stamp=102), (CRUISE, ""))
+        for stamp in range(103, 105):
+            self.assertEqual(self.command(grid, stamp=stamp), (CRUISE, ""))
+        self.assertTrue(self.command(grid, stamp=105)[1].startswith("SOFT_CAP "))
 
-    def test_legacy_profile_and_three_frame_configuration(self):
-        for key in ("soft_decel_mps2", "guard_reaction_sec", "guard_hard_stop_m", "guard_soft_frames"):
+    def test_legacy_profile_defaults_to_two_frames(self):
+        for key in ("soft_decel_mps2", "guard_reaction_sec", "guard_hard_stop_m",
+                    "guard_soft_frames", "guard_soft_stop_m", "normal_decel_mps2"):
             self.settings.pop(key, None)
         grid = grid_with_obstacle(1.2)
         self.assertEqual(self.command(grid, stamp=1), (CRUISE, ""))
         self.assertLess(self.command(grid, stamp=2)[0][0], .8)
 
-        self.settings["guard_soft_frames"] = 3
-        del self._guard
-        for stamp in (1, 1, 2, 2):
-            self.assertEqual(self.command(grid, stamp=stamp), (CRUISE, ""))
-        self.assertLess(self.command(grid, stamp=3)[0][0], .8)
 
     def test_close_hit_hard_stops_even_with_stationary_odometry(self):
         output, reason = self.command(grid_with_obstacle(.60), previous=ZERO, observed=(0., 0., 0.))
@@ -128,11 +127,17 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(output, ZERO)
         self.assertTrue(reason.startswith("HARD_STOP "))
 
-    def test_zero_request_remains_direct_zero_and_drops_pending_soft_confirmation(self):
-        grid = grid_with_obstacle(1.2)
-        self.assertEqual(self.command(grid, stamp=1), (CRUISE, ""))
-        self.assertEqual(self.command(grid, stamp=2, requested=ZERO), (ZERO, ""))
-        self.assertEqual(self.command(grid, stamp=3), (CRUISE, ""))
+    def test_fresh_lower_and_zero_requests_follow_normal_deceleration(self):
+        for requested in ((.35, 0.), ZERO, (-.3, 0.)):
+            with self.subTest(requested=requested):
+                output, reason = self.command(grid_with_obstacle(), requested=requested)
+                self.assertAlmostEqual(output[0], .765)
+                self.assertEqual(reason, "")
+
+    def test_zero_request_while_moving_still_checks_hard_clearance(self):
+        output, reason = self.command(grid_with_obstacle(.60), requested=ZERO)
+        self.assertEqual(output, ZERO)
+        self.assertTrue(reason.startswith("HARD_STOP "))
 
     def test_stale_input_stops_immediately_and_drops_pending_soft_confirmation(self):
         grid = grid_with_obstacle(1.2)

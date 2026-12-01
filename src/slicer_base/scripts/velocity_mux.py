@@ -254,17 +254,19 @@ class MuxNode:
         now, stamp = time.monotonic(), rospy.Time.now()
         with self.lock:
             self.refresh_driver(now, stamp)
-            selection = self.policy.select(now)
-            source, requested = selection
+            source, requested = self.policy.select(now)
+            expires = self.policy.slots[source][0] if source != "zero" else now
             epoch, goal_id = self.policy.epoch, self.policy.goal_id
             previous = self.output
             dt = min(self.period, max(0., now - self.output_time))
         reason = ""
-        owner = (epoch, goal_id, source) if requested != ZERO and source != "teleop" else None
+        owner = None
+        if source in ("nav", "mission") and (requested != ZERO or previous != ZERO):
+            owner = (epoch, goal_id, source)
         if self.guard_owner != owner:
             self.guard.motion.reset()
             self.guard_owner = owner
-        if requested == ZERO:
+        if source == "zero" or requested == previous == ZERO or (source == "teleop" and requested == ZERO):
             output = ZERO
         elif source == "teleop":
             output = self.limits.output(requested, previous, dt)
@@ -277,9 +279,11 @@ class MuxNode:
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             fresh = self.refresh_driver(now, stamp)
-            latest = self.policy.select(now)
-            same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest[0])
-            if not same_owner or selection != latest:
+            # A fresh sample from the same owner can wait one tick. Only publish
+            # the output checked using the original, still-fresh command.
+            latest_source = self.policy.select(now)[0]
+            same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest_source)
+            if not same_owner or now >= expires:
                 source, output = "zero", ZERO
                 if not same_owner or not reason.startswith("HARD_STOP"):
                     reason = ""

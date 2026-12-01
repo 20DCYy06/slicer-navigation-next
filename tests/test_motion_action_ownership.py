@@ -30,8 +30,8 @@ class MuxGuardOwnership(unittest.TestCase):
         spec = spec_from_file_location("slicer_mux_node", script)
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
-        for owner_changes in (False, True):
-            with self.subTest(owner_changes=owner_changes):
+        for owner_changes, expires in ((False, 10.25), (False, 9.99), (True, 10.25)):
+            with self.subTest(owner_changes=owner_changes, expires=expires):
                 node = module.MuxNode.__new__(module.MuxNode)
                 node.lock = Lock()
                 node.driver = node.guard_owner = None
@@ -42,6 +42,7 @@ class MuxGuardOwnership(unittest.TestCase):
                 node.output_time, node.period = 9.95, .05
                 node.policy = SimpleNamespace(
                     epoch=7, goal_id="old", online=True, held=False, manual=False, estop=False,
+                    slots={"nav": (expires, (.20, 0.))},
                     select=Mock(side_effect=[("nav", (.20, 0.)), ("nav", (.19, 0.))]),
                 )
 
@@ -52,7 +53,7 @@ class MuxGuardOwnership(unittest.TestCase):
 
                 node.guard = SimpleNamespace(motion=Mock(), command=guard_command)
                 with patch.object(module.rospy.Time, "now", return_value=rospy.Time.from_sec(10.)), \
-                        patch.object(module.time, "monotonic", return_value=10.):
+                        patch.object(module.time, "monotonic", side_effect=(9.98, 10.)):
                     node.tick()
                 status = node.status_pub.publish.call_args.args[0]
                 self.assertEqual(node.set_output.call_args.args[0], (0., 0.))

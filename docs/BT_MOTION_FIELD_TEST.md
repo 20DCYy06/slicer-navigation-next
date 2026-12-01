@@ -76,6 +76,8 @@ fuser -v /dev/c30d
 
 确认消息来自候选安装，同一张 ROS 图上只有一套 driver 与 Mux，`mock=false`，设备由该 driver 独占。确认 `base_online`、`hold`、`stop_valid`、`stopped` 和 `pose_valid` 为真，速度源为 `zero`、最终输出全零。检查两条 TF、LIO 和局部地图持续更新。角度和位移容差见 [BT 接口](BT_MOTION_INTERFACE.md)。
 
+联合候选无配置覆盖时使用三帧确认、普通减速 0.70 m/s²、软减速 0.30 m/s² 和近障硬停 0.40 m。若 `field.env` 选了 `SLICER_MOTION_CONFIG`，以运行中的 `/ugv/motion` 记录实际配置。候选通过本节的独立启动入口实车试测。托管版一键启动的软件验收用 `python3 -m unittest discover -s tests -p test_field_ui_launcher.py`，已安装并指向稳定发布的车端用 `./current/run ui` 核对实车启动。
+
 ## B. 操作者在场时逐项试车
 
 终端 B 确认安全、实体急停已解除以及雷达前后均已观测。下列各步逐条运行，每次读新鲜 `/ugv/status` 及终态后再发送下一步。记录时另开终端，加载同一发布环境并从下一节选取命令。
@@ -97,6 +99,8 @@ read -rp '输入已核准的 map x y（米） ' slicer_target_x slicer_target_y
 /usr/bin/python3 "$slicer_candidate/docs/examples/bt_motion.py" --timeout 20 direct "$slicer_target_x" "$slicer_target_y"
 /usr/bin/python3 "$slicer_candidate/docs/examples/navigate.py" --timeout 30 local "$slicer_target_x" "$slicer_target_y"
 ```
+
+普通规划导航先在空场测试连续输出，再在受控且开阔的通道对照障碍场景。录包检查 `SOFT_CAP` 对应连续速度下降，`HARD_STOP` 对应零输出，并确认近障后底盘实测停稳。直达遇阻以 `BLOCKED=15` 并实测停稳为通过。取消后先核对终态与停稳，再发送下一动作。60 m 先在隔离 ROS 用 `tests/check_long_range_ros.py` 核对正向和 45° 对角路径及取消停稳，现场长距离行驶单独记录。
 
 室外 `SLICER_OUTDOOR=true` 且 `/ugv/status` 显示新鲜合格 RTK 后，先标记本次起始位置和朝向。使用待配准会话执行下面的独立配准，检查出行、停稳、倒车返程、恢复朝向、停稳和当前配准版本。可用前方有可见障碍而侧方有清晰短直廊的场景复测选廊，再以 Ctrl+C 验证取消。已配准会话中的重复调用只验证幂等复用。
 
@@ -135,12 +139,13 @@ rosbag record -O "$HOME/.local/share/slicer/field-data/bt-motion-$(date +%Y%m%d-
 timeout 12s rosrun slicer_bringup quiesce_node.py
 ```
 
-候选已退出后，在独立终端检查端口和设备都已释放，再启动原先记录的稳定发布。打开 UI 或 BT 时同样使用该稳定发布。
+候选已退出后，在独立终端检查端口和设备都已释放，再启动 A 节记录的稳定发布。确认下方打印的发布与当时的记录一致，再在同一发布下打开 UI 或 BT。
 
 ```bash
 slicer_repo=/home/ugv/workspace/slicer-navigation-next
-slicer_stable=/home/ugv/workspace/slicer-navigation-next/releases/c3e3bcbf98fe5bb25e3df78dacca9050b3da88e1
-test "$(readlink -f "$slicer_repo/current")" = "$slicer_stable" || exit 1
+slicer_stable=$(readlink -f "$slicer_repo/current")
+printf '恢复稳定发布 %s\n' "$slicer_stable"
+test -x "$slicer_stable/run" || exit 1
 test -z "$(ss -H -ltn 'sport = :11311')" || exit 1
 if fuser /dev/c30d >/dev/null 2>&1; then echo 'C30D 仍被占用'; exit 1; fi
 "$slicer_stable/run" service start base && "$slicer_stable/run"
