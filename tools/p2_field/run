@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+release=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+port=15241
+unset CMAKE_PREFIX_PATH PKG_CONFIG_PATH PYTHONPATH LD_LIBRARY_PATH LD_PRELOAD ROS_PACKAGE_PATH
+unset ROS_HOSTNAME ROS_NAMESPACE SLICER_SERVICE_RUN SLICER_AIR_GROUND_RUN
+source "$release/install/setup.bash"
+export ROS_MASTER_URI="http://127.0.0.1:$port" ROS_IP=127.0.0.1
+export SLICER_RELEASE_MANIFEST="$release/release.json"
+export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
+export SLICER_RUN_DIR="${SLICER_RUN_DIR:-$HOME/.local/share/slicer/p2-static}"
+
+mode=${1:-pointcloud}
+if (( $# )); then shift; fi
+case "$mode" in
+    ui)
+        exec rosrun slicer_operator_ui operator_ui.py "$@"
+        ;;
+    rviz)
+        exec rosrun rviz rviz -d "$release/local-obstacles.rviz" "$@"
+        ;;
+    scan|finite|pointcloud)
+        if [[ -n $(ss -H -ltn "sport = :$port") ]]; then
+            printf 'ROS %s is already in use. Stop the earlier P2 launch first.\n' "$port" >&2
+            exit 1
+        fi
+        if [[ ! -e /dev/c30d ]] || fuser -s /dev/c30d; then
+            printf 'C30D serial is missing or in use. Check the device and stop the other chassis session.\n' >&2
+            exit 1
+        fi
+        if (( $# )) && [[ $# -ne 1 || $1 != outdoor:=true && $1 != outdoor:=false ]]; then
+            printf 'Usage: ./run %s [outdoor:=true|outdoor:=false]\n' "$mode" >&2
+            exit 2
+        fi
+        state=$(mktemp -d /tmp/slicer-p2-hold-XXXXXX)
+        touch "$state/estop"
+        printf 'P2 %s on ROS %s, chassis starts in Hold.\n' "$mode" "$port"
+        exec roslaunch -p "$port" "$release/field.launch" local_obstacles:="$mode" \
+            estop_marker:="$state/estop" "$@"
+        ;;
+    *)
+        printf 'Usage: ./run {pointcloud|finite|scan|ui|rviz}\n' >&2
+        exit 2
+        ;;
+esac

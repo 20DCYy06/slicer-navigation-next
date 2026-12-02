@@ -16,6 +16,7 @@
   <arg name="ntrip" default="false"/>
   <arg name="ntrip_credentials_file" default="/run/secrets/slicer_ntrip.json"/>
   <arg name="um982_gst" default="false"/>
+  <arg name="local_obstacles" default="scan"/>
   <rosparam command="load" ns="/ugv/motion" file="$(arg motion_config)"/>
 
   <include file="$(find slicer_base)/launch/base.launch">
@@ -40,6 +41,7 @@
   <include file="$(find slicer_navigation)/launch/navigation.launch">
     <arg name="enable_geographic" value="$(arg enable_geographic)"/>
     <arg name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
+    <arg name="local_obstacles" value="$(arg local_obstacles)"/>
   </include>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen"/>
 </launch>

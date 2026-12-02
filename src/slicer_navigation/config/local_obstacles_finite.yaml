@@ -1,0 +1,4 @@
+local_costmap:
+  obstacle_layer:
+    scan:
+      inf_is_valid: false

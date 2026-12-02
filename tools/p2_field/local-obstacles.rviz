@@ -1,0 +1,39 @@
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz/Map
+      Name: Local Costmap
+      Enabled: true
+      Topic: /ugv/internal/move_base/local_costmap/costmap
+      Color Scheme: costmap
+      Alpha: 0.8
+    - Class: rviz/PointCloud2
+      Name: Filtered lidar cloud
+      Enabled: true
+      Topic: /cloud_nav_filtered
+      Color Transformer: FlatColor
+      Color: 46; 201; 231
+      Style: Points
+      Size (Pixels): 2
+      Queue Size: 2
+    - Class: rviz/Polygon
+      Name: Local footprint
+      Enabled: true
+      Topic: /ugv/internal/move_base/local_costmap/footprint
+      Color: 80; 235; 130
+    - Class: rviz/Axes
+      Name: Lidar origin
+      Enabled: true
+      Reference Frame: laser_link
+      Length: 0.20
+      Radius: 0.015
+  Global Options:
+    Fixed Frame: odom
+    Frame Rate: 18
+  Tools:
+    - Class: rviz/MoveCamera
+  Views:
+    Current:
+      Class: rviz/TopDownOrtho
+      Target Frame: base_link
+      Scale: 45

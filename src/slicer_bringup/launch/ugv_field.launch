@@ -7,6 +7,7 @@
   <arg name="ntrip" default="$(arg outdoor)"/>
   <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
   <arg name="um982_gst" default="true"/>
+  <arg name="local_obstacles" default="scan"/>
 
   <include file="$(find slicer_bringup)/launch/ugv.launch">
     <arg name="hardware_enabled" value="true"/>
@@ -21,5 +22,6 @@
     <arg name="ntrip" value="$(arg ntrip)"/>
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
     <arg name="um982_gst" value="$(arg um982_gst)"/>
+    <arg name="local_obstacles" value="$(arg local_obstacles)"/>
   </include>
 </launch>

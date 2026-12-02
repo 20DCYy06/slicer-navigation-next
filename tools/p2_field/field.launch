@@ -1,0 +1,19 @@
+<launch>
+  <arg name="outdoor" default="true"/>
+  <arg name="local_obstacles" default="pointcloud"/>
+  <arg name="estop_marker"/>
+  <arg name="driver_mock" default="false"/>
+  <arg name="replay" default="false"/>
+  <include file="$(find slicer_bringup)/launch/field_base.launch">
+    <arg name="estop_marker" value="$(arg estop_marker)"/>
+    <arg name="driver_mock" value="$(arg driver_mock)"/>
+  </include>
+  <include unless="$(arg replay)" file="$(find slicer_bringup)/launch/field_localization.launch">
+    <arg name="outdoor" value="$(arg outdoor)"/>
+  </include>
+  <include file="$(find slicer_navigation)/launch/navigation.launch">
+    <arg name="enable_geographic" value="$(arg outdoor)"/>
+    <arg name="enable_gnss_fusion" value="$(arg outdoor)"/>
+    <arg name="local_obstacles" value="$(arg local_obstacles)"/>
+  </include>
+</launch>
