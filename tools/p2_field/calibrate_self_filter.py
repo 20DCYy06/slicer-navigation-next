@@ -97,7 +97,7 @@ def read_frames(path, consume, expected_mount=None):
                 raise ValueError(f"{path}: unexpected raw frame {message.header.frame_id!r}")
             returns = np.array(
                 [(point.x, point.y, point.z) for point in message.points
-                 if 0 <= point.line < 4 and point.tag & 0x30 in (0, 0x10)],
+                 if 0 <= point.line < 4 and (point.tag & 0x30) in (0, 0x10)],
                 dtype=float,
             ).reshape(-1, 3)
             returns = returns[np.all(np.isfinite(returns), axis=1)]
@@ -164,6 +164,8 @@ def main():
         counts = Counter()
 
         def record(points, _stamp):
+            if len(points) == 0:
+                return
             unique = np.unique(np.floor(points / args.resolution).astype(np.int64), axis=0)
             counts.update(tuple(int(v) for v in cell) for cell in unique)
 
