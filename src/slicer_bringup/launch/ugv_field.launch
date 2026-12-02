@@ -7,7 +7,7 @@
   <arg name="ntrip" default="$(arg outdoor)"/>
   <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
   <arg name="um982_gst" default="true"/>
-  <arg name="local_obstacles" default="scan"/>
+  <arg name="local_obstacles" default="pointcloud"/>
 
   <include file="$(find slicer_bringup)/launch/ugv.launch">
     <arg name="hardware_enabled" value="true"/>
@@ -23,5 +23,8 @@
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
     <arg name="um982_gst" value="$(arg um982_gst)"/>
     <arg name="local_obstacles" value="$(arg local_obstacles)"/>
+    <arg name="global_obstacles" value="pointcloud"/>
+    <arg name="obstacle_clearing_topic" value="/cloud_nav_clearing"/>
+    <arg name="perception_filter_config" value="$(find slicer_perception)/config/self-voxels.yaml"/>
   </include>
 </launch>

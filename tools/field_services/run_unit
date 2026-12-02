@@ -70,7 +70,8 @@ case "$role" in
     localization)
         /usr/bin/python3 "$release/service/wait_lidar_ready.py" \
             "$release/install/share/slicer_localization/config/MID360.json" "$release/release.json"
-        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false
+        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false \
+            perception_filter_config:="$release/calibration/self-voxels.yaml"
         ;;
     rtk)
         exec roslaunch --wait slicer_gnss gnss.launch \
@@ -82,7 +83,8 @@ case "$role" in
         ;;
     navigation)
         exec roslaunch --wait slicer_navigation navigation.launch enable_geographic:="$outdoor" \
-            enable_gnss_fusion:="$outdoor"
+            enable_gnss_fusion:="$outdoor" local_obstacles:=pointcloud global_obstacles:=pointcloud \
+            obstacle_clearing_topic:=/cloud_nav_clearing
         ;;
     vision)
         exec roslaunch --wait slicer_visual_grasp visual_grasp.launch

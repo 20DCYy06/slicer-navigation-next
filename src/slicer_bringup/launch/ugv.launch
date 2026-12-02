@@ -7,6 +7,7 @@
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion.yaml"/>
   <arg name="start_lio" default="$(arg hardware_enabled)"/>
   <arg name="start_perception" default="$(arg start_lio)"/>
+  <arg name="perception_filter_config" default=""/>
   <arg name="livox_config" default="$(find slicer_localization)/config/MID360.json"/>
   <arg name="enable_geographic" default="false"/>
   <arg name="enable_gnss_fusion" default="false"/>
@@ -17,6 +18,8 @@
   <arg name="ntrip_credentials_file" default="/run/secrets/slicer_ntrip.json"/>
   <arg name="um982_gst" default="false"/>
   <arg name="local_obstacles" default="scan"/>
+  <arg name="global_obstacles" default="scan"/>
+  <arg name="obstacle_clearing_topic" default=""/>
   <rosparam command="load" ns="/ugv/motion" file="$(arg motion_config)"/>
 
   <include file="$(find slicer_base)/launch/base.launch">
@@ -30,7 +33,10 @@
     <arg name="start_lio" value="$(arg start_lio)"/>
     <arg name="livox_config" value="$(arg livox_config)"/>
   </include>
-  <include if="$(arg start_perception)" file="$(find slicer_perception)/launch/perception.launch"/>
+  <include if="$(arg start_perception)" file="$(find slicer_perception)/launch/perception.launch">
+    <arg if="$(eval arg('perception_filter_config') != '')" name="filter_config"
+         value="$(arg perception_filter_config)"/>
+  </include>
   <include if="$(arg enable_gnss_receiver)" file="$(find slicer_gnss)/launch/gnss.launch">
     <arg name="config_file" value="$(arg gnss_config)"/>
     <arg name="serial_device" value="$(arg gnss_serial_device)"/>
@@ -42,6 +48,8 @@
     <arg name="enable_geographic" value="$(arg enable_geographic)"/>
     <arg name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
     <arg name="local_obstacles" value="$(arg local_obstacles)"/>
+    <arg name="global_obstacles" value="$(arg global_obstacles)"/>
+    <arg name="obstacle_clearing_topic" value="$(arg obstacle_clearing_topic)"/>
   </include>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen"/>
 </launch>
