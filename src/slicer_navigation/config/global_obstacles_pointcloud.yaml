@@ -1,0 +1,20 @@
+global_costmap:
+  obstacle_layer:
+    observation_sources: $(arg pointcloud_sources)
+    cloud: &global_cloud
+      topic: "$(arg obstacle_cloud_topic)"
+      sensor_frame: laser_link
+      data_type: PointCloud2
+      marking: true
+      clearing: $(arg pointcloud_marking_clears)
+      obstacle_range: 16.0
+      raytrace_range: 20.0
+      min_obstacle_height: 0.05
+      max_obstacle_height: 0.50
+      observation_persistence: 0.0
+      expected_update_rate: 0.20
+    clear:
+      <<: *global_cloud
+      topic: "$(arg obstacle_clearing_topic)"
+      marking: false
+      clearing: true
