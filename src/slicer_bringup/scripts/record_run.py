@@ -28,7 +28,7 @@ TOPICS = (
     "/ugv/internal/move_base/plan", "/map",
 )
 DWA_DIAGNOSTIC_TOPICS = (f"{DWA}/cost_cloud", f"{DWA}/trajectory_cloud",
-                         f"{DWA}/parameter_descriptions")
+                         f"{DWA}/parameter_descriptions", "/rosout")
 PERCEPTION_TOPICS = (
     "/livox/lidar", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
     "/scan", "/lio/odom", "/tf_static",
