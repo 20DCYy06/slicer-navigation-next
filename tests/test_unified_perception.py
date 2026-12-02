@@ -1,5 +1,6 @@
 """Exercise one crop/projection path and its marking, clearing and compatibility outputs."""
 import importlib.util
+import io
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,13 +87,32 @@ class UnifiedPerceptionTest(unittest.TestCase):
         np.testing.assert_allclose(p.clearing[0], [.42, .12, .065], atol=1e-10)
         self.assertEqual(np.isfinite(p.scan).sum(), 2)
 
+    def test_stock_livox_message_round_trips_through_packed_subscriber(self):
+        from livox_ros_driver2.msg import CustomMsg, CustomPoint
+
+        message = CustomMsg(
+            header=Header(seq=42, stamp=rospy.Time(123, 4), frame_id='laser_link'),
+            timebase=123000000004, point_num=2, lidar_id=7,
+            points=[CustomPoint(0, .25, -.5, .125, 10, 0x10, 2),
+                    CustomPoint(99_000_001, -1.5, .25, -.125, 20, 0x20, 1)])
+        stream = io.BytesIO()
+        message.serialize(stream)
+        packet_type = self.node.packed_message_type(CustomMsg)
+        packet = packet_type().deserialize(stream.getvalue())
+        self.assertEqual(packet_type._md5sum, CustomMsg._md5sum)
+        self.assertEqual((packet.header, packet.timebase, packet.point_num, packet.lidar_id),
+                         (message.header, message.timebase, message.point_num, message.lidar_id))
+        np.testing.assert_array_equal(packet.records, [[.25, -.5, .125, 0, 0x10, 2],
+                                                        [-1.5, .25, -.125, 99_000_001, 0x20, 1]])
+        with self.assertRaises(self.node.genpy.DeserializationError):
+            packet_type().deserialize(stream.getvalue()[:-1])
+
     def test_frame_end_stamps_physical_clouds_and_compatibility_scans(self):
         start = rospy.Time(123, 400_000_000)
         end = start + rospy.Duration(0, 98_000_000)
-        packet = SimpleNamespace(header=Header(stamp=start, frame_id='laser_link'), points=[
-            SimpleNamespace(**dict(zip(('x','y','z','offset_time','tag','line'), sample)))
-            for sample in (observed(.25), observed(-.40, offset=98_000_000))
-        ])
+        packet = SimpleNamespace(
+            header=Header(stamp=start, frame_id='laser_link'),
+            records=np.array([observed(.25), observed(-.40, offset=98_000_000)]))
 
         def lookup(target, source, stamp):
             self.assertEqual(source, 'laser_link')

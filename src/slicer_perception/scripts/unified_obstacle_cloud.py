@@ -2,8 +2,10 @@
 """Project one MID360 observation into marking, clearing, and compatibility scans."""
 from collections import deque
 import math
+import struct
 from typing import NamedTuple, Optional
 
+import genpy
 import numpy as np
 import rospy
 from geometry_msgs.msg import Point
@@ -17,6 +19,41 @@ import yaml
 LIDAR_FRAME = 'laser_link'
 BASE_FRAME = 'base_link'
 MOTION_FRAME = 'odom'
+
+
+# Noetic Livox CustomPoint is a packed 19-byte record. Keep the transport's
+# normal ROS type and MD5 negotiation and avoid allocating a Python object per ray.
+LIVOX_MESSAGE_MD5 = 'e4d6829bdfe657cb6c21a746c86b21a6'
+LIVOX_POINT = np.dtype([
+    ('offset_time', '<u4'), ('x', '<f4'), ('y', '<f4'), ('z', '<f4'),
+    ('reflectivity', 'u1'), ('tag', 'u1'), ('line', 'u1'),
+])
+
+
+def packed_message_type(message_type):
+    if message_type._md5sum != LIVOX_MESSAGE_MD5:
+        raise RuntimeError('Unexpected Livox CustomMsg wire definition')
+
+    class PackedLivoxMessage(message_type):
+        __slots__ = ('records',)
+
+        def deserialize(self, payload):
+            try:
+                seq, secs, nsecs, frame_length = struct.unpack_from('<IIII', payload)
+                prefix_offset = 16 + frame_length
+                frame = payload[16:prefix_offset].decode('utf-8')
+                self.timebase, self.point_num, self.lidar_id, count = struct.unpack_from(
+                    '<QIB3xI', payload, prefix_offset)
+                points = np.frombuffer(payload, dtype=LIVOX_POINT, offset=prefix_offset + 20)
+                if len(points) != count:
+                    raise ValueError('Livox point array size does not match the wire header')
+            except (struct.error, ValueError) as err:
+                raise genpy.DeserializationError(str(err)) from err
+            self.header = Header(seq=seq, stamp=rospy.Time(secs, nsecs), frame_id=frame)
+            self.records = np.column_stack([points[k] for k in ('x', 'y', 'z', 'offset_time', 'tag', 'line')])
+            return self
+
+    return PackedLivoxMessage
 XYZ_FIELDS = [PointField(name=axis, offset=4*index, datatype=PointField.FLOAT32, count=1)
               for index, axis in enumerate('xyz')]
 VOXEL_KEY_DTYPE = np.dtype([(axis, np.int64) for axis in 'xyz'])
@@ -199,9 +236,9 @@ class UnifiedProjector:
 
     def packet(self, message, lookup, diagnostic=True):
         header = message.header
-        if header.frame_id != LIDAR_FRAME or header.stamp.is_zero() or not message.points:
+        if header.frame_id != LIDAR_FRAME or header.stamp.is_zero() or not len(message.records):
             return None
-        records = np.asarray([(p.x, p.y, p.z, p.offset_time, p.tag, p.line) for p in message.points])
+        records = message.records
         duration_ns = int(np.max(records[:, 3]))
         end = header.stamp + rospy.Duration(0, duration_ns)
         mount = transform_pose(lookup(BASE_FRAME, LIDAR_FRAME, header.stamp))
@@ -297,7 +334,7 @@ def main():
 
     # TF for the end of a sweep may arrive after the next receive callback.
     # Keep network ingestion independent of the worker's TF wait and projection.
-    subscriber = rospy.Subscriber('/livox/lidar', CustomMsg, pending.append, queue_size=1,
+    subscriber = rospy.Subscriber('/livox/lidar', packed_message_type(CustomMsg), pending.append, queue_size=1,
                                   buff_size=1 << 20, tcp_nodelay=True)
     worker = rospy.Timer(rospy.Duration(.01), process_pending, reset=True)
     rospy.spin()
