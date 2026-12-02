@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Own navigation, RTK calibration, and their shared private goal execution."""
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import islice
 import math
 from queue import Empty, SimpleQueue
 from threading import Lock
@@ -27,7 +29,7 @@ from slicer_interfaces.srv import NavigationAuthority
 from slicer_localization.geographic_node import RosGeographicSession
 from slicer_localization.geographic_session import GeographicUnavailable
 
-from slicer_base.motion_guard import MotionLimits
+from slicer_base.motion_guard import MotionLimits, swept_clear
 from slicer_navigation.arrival_check import pose_error, yaw_of
 from slicer_navigation.direct_motion import NavigateDirect
 from slicer_navigation.goal_ownership import GoalOwnership
@@ -74,6 +76,10 @@ class Task:
     controller: object = None
     motion_stamp: object = None
     motion_issue: str = ""
+    spin_samples: deque = field(default_factory=deque)
+    spin_attempted: bool = False
+    spin_backup_deadline: float = 0.
+    after_stop: object = None
     authority_id: str = field(default_factory=lambda: uuid4().hex)
 
     @property
@@ -92,6 +98,32 @@ def fresh(stamp, limit, now=None):
     if now is None:
         now = rospy.Time.now()
     return 0 <= (now - stamp).to_sec() <= limit
+
+
+def observe_spin(samples, stamp, pose):
+    if samples:
+        gap = stamp - samples[-1][0]
+        if gap == 0.:
+            return False
+        if not 0. < gap <= .5:
+            samples.clear()
+    samples.append((stamp, pose))
+    cutoff = stamp - 5.
+    while len(samples) > 1 and samples[1][0] <= cutoff:
+        samples.popleft()
+    if len(samples) < 2 or samples[0][0] > cutoff:
+        return False
+
+    # Interpolate the oldest segment so the window is exactly five seconds.
+    (first, origin), (following, next_pose) = samples[0], samples[1]
+    fraction = (cutoff - first) / (following - first)
+    start_xy = tuple(a + fraction * (b - a) for a, b in zip(origin[:2], next_pose[:2]))
+    if math.dist(start_xy, pose[:2]) >= .25:
+        return False
+    turn = sum(abs(math.remainder(b[1][2] - a[1][2], math.tau))
+               for a, b in zip(samples, islice(samples, 1, None)))
+    turn -= fraction * abs(math.remainder(next_pose[2] - origin[2], math.tau))
+    return turn > math.radians(120.)
 
 
 def map_pose(x, y, yaw):
@@ -217,8 +249,9 @@ class NavigationServer:
         if msg.header.frame_id != "odom" or msg.child_frame_id != "base_link":
             with self.dispatch_lock:
                 self.odom = None
-                if self.relative_task is not None:
-                    self.relative_task.motion_issue = "Odom reference frame changed"
+                task = self.relative_task or self.task
+                if task is not None and isinstance(task.controller, (BaseGo, BaseTurn)):
+                    task.motion_issue = "Odom reference frame changed"
             return
         header = msg.header
         self.lio_stamp = header.stamp
@@ -229,8 +262,8 @@ class NavigationServer:
         with self.dispatch_lock:
             previous = self.odom
             self.odom = (header, (p.x, p.y, yaw_of(q))) if valid else None
-            task = self.relative_task
-            if task is None or task.motion_issue:
+            task = self.relative_task or self.task
+            if task is None or task.motion_issue or not isinstance(task.controller, (BaseGo, BaseTurn)):
                 return
             try:
                 if self.odom is None:
@@ -495,7 +528,7 @@ class NavigationServer:
                 return
             self.begin_interruption(task, *issue)
             return
-        if task.motion_kind:
+        if task.motion_kind or task.controller is not None:
             self.drive_motion(task, now, base)
             return
         if task.phase == Feedback.VERIFYING:
@@ -563,12 +596,17 @@ class NavigationServer:
         return task.controller
 
     def drive_motion(self, task, now, base):
+        backing_out = not task.motion_kind
+        if backing_out and now >= task.spin_backup_deadline:
+            self.begin_stop(task, Result.NO_PATH, "Spin recovery could not complete the reverse")
+            return
         if task.motion_issue:
             self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, task.motion_issue)
             return
         if base.nav_goal_id == task.authority_id and base.reason.startswith("HARD_STOP"):
             stale = base.reason.startswith("HARD_STOP SENSOR_STALE")
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE if stale else MotionResult.BLOCKED, base.reason)
+            blocked = Result.NO_PATH if backing_out else MotionResult.BLOCKED
+            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE if stale else blocked, base.reason)
             return
         grid = self.local_grid
         if (grid is None or not fresh(grid.header.stamp, 1.5) or not fresh(self.scan_stamp, .5)
@@ -604,7 +642,11 @@ class NavigationServer:
         if not self.claim_motion(task, base) or base.nav_goal_id != task.authority_id:
             return
         if arrived:
-            self.begin_stop(task, Result.SUCCESS, "Target reached, confirming measured stop")
+            if backing_out:
+                self.begin_stop(task, Result.SUCCESS, "Spin recovery reversed, confirming measured stop",
+                                after_stop=self.resume_after_spin_backup)
+            else:
+                self.begin_stop(task, Result.SUCCESS, "Target reached, confirming measured stop")
             return
         try:
             with self.dispatch_lock:
@@ -612,7 +654,8 @@ class NavigationServer:
                     self.publish_return_velocity(task.authority_id, *controller.command())
                     task.phase = Feedback.NAVIGATING
                     aligning = task.motion_kind == DIRECT and controller.aligning
-                    task.reason = f"{task.motion_kind}: " + ("aligning to target" if aligning else "executing")
+                    task.reason = ("Backing out after a navigation spin" if backing_out else
+                                   f"{task.motion_kind}: " + ("aligning to target" if aligning else "executing"))
         except MotionPathError as exc:
             self.begin_stop(task, Result.NO_PATH, str(exc))
 
@@ -706,6 +749,7 @@ class NavigationServer:
                         task.owner, self.move_base.sent_at, task.drive_target.header.stamp)
                 if not task.preparation and self.last_velocity_goal == task.authority_id:
                     task.phase = Feedback.NAVIGATING
+                    self.watch_tracking(task)
             elif state == GoalStatus.SUCCEEDED:
                 code = Result.SUCCESS
                 if task.preparation and not self.geo.candidate_ready():
@@ -736,6 +780,54 @@ class NavigationServer:
         task.drive_target.header.stamp = rospy.Time.now()
         self.move_base.start(task.drive_target)
         task.move_sent = True
+
+    def watch_tracking(self, task):
+        odom = self.odom
+        if odom is None or not fresh(odom[0].stamp, .5):
+            task.spin_samples.clear()
+            return
+        if not observe_spin(task.spin_samples, odom[0].stamp.to_sec(), odom[1]):
+            return
+        if task.spin_attempted:
+            self.begin_stop(task, Result.NO_PATH, "Navigation spun again after backing out")
+            return
+        task.spin_attempted = True
+        task.spin_samples.clear()
+        self.begin_stop(task, Result.SUCCESS, "Navigation spin detected, confirming measured stop",
+                        after_stop=self.start_spin_backup)
+
+    def start_spin_backup(self, task, now):
+        odom, grid = self.odom, self.local_grid
+        if (odom is None or not fresh(odom[0].stamp, .5)
+                or grid is None or not fresh(grid.header.stamp, 1.5) or not fresh(self.scan_stamp, .5)):
+            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "Spin recovery requires fresh odometry and lidar")
+            return
+        occupancy = grid_occupancy(grid)
+        if occupancy is None or not swept_clear(odom[1], -1., 0., self.footprint, occupancy, .30):
+            self.finish(task, Result.NO_PATH, "Spin recovery rear corridor is not observed clear")
+            return
+        with self.dispatch_lock:
+            if self.admitted_goal != task.owner:
+                return
+            self.reset_private_motion(task)
+            task.phase, task.reason = Feedback.PLANNING, "Backing out after a navigation spin"
+            task.controller = BaseGo(odom[0].stamp.to_sec(), odom[1], -.28, .15, self.return_limits)
+            task.motion_stamp = odom[0].stamp
+            task.spin_backup_deadline = now + 5.
+
+    def resume_after_spin_backup(self, task, now):
+        with self.dispatch_lock:
+            if self.admitted_goal != task.owner:
+                return
+            controller = self.motion_measurement(task)
+            if controller is not None and task.motion_stamp > task.stop_stamp and controller.arrived():
+                self.reset_private_motion(task)
+                task.controller = None
+                task.phase, task.reason = Feedback.PLANNING, "Replanning after a navigation spin"
+                self.last_velocity_goal = ""
+                return
+        if now >= task.stop_deadline:
+            self.finish(task, Result.NO_PATH, "Spin recovery reverse was not confirmed at measured stop")
 
     def claim_motion(self, task, base):
         if task.grant is None:
@@ -850,18 +942,19 @@ class NavigationServer:
         return (call.done and call.error is None and
                 (call.value.accepted or call.value.reason == "goal has no navigation authority"))
 
-    def begin_stop(self, task, code, reason):
+    def begin_stop(self, task, code, reason, *, after_stop=None):
         if task.external_stop:
             return
         if task.stop_code == code and task.phase == Feedback.STOPPING:
             return
-        if task.return_path is not None or task.motion_kind:
+        if task.return_path is not None or task.motion_kind or task.controller is not None:
             with self.dispatch_lock:
                 if self.admitted_goal == task.owner:
                     self.publish_return_velocity(task.authority_id, 0., 0.)
         stopping = task.phase == Feedback.STOPPING
         self.release(task)
         task.stop_code, task.reason, task.phase = code, reason, Feedback.STOPPING
+        task.after_stop = after_stop
         task.stop_stamp = rospy.Time.now()
         task.stop_observed_at = None
         if not stopping or not task.motion_kind:
@@ -883,7 +976,7 @@ class NavigationServer:
         base = self.base if base is None else base
         if not self.observed_stop(task, base)[1]:
             return False
-        if ((task.calibration or task.preparation or task.return_path is not None)
+        if ((task.calibration or task.preparation or task.return_path is not None or task.after_stop is not None)
                 and (base.nav_goal_id or base.active_velocity_source != "zero")):
             return False
         if task.stop_call is None:
@@ -921,6 +1014,9 @@ class NavigationServer:
             return
         if task.stop_code != Result.SUCCESS:
             self.finish(task, task.stop_code, task.reason)
+            return
+        if task.after_stop is not None:
+            task.after_stop(task, now)
             return
         if task.motion_kind:
             self.confirm_motion(task, now)
@@ -1043,7 +1139,7 @@ class NavigationServer:
     def reset_private_motion(task):
         task.drive_target = task.grant = task.config = task.control_epoch = None
         task.stop_call = task.stop_stamp = task.stop_code = None
-        task.stop_observed_at = None
+        task.stop_observed_at = task.after_stop = None
         task.move_sent = task.velocity_armed = False
 
     def verify(self, task, now):
