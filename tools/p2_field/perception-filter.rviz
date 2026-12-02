@@ -1,0 +1,62 @@
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz/Grid
+      Name: Ground
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 20
+      Reference Frame: base_link
+    - Class: rviz/PointCloud2
+      Name: Original MID360
+      Enabled: true
+      Topic: /cloud_nav_debug/raw
+      Color Transformer: FlatColor
+      Color: 155; 165; 180
+      Alpha: 0.3
+      Style: Points
+      Size (Pixels): 2
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Name: Self returns removed
+      Enabled: true
+      Topic: /cloud_nav_debug/removed
+      Color Transformer: FlatColor
+      Color: 245; 105; 69
+      Style: Points
+      Size (Pixels): 4
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Name: Retained obstacle points
+      Enabled: true
+      Topic: /cloud_nav_debug/retained
+      Color Transformer: FlatColor
+      Color: 49; 210; 185
+      Style: Points
+      Size (Pixels): 3
+      Queue Size: 2
+    - Class: rviz/MarkerArray
+      Name: Physical filter boxes
+      Enabled: true
+      Marker Topic: /cloud_nav_debug/crop_boxes
+    - Class: rviz/Axes
+      Name: Lidar origin
+      Enabled: true
+      Reference Frame: laser_link
+      Length: 0.15
+      Radius: 0.012
+  Global Options:
+    Fixed Frame: base_link
+    Frame Rate: 18
+  Tools:
+    - Class: rviz/MoveCamera
+  Views:
+    Current:
+      Class: rviz/Orbit
+      Distance: 1.6
+      Pitch: 0.65
+      Yaw: 0.75
+      Focal Point:
+        X: 0.0
+        Y: 0.0
+        Z: 0.15

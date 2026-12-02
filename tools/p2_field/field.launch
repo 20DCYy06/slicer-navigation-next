@@ -1,6 +1,11 @@
 <launch>
   <arg name="outdoor" default="true"/>
   <arg name="local_obstacles" default="pointcloud"/>
+  <arg name="global_obstacles" default="scan"/>
+  <arg name="obstacle_cloud_topic" default="/cloud_nav_filtered"/>
+  <arg name="obstacle_clearing_topic" default=""/>
+  <arg name="perception_debug" default="false"/>
+  <arg name="perception_filter_config" default=""/>
   <arg name="estop_marker"/>
   <arg name="driver_mock" default="false"/>
   <arg name="replay" default="false"/>
@@ -10,10 +15,15 @@
   </include>
   <include unless="$(arg replay)" file="$(find slicer_bringup)/launch/field_localization.launch">
     <arg name="outdoor" value="$(arg outdoor)"/>
+    <arg name="perception_debug" value="$(arg perception_debug)"/>
+    <arg name="perception_filter_config" value="$(arg perception_filter_config)"/>
   </include>
   <include file="$(find slicer_navigation)/launch/navigation.launch">
     <arg name="enable_geographic" value="$(arg outdoor)"/>
     <arg name="enable_gnss_fusion" value="$(arg outdoor)"/>
     <arg name="local_obstacles" value="$(arg local_obstacles)"/>
+    <arg name="global_obstacles" value="$(arg global_obstacles)"/>
+    <arg name="obstacle_cloud_topic" value="$(arg obstacle_cloud_topic)"/>
+    <arg name="obstacle_clearing_topic" value="$(arg obstacle_clearing_topic)"/>
   </include>
 </launch>

@@ -31,7 +31,10 @@ DWA_DIAGNOSTIC_TOPICS = (f"{DWA}/cost_cloud", f"{DWA}/trajectory_cloud",
                          f"{DWA}/parameter_descriptions", "/rosout")
 PERCEPTION_TOPICS = (
     "/livox/lidar", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
-    "/scan", "/lio/odom", "/tf_static",
+    "/cloud_nav_clearing", "/cloud_nav_debug/raw", "/cloud_nav_debug/removed",
+    "/cloud_nav_debug/retained", "/cloud_nav_debug/crop_boxes",
+    "/scan", "/lio/odom", "/tf", "/tf_static",
+    f"{MOVE_BASE}/global_costmap/costmap", f"{MOVE_BASE}/local_costmap/costmap",
 )
 GUARD_TOPICS = (
     "/ugv/internal/guard_debug", "/ugv/internal/driver_status",

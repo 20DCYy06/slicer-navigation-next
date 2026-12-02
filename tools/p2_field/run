@@ -2,7 +2,7 @@
 set -eo pipefail
 
 release=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-port=15241
+port=${SLICER_P2_PORT:-15241}
 unset CMAKE_PREFIX_PATH PKG_CONFIG_PATH PYTHONPATH LD_LIBRARY_PATH LD_PRELOAD ROS_PACKAGE_PATH
 unset ROS_HOSTNAME ROS_NAMESPACE SLICER_SERVICE_RUN SLICER_AIR_GROUND_RUN
 source "$release/install/setup.bash"
@@ -11,7 +11,10 @@ export SLICER_RELEASE_MANIFEST="$release/release.json"
 export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
 export SLICER_RUN_DIR="${SLICER_RUN_DIR:-$HOME/.local/share/slicer/p2-static}"
 
-mode=${1:-pointcloud}
+unified_node="$release/install/lib/slicer_perception/unified_obstacle_cloud.py"
+default_mode=pointcloud
+if [[ -x "$unified_node" ]]; then default_mode=unified; fi
+mode=${1:-$default_mode}
 if (( $# )); then shift; fi
 case "$mode" in
     ui)
@@ -20,7 +23,28 @@ case "$mode" in
     rviz)
         exec rosrun rviz rviz -d "$release/local-obstacles.rviz" "$@"
         ;;
-    scan|finite|pointcloud)
+    rviz-filter)
+        exec rosrun rviz rviz -d "$release/perception-filter.rviz" "$@"
+        ;;
+    record-filter)
+        exec "$SLICER_RECORD_RUN" --perception-snapshot "$@"
+        ;;
+    replay-filter)
+        if [[ ! -x "$unified_node" || $# != 2 || ! -f $1 || ! -f $2 ]]; then
+            printf 'Usage: ./run replay-filter BAG FILTER_YAML\n' >&2
+            exit 2
+        fi
+        exec roslaunch -p "$port" "$release/perception-replay.launch" \
+            bag:="$(realpath "$1")" filter_config:="$(realpath "$2")"
+        ;;
+    scan|finite|pointcloud|global-cloud|unified)
+        if [[ -x "$unified_node" && $mode != unified ]]; then
+            printf 'This release uses split observation sources. Run ./run unified.\n' >&2
+            exit 2
+        elif [[ ! -x "$unified_node" && $mode == unified ]]; then
+            printf 'This release contains the legacy perception chain. Run ./run global-cloud.\n' >&2
+            exit 2
+        fi
         if [[ -n $(ss -H -ltn "sport = :$port") ]]; then
             printf 'ROS %s is already in use. Stop the earlier P2 launch first.\n' "$port" >&2
             exit 1
@@ -29,18 +53,37 @@ case "$mode" in
             printf 'C30D serial is missing or in use. Check the device and stop the other chassis session.\n' >&2
             exit 1
         fi
-        if (( $# )) && [[ $# -ne 1 || $1 != outdoor:=true && $1 != outdoor:=false ]]; then
-            printf 'Usage: ./run %s [outdoor:=true|outdoor:=false]\n' "$mode" >&2
-            exit 2
-        fi
+        for option in "$@"; do
+            case "$option" in
+                outdoor:=true|outdoor:=false) ;;
+                perception_filter_config:=/*)
+                    if [[ $mode != unified || ! -r ${option#*=} ]]; then
+                        printf 'Provide a readable unified filter YAML.\n' >&2
+                        exit 2
+                    fi
+                    ;;
+                *) printf 'Unknown launch option: %s\n' "$option" >&2; exit 2 ;;
+            esac
+        done
+        case "$mode" in
+            global-cloud)
+                profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud)
+                ;;
+            unified)
+                profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud
+                         obstacle_clearing_topic:=/cloud_nav_clearing
+                         perception_debug:=true)
+                ;;
+            *) profile=(local_obstacles:="$mode") ;;
+        esac
         state=$(mktemp -d /tmp/slicer-p2-hold-XXXXXX)
         touch "$state/estop"
         printf 'P2 %s on ROS %s, chassis starts in Hold.\n' "$mode" "$port"
-        exec roslaunch -p "$port" "$release/field.launch" local_obstacles:="$mode" \
+        exec roslaunch -p "$port" "$release/field.launch" "${profile[@]}" \
             estop_marker:="$state/estop" "$@"
         ;;
     *)
-        printf 'Usage: ./run {pointcloud|finite|scan|ui|rviz}\n' >&2
+        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|ui|rviz|rviz-filter|record-filter|replay-filter}\n' >&2
         exit 2
         ;;
 esac
