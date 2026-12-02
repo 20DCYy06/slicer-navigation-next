@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Project one MID360 observation into marking, clearing, and compatibility scans."""
+from collections import deque
 import math
 from typing import NamedTuple, Optional
 
@@ -266,7 +267,13 @@ def main():
     def lookup(target, source, stamp):
         return tf_buffer.lookup_transform(target, source, stamp, rospy.Duration(.15))
 
-    def process(packet):
+    pending = deque(maxlen=2)
+
+    def process_pending(_event):
+        try:
+            packet = pending.popleft()
+        except IndexError:
+            return
         try:
             observation = projector.packet(packet, lookup, diagnostic=debug)
         except (tf2_ros.TransformException, ValueError) as err:
@@ -288,8 +295,11 @@ def main():
             retained.publish(mark_cloud)
             boxes.publish(projector.markers(stamp))
 
-    subscriber = rospy.Subscriber('/livox/lidar', CustomMsg, process, queue_size=1,
+    # TF for the end of a sweep may arrive after the next receive callback.
+    # Keep network ingestion independent of the worker's TF wait and projection.
+    subscriber = rospy.Subscriber('/livox/lidar', CustomMsg, pending.append, queue_size=1,
                                   buff_size=1 << 20, tcp_nodelay=True)
+    worker = rospy.Timer(rospy.Duration(.01), process_pending, reset=True)
     rospy.spin()
 
 
