@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Project one MID360 observation into marking, clearing, and compatibility scans."""
 import math
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 import rospy
 from geometry_msgs.msg import Point
-from sensor_msgs import point_cloud2
-from sensor_msgs.msg import LaserScan, PointCloud2
+from sensor_msgs.msg import LaserScan, PointCloud2, PointField
 from std_msgs.msg import Header
 import tf2_ros
 from visualization_msgs.msg import Marker, MarkerArray
@@ -17,6 +16,9 @@ import yaml
 LIDAR_FRAME = 'laser_link'
 BASE_FRAME = 'base_link'
 MOTION_FRAME = 'odom'
+XYZ_FIELDS = [PointField(name=axis, offset=4*index, datatype=PointField.FLOAT32, count=1)
+              for index, axis in enumerate('xyz')]
+VOXEL_KEY_DTYPE = np.dtype([(axis, np.int64) for axis in 'xyz'])
 
 
 def rotate(points, quaternion):
@@ -60,8 +62,8 @@ def transform_pose(stamped):
 
 
 class ProjectedScan(NamedTuple):
-    raw: np.ndarray
-    removed: np.ndarray
+    raw: Optional[np.ndarray]
+    removed: Optional[np.ndarray]
     marking: np.ndarray
     clearing: np.ndarray
     scan: np.ndarray
@@ -97,7 +99,10 @@ def voxel_mask(config):
 
 
 def make_cloud(stamp, points):
-    return point_cloud2.create_cloud_xyz32(Header(stamp=stamp, frame_id=LIDAR_FRAME), points)
+    packed = np.ascontiguousarray(points, dtype='<f4')
+    return PointCloud2(header=Header(stamp=stamp, frame_id=LIDAR_FRAME), height=1, width=len(packed),
+                       fields=XYZ_FIELDS, is_bigendian=False, point_step=12, row_step=12*len(packed),
+                       is_dense=False, data=packed.tobytes())
 
 
 class UnifiedProjector:
@@ -105,6 +110,10 @@ class UnifiedProjector:
         self.scan = scan
         self.boxes = crop_boxes(config)
         self.voxel_resolution, self.voxels = voxel_mask(config)
+        if self.voxels:
+            cells = np.asarray(sorted(self.voxels), dtype=np.int64)
+            self.voxel_bounds = (cells.min(axis=0), cells.max(axis=0))
+            self.sorted_voxel_keys = cells.view(VOXEL_KEY_DTYPE).ravel()
         self.origin_tolerance = float(config.get('clearing_origin_tolerance_m', .005))
         self.scan_lines = int(scan_lines)
         if not math.isfinite(self.origin_tolerance) or self.origin_tolerance < 0 or self.scan_lines <= 0:
@@ -138,7 +147,21 @@ class UnifiedProjector:
         visible = winner[publishable[winner]]
         return visible, sectors[visible], distance[visible]
 
-    def project(self, records, mount, first, last, duration_ns):
+    def mask_voxels(self, positions):
+        masked = np.zeros(len(positions), dtype=bool)
+        if not self.voxels:
+            return masked
+        indices = np.floor(positions / self.voxel_resolution)
+        low, high = self.voxel_bounds
+        nearby = np.all((indices >= low) & (indices <= high), axis=1)
+        query = indices[nearby].astype(np.int64).view(VOXEL_KEY_DTYPE).ravel()
+        matches = np.searchsorted(self.sorted_voxel_keys, query)
+        # Candidates above every configured key are clamped for safe comparison.
+        matches = np.minimum(matches, len(self.sorted_voxel_keys) - 1)
+        masked[nearby] = self.sorted_voxel_keys[matches] == query
+        return masked
+
+    def project(self, records, mount, first, last, duration_ns, diagnostic=True):
         xyz = records[:, :3]
         positioned = np.isfinite(xyz).all(axis=1) & np.any(xyz != 0, axis=1)
         valid = records[positioned]
@@ -151,8 +174,7 @@ class UnifiedProjector:
         for _, low, high in self.boxes:
             cropped |= np.all((acquired_base >= low) & (acquired_base < high), axis=1)
         if self.voxels:
-            indices = np.floor(acquired_base / self.voxel_resolution).astype(int)
-            cropped |= np.fromiter((tuple(index) in self.voxels for index in indices), bool, len(indices))
+            cropped |= self.mask_voxels(acquired_base)
 
         fractions = valid[:, 3] / duration_ns if duration_ns else np.zeros(len(points))
         aligned = deskew(points, fractions, first, last)
@@ -170,10 +192,11 @@ class UnifiedProjector:
         _, bins, ranges = self.foremost(reference_base, retained)
         scan = np.full(self.bin_count, np.nan)
         scan[bins] = ranges
-        return ProjectedScan(aligned, aligned[cropped], aligned[retained], aligned[clearing],
+        raw, removed = (aligned, aligned[cropped]) if diagnostic else (None, None)
+        return ProjectedScan(raw, removed, aligned[retained], aligned[clearing],
                              scan, duration_ns*1e-9 or self.scan['scan_time'])
 
-    def packet(self, message, lookup):
+    def packet(self, message, lookup, diagnostic=True):
         header = message.header
         if header.frame_id != LIDAR_FRAME or header.stamp.is_zero() or not message.points:
             return None
@@ -183,7 +206,7 @@ class UnifiedProjector:
         mount = transform_pose(lookup(BASE_FRAME, LIDAR_FRAME, header.stamp))
         first = transform_pose(lookup(MOTION_FRAME, LIDAR_FRAME, header.stamp))
         last = transform_pose(lookup(MOTION_FRAME, LIDAR_FRAME, end)) if duration_ns else first
-        return end, self.project(records, mount, first, last, duration_ns)
+        return end, self.project(records, mount, first, last, duration_ns, diagnostic=diagnostic)
 
     def make_scan(self, stamp, ranges, scan_time, front=False):
         if front:
@@ -245,7 +268,7 @@ def main():
 
     def process(packet):
         try:
-            observation = projector.packet(packet, lookup)
+            observation = projector.packet(packet, lookup, diagnostic=debug)
         except (tf2_ros.TransformException, ValueError) as err:
             rospy.logwarn_throttle(5, 'Navigation cloud skipped: %s', err)
             return

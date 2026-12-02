@@ -145,6 +145,34 @@ class UnifiedPerceptionTest(unittest.TestCase):
         p = self.node.UnifiedProjector(self.scan, profile, 4)
         self.assertFalse(p.boxes or p.voxels)
 
+    def test_debug_disabled_keeps_marking_clearing_and_scan(self):
+        records = np.asarray([observed(.03, z=-.035), observed(.50), observed(.45, y=.12)])
+        debug = self.project.project(records, self.mount, self.origin, self.origin, 0)
+        regular = self.project.project(records, self.mount, self.origin, self.origin, 0, diagnostic=False)
+        self.assertIsNone(regular.raw)
+        self.assertIsNone(regular.removed)
+        for key in ('marking', 'clearing', 'scan'):
+            np.testing.assert_array_equal(getattr(regular, key), getattr(debug, key))
+
+    def test_xyz32_matches_stock_pointcloud_wire_layout(self):
+        stamp = rospy.Time(123)
+        for pts in (np.asarray([[.123456789, -.08, 3.5], [3.0, 2.4, -.11]]), np.empty((0, 3))):
+            with self.subTest(pts=pts.tolist()):
+                old = point_cloud2.create_cloud_xyz32(Header(stamp=stamp, frame_id='laser_link'), pts)
+                new = self.node.make_cloud(stamp, pts)
+                for field in ('header', 'height', 'width', 'fields', 'is_bigendian', 'point_step',
+                              'row_step', 'is_dense', 'data'):
+                    self.assertEqual(getattr(new, field), getattr(old, field), field)
+
+    def test_vector_voxel_matching_agrees_with_floor_tuple_reference(self):
+        cells = [[-4, -2, 7], [-2, 0, 8], [0, 3, 9], [5, -1, 7]]
+        p = self.node.UnifiedProjector(self.scan, dict(voxel_mask=dict(resolution=.02, cells=cells)), 4)
+        rng = np.random.default_rng(105)
+        positions = rng.uniform([-.14,-.12,.12], [.18,.12,.22], (1000,3))
+        positions = np.vstack((positions, (np.asarray(cells)+.5)*.02))
+        old = [tuple(i) in p.voxels for i in np.floor(positions/.02).astype(int)]
+        np.testing.assert_array_equal(p.mask_voxels(positions), old)
+
     def test_invalid_crop_box_cannot_start(self):
         self.cfg['crop_boxes'][0]['max'][2] = -1
         with self.assertRaisesRegex(ValueError, 'crop box'):
