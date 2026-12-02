@@ -2,6 +2,7 @@
   <arg name="start_move_base" default="true"/>
   <arg name="enable_geographic" default="false"/>
   <arg name="enable_gnss_fusion" default="false"/>
+  <arg name="dwa_diagnostics" default="false"/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
@@ -10,6 +11,8 @@
       <remap from="~latch_xy_goal_tolerance" to="~DWAPlannerROS/latch_xy_goal_tolerance"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/planner.yaml"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <param if="$(arg dwa_diagnostics)" name="DWAPlannerROS/publish_cost_grid_pc" value="true"/>
+      <param if="$(arg dwa_diagnostics)" name="DWAPlannerROS/publish_traj_pc" value="true"/>
     </node>
     <node if="$(arg start_move_base)" pkg="topic_tools" type="relay" name="operator_map"
           args="/ugv/internal/move_base/global_costmap/costmap /ugv/display/map">

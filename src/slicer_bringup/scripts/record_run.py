@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 
+MOVE_BASE = "/ugv/internal/move_base"
+DWA = f"{MOVE_BASE}/DWAPlannerROS"
 TOPICS = (
     "/ugv/navigate/goal", "/ugv/navigate/cancel", "/ugv/navigate/feedback",
     "/ugv/navigate/result", "/ugv/navigate/status", "/ugv/status",
@@ -17,13 +19,16 @@ TOPICS = (
     "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom",
     "/odom", "/odometry/global", "/lio/odom", "/tf", "/tf_static",
     "/gnss/fix", "/gnss/fix_quality", "/gnss/nmea", "/ugv/localization/gnss_xy",
-    "/ugv/internal/move_base/DWAPlannerROS/command",
+    f"{DWA}/command", f"{DWA}/global_plan", f"{DWA}/local_plan",
+    f"{DWA}/parameter_updates", f"{MOVE_BASE}/status",
     "/ugv/cmd_vel/mission", "/ugv/internal/nav_velocity", "/ugv/internal/move_base/unrouted_cmd_vel",
     "/ugv/internal/body_velocity", "/ugv/internal/mcu_feedback", "/scan",
     "/ugv/internal/move_base/global_costmap/costmap",
     "/ugv/internal/move_base/local_costmap/costmap",
     "/ugv/internal/move_base/plan", "/map",
 )
+DWA_DIAGNOSTIC_TOPICS = (f"{DWA}/cost_cloud", f"{DWA}/trajectory_cloud",
+                         f"{DWA}/parameter_descriptions")
 PERCEPTION_TOPICS = (
     "/livox/lidar", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
     "/scan", "/lio/odom", "/tf_static",
@@ -43,6 +48,8 @@ def main():
                       help="record eight seconds of perception and lidar odometry")
     mode.add_argument("--guard", action="store_true",
                       help="record Guard decisions, commands and measured chassis motion")
+    mode.add_argument("--dwa-diagnostics", action="store_true",
+                      help="record 15 seconds with native DWA diagnostic topics if published")
     args = parser.parse_args()
     started = datetime.now(timezone.utc)
     run = Path(args.output).expanduser().resolve() / started.strftime("%Y%m%dT%H%M%S.%fZ")
@@ -50,13 +57,12 @@ def main():
     identity = json.loads(Path(args.manifest).read_text()) if args.manifest else {
         "verification": "development run, no release manifest"
     }
-    # Keep this scoped to noncredential motion parameters.
-    config = subprocess.run(
-        ["rosparam", "get", "/ugv/motion"], capture_output=True, timeout=5, check=False,
-    )
-    if config.returncode == 0:
-        (run / "motion.yaml").write_bytes(config.stdout)
-        identity["motion_sha256"] = hashlib.sha256(config.stdout).hexdigest()
+    for name, path in (("motion", "/ugv/motion"), ("dwa", DWA),
+                       ("move_base_controller_frequency", f"{MOVE_BASE}/controller_frequency")):
+        config = subprocess.run(["rosparam", "get", path], capture_output=True, timeout=5, check=False)
+        if config.returncode == 0:
+            (run / f"{name}.yaml").write_bytes(config.stdout)
+            identity[f"{name}_sha256"] = hashlib.sha256(config.stdout).hexdigest()
     identity["record_started_utc"] = started.isoformat()
     (run / "run.json").write_text(json.dumps(identity, indent=2) + "\n")
     if args.perception_snapshot:
@@ -69,9 +75,13 @@ def main():
         topics = list(TOPICS)
         if args.guard:
             topics.extend(GUARD_TOPICS)
+        if args.dwa_diagnostics:
+            bag = "dwa-diagnostics.bag"
+            flags = ["--duration=15"]
+            topics.extend(DWA_DIAGNOSTIC_TOPICS)
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
-                      if topic.startswith("/ugv/internal/move_base/")
+                      if topic.startswith(f"{MOVE_BASE}/")
                       and topic.endswith(("/plan", "/smoothing_status")))
     print(run, flush=True)
     os.execvp("rosbag", ["rosbag", "record", "-O", str(run / bag), *flags, *dict.fromkeys(topics)])
