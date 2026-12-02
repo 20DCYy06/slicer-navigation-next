@@ -82,6 +82,12 @@ def read_yaml(relative):
         return yaml.safe_load(stream)
 
 
+def baseline_perception_config(name):
+    source = subprocess.check_output(
+        ['git', 'show', f'3b48553:src/slicer_perception/config/{name}'], cwd=ROOT, text=True)
+    return yaml.safe_load(source)
+
+
 def occupancy_parameters(base, profile, scan_settings):
     cfg = deepcopy(base)
     topic, data_type, inf = PROFILES[profile]
@@ -94,8 +100,8 @@ def occupancy_parameters(base, profile, scan_settings):
 
 
 def parse_recording(args):
-    settings = read_yaml('src/slicer_perception/config/scan.yaml')
-    own = read_yaml('src/slicer_perception/config/self_filter.yaml')
+    settings = baseline_perception_config('scan.yaml')
+    own = baseline_perception_config('self_filter.yaml')
     lio = read_yaml('src/slicer_localization/config/lio.yaml')['preprocess']
     events, poses, original_grids = [], [], []
     cloud_entries, raw_entries, mounts, fixed_tf = [], [], {}, {}
@@ -333,7 +339,7 @@ def main():
         motion = yaml.safe_load(source)
     cfg['footprint'] = motion['footprint']
     limits = MotionLimits(motion)
-    scan = read_yaml('src/slicer_perception/config/scan.yaml')
+    scan = baseline_perception_config('scan.yaml')
     parameters = {profile: occupancy_parameters(cfg, profile, scan) for profile in profiles}
     footprint = np.array(motion['footprint'])
     print('profiles:', profiles, 'missing inputs:', unavailable, flush=True)

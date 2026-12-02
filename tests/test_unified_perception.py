@@ -1,0 +1,155 @@
+"""Exercise one crop/projection path and its marking, clearing and compatibility outputs."""
+import importlib.util
+import math
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+import rospy
+from geometry_msgs.msg import TransformStamped
+from sensor_msgs import point_cloud2
+from std_msgs.msg import Header
+from tf.transformations import quaternion_from_euler
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'src/slicer_perception/scripts/unified_obstacle_cloud.py'
+CONFIG = ROOT / 'src/slicer_perception/config'
+
+
+def pose(x=0., y=0., z=0., yaw=0.):
+    return np.array([x, y, z]), quaternion_from_euler(0., 0., yaw)
+
+
+def observed(x, y=0., z=.065, offset=0, tag=0x10, line=0):
+    return [x, y, z, offset, tag, line]
+
+
+class UnifiedPerceptionTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(SCRIPT.exists(), 'Unified perception node is missing')
+        spec = importlib.util.spec_from_file_location('unified_obstacle_cloud', SCRIPT)
+        self.node = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.node)
+        self.scan = yaml.safe_load((CONFIG / 'scan.yaml').read_text())
+        self.cfg = yaml.safe_load((CONFIG / 'unified_filter.yaml').read_text())
+        self.cfg['crop_boxes'] = [
+            dict(name='chassis_fixture', min=[-.125, -.113, 0.], max=[.110, .113, .115]),
+            dict(name='arm_fixture', min=[-.10, -.11, .23], max=[.17, .11, .50]),
+        ]
+        self.project = self.node.UnifiedProjector(self.scan, self.cfg, 4)
+        self.mount = pose(.060, 0., .115)
+        self.origin = pose(.060, 0., .115)
+
+    def points(self, *samples, last=None, duration=0):
+        return self.project.project(np.asarray(samples), self.mount, self.origin,
+                                    self.origin if last is None else last, duration)
+
+    def test_self_cropped_near_return_never_opens_far_ray(self):
+        p = self.points(observed(.03, z=-.035), observed(.50))
+        self.assertEqual(len(p.removed), 1)
+        self.assertEqual(len(p.marking), 1)
+        self.assertEqual(len(p.clearing), 0)
+        self.assertTrue(np.isnan(p.scan).all())
+
+    def test_same_azimuth_only_first_finite_return_clears(self):
+        p = self.points(observed(.21), observed(.55, z=.20), observed(.42, y=.11))
+        self.assertEqual(len(p.marking), 3)
+        self.assertEqual(len(p.clearing), 2)
+        self.assertAlmostEqual(p.clearing[0, 0], .21)
+        np.testing.assert_allclose(sorted(p.scan[np.isfinite(p.scan)]),
+                                   sorted([.27, math.hypot(.48, .11)]))
+
+    def test_unknown_tag_finite_near_return_cannot_clear_behind_it(self):
+        p = self.points(observed(.22, tag=0x20), observed(.50), observed(0., z=0.), observed(float('nan')))
+        self.assertEqual(len(p.raw), 2)
+        self.assertEqual(len(p.marking), 1)
+        self.assertEqual(len(p.clearing), 0)
+        self.assertTrue(np.isnan(p.scan).all())
+
+    def test_crop_boxes_are_bounded_in_three_dimensions(self):
+        p = self.points(observed(.03, z=-.035), observed(.03, z=.035), observed(.08, z=.18),
+                        observed(.08, z=.47), observed(.18, z=.05))
+        # Chassis z=.08 and arm z=.295 are cropped. Exterior x=.24 and the
+        # lower z=.15 point above the provisional chassis box survive.
+        self.assertEqual(len(p.removed), 2)
+        self.assertEqual(len(p.marking), 2)
+        np.testing.assert_allclose(p.marking[:, 0], [.03, .18])
+
+    def test_motion_aligns_endpoint_but_does_not_move_an_old_ray_origin(self):
+        p = self.points(observed(.30), observed(.42, y=.12, offset=100_000_000),
+                        last=pose(.080, 0., .115), duration=100_000_000)
+        np.testing.assert_allclose(p.marking[0], [.28, 0., .065], atol=1e-10)
+        self.assertEqual(len(p.clearing), 1)
+        np.testing.assert_allclose(p.clearing[0], [.42, .12, .065], atol=1e-10)
+        self.assertEqual(np.isfinite(p.scan).sum(), 2)
+
+    def test_frame_end_stamps_physical_clouds_and_compatibility_scans(self):
+        start = rospy.Time(123, 400_000_000)
+        end = start + rospy.Duration(0, 98_000_000)
+        packet = SimpleNamespace(header=Header(stamp=start, frame_id='laser_link'), points=[
+            SimpleNamespace(**dict(zip(('x','y','z','offset_time','tag','line'), sample)))
+            for sample in (observed(.25), observed(-.40, offset=98_000_000))
+        ])
+
+        def lookup(target, source, stamp):
+            self.assertEqual(source, 'laser_link')
+            self.assertIn(stamp, (start, end))
+            xyz, q = self.mount if target == 'base_link' else self.origin
+            t = TransformStamped()
+            t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = xyz
+            t.transform.rotation.x, t.transform.rotation.y, t.transform.rotation.z, t.transform.rotation.w = q
+            return t
+
+        stamp, data = self.project.packet(packet, lookup)
+        self.assertEqual(stamp, end)
+        cloud = self.node.make_cloud(stamp, data.marking)
+        scan = self.project.make_scan(stamp, data.scan, .098)
+        front = self.project.make_scan(stamp, data.scan, .098, front=True)
+        self.assertEqual((cloud.header.frame_id, cloud.header.stamp), ('laser_link', end))
+        self.assertEqual((scan.header.frame_id, scan.header.stamp), ('base_link', end))
+        self.assertEqual((front.header.frame_id, front.header.stamp), ('base_link', end))
+        self.assertEqual(np.isfinite(scan.ranges).sum(), 2)
+        self.assertEqual(np.isfinite(front.ranges).sum(), 1)
+        self.assertEqual(len(list(point_cloud2.read_points(cloud))), 2)
+
+    def test_voxel_indices_use_floor_in_base_frame_and_visualize_same_cell(self):
+        from visualization_msgs.msg import Marker
+
+        config = dict(voxel_mask=dict(resolution=.02, cells=[[-3, 3, 8]]))
+        p = self.node.UnifiedProjector(self.scan, config, 4)
+        points = np.asarray([observed(-.101, y=.070, z=.055), observed(-.099, y=.070, z=.055)])
+        frame = p.project(points, self.mount, self.origin, self.origin, 0)
+        self.assertEqual(len(frame.removed), 1)
+        self.assertEqual(len(frame.marking), 1)
+        np.testing.assert_allclose(frame.removed[0], [-.101, .070, .055])
+        marker = p.markers(rospy.Time(123)).markers[0]
+        self.assertEqual(marker.type, Marker.CUBE_LIST)
+        self.assertEqual(marker.header.frame_id, 'base_link')
+        self.assertEqual(marker.scale.x, .02)
+        xyz = marker.points[0]
+        np.testing.assert_allclose([xyz.x, xyz.y, xyz.z], [-.05, .07, .17])
+
+    def test_crop_box_max_is_open_at_the_next_cell_boundary(self):
+        config = dict(crop_boxes=[dict(name='calibrated', min=[-.01, .06, .10], max=[0., .08, .20])])
+        p = self.node.UnifiedProjector(self.scan, config, 4)
+        points = np.asarray([observed(-.061, y=.070), observed(-.06, y=.070)])
+        frame = p.project(points, self.mount, self.origin, self.origin, 0)
+        self.assertEqual(len(frame.removed), 1)
+        np.testing.assert_allclose(frame.marking[0], [-.06, .070, .065])
+
+    def test_default_profile_does_not_assume_self_geometry(self):
+        profile = yaml.safe_load((CONFIG / 'unified_filter.yaml').read_text())
+        p = self.node.UnifiedProjector(self.scan, profile, 4)
+        self.assertFalse(p.boxes or p.voxels)
+
+    def test_invalid_crop_box_cannot_start(self):
+        self.cfg['crop_boxes'][0]['max'][2] = -1
+        with self.assertRaisesRegex(ValueError, 'crop box'):
+            self.node.UnifiedProjector(self.scan, self.cfg, 4)
+
+
+if __name__ == '__main__':
+    unittest.main()

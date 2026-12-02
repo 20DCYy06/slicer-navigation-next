@@ -1,6 +1,6 @@
 # P2 感知离线对照
 
-以发布源码 `5ce5791` 的局部 Costmap、原生 Noetic `ObstacleLayer` 和录包对应的车体足迹为共同基线。每组从空图开始，以 1× 速度重放该录包的 TF 与选定观测。入口自行启动随机回环 ROS Master，只启动 Costmap、TF 播放和采集进程。
+以发布源码 `5ce5791` 的局部 Costmap、原生 Noetic `ObstacleLayer` 和录包对应的车体足迹为共同基线。旧扫描和自滤参数从 `3b48553` 的 Git 历史加载。每组从空图开始，以 1× 速度重放该录包的 TF 与选定观测。入口自行启动随机回环 ROS Master，只启动 Costmap、TF 播放和采集进程。
 
 | Profile | 输入 | 局部层设置 |
 | --- | --- | --- |
