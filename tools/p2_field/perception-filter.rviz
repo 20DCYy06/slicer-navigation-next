@@ -36,7 +36,7 @@ Visualization Manager:
       Size (Pixels): 3
       Queue Size: 2
     - Class: rviz/MarkerArray
-      Name: Physical filter boxes
+      Name: Self-filter regions
       Enabled: true
       Marker Topic: /cloud_nav_debug/crop_boxes
     - Class: rviz/Axes

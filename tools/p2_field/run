@@ -53,6 +53,7 @@ case "$mode" in
             printf 'C30D serial is missing or in use. Check the device and stop the other chassis session.\n' >&2
             exit 1
         fi
+        explicit_filter=false
         for option in "$@"; do
             case "$option" in
                 outdoor:=true|outdoor:=false) ;;
@@ -61,6 +62,7 @@ case "$mode" in
                         printf 'Provide a readable unified filter YAML.\n' >&2
                         exit 2
                     fi
+                    explicit_filter=true
                     ;;
                 *) printf 'Unknown launch option: %s\n' "$option" >&2; exit 2 ;;
             esac
@@ -73,6 +75,14 @@ case "$mode" in
                 profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud
                          obstacle_clearing_topic:=/cloud_nav_clearing
                          perception_debug:=true)
+                if ! "$explicit_filter"; then
+                    filter="$release/calibration/self-voxels.yaml"
+                    if [[ ! -r "$filter" ]]; then
+                        printf 'Missing fitted self-filter YAML; supply perception_filter_config:=/absolute/path.\n' >&2
+                        exit 2
+                    fi
+                    profile+=(perception_filter_config:="$filter")
+                fi
                 ;;
             *) profile=(local_obstacles:="$mode") ;;
         esac
