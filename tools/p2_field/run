@@ -94,7 +94,6 @@ case "$mode" in
         printf 'P2 %s on ROS %s, chassis starts in Hold.\n' "$mode" "$port"
         if [[ $mode == brake ]]; then
             exec roslaunch -p "$port" slicer_bringup guard_field.launch driver_mock:=false \
-                local_obstacles:=pointcloud obstacle_clearing_topic:=/cloud_nav_clearing \
                 "${field_options[@]}" estop_marker:="$state/estop" "${options[@]}"
         fi
         exec roslaunch -p "$port" slicer_bringup ugv_field.launch perception_debug:=true \
