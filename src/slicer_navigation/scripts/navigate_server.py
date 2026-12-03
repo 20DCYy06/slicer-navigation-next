@@ -36,7 +36,7 @@ from slicer_navigation.move_base_adapter import MOVE_BASE, MoveBaseAdapter, Seri
 from slicer_navigation.msg import PlannerVelocity
 from slicer_navigation.observed_space import grid_cell, grid_occupancy, preparation_candidate
 from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError
-from slicer_navigation.rtk_return import AlignmentReturn, OdomTrace
+from slicer_navigation.rtk_return import AlignmentReturn, OdomTrace, return_min_clearance_m
 
 
 @dataclass
@@ -131,6 +131,7 @@ class NavigationServer:
         motion = rospy.get_param("/ugv/motion")
         self.footprint = motion["footprint"]
         self.return_limits = MotionLimits(motion)
+        self.return_min_clearance_m = return_min_clearance_m(motion)
         return_max = float(motion.get("calibration_return_max_linear_mps", .50))
         if not math.isfinite(return_max) or return_max <= 0.:
             raise ValueError("calibration_return_max_linear_mps must be finite and positive")
@@ -991,7 +992,7 @@ class NavigationServer:
             if trace is None:
                 raise ValueError("No measured preparation path is available for return")
             trace.record(stamp, pose)
-            route = AlignmentReturn(trace)
+            route = AlignmentReturn(trace, self.return_min_clearance_m)
         except ValueError as exc:
             self.finish(task, Result.LOCALIZATION_UNAVAILABLE, str(exc))
             return

@@ -21,19 +21,6 @@ GlobalPlanner:
   default_tolerance: 0.0
   orientation_mode: 1
   orientation_window_size: 2
-  task_side_hysteresis: true
-  smoothing:
-    observed_prefix: true
-  continuity_cost:
-    enabled: true
-    weight: 4.0
-    decay_length_m: 2.0
-    obstacle_weight: 0.70
-    obstacle_soft_radius_m: 0.45
-    deviation_cap_m: 1.0
-    min_body_clearance_m: 0.30  # Clearance outside the unpadded body.
-    tracking_reserve_m: 0.10
-    rejoin_distance_m: 0.30
 DWAPlannerROS:
   odom_topic: /odom
   min_vel_x: 0.0

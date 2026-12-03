@@ -4,7 +4,7 @@ import unittest
 import rospy
 
 from slicer_base.motion_guard import MotionLimits
-from slicer_navigation.rtk_return import AlignmentReturn, OdomTrace
+from slicer_navigation.rtk_return import AlignmentReturn, OdomTrace, return_min_clearance_m
 
 
 FOOTPRINT = ((-.145, -.14), (.2, -.14), (.2, .14), (-.145, .14))
@@ -20,12 +20,12 @@ def occupancy(cell=lambda _x, _y: 0):
 
 
 class CalibrationReturnTest(unittest.TestCase):
-    def route(self, y=lambda _x: 0., initial_yaw=0.):
+    def route(self, y=lambda _x: 0., initial_yaw=0., motion=None):
         trace = OdomTrace(rospy.Time.from_sec(1.0), (0.0, y(0.0), initial_yaw))
         for sample in range(1, 16):
             x = sample * .1
             trace.record(rospy.Time.from_sec(1 + sample * .2), (x, y(x), 0.))
-        return AlignmentReturn(trace)
+        return AlignmentReturn(trace, return_min_clearance_m(motion or {}))
 
     def test_straight_return_is_reverse_and_brakes_before_start(self):
         route, grid = self.route(), occupancy()
@@ -70,6 +70,27 @@ class CalibrationReturnTest(unittest.TestCase):
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, "observed clear"):
                 blocked = occupancy(lambda x, y: state if 1.07 < x < 1.20 and abs(y) < .15 else 0)
                 self.route().command((1.5, 0., 0.), 0., blocked, LIMITS, .5)
+
+    def test_reverse_clearance_reads_new_config_and_legacy_override(self):
+        self.assertEqual(return_min_clearance_m({}), .40)
+        self.assertEqual(return_min_clearance_m({"guard_hard_stop_m": .15}), .15)
+        self.assertEqual(return_min_clearance_m({"rtk_return": {"min_clearance_m": .15}}), .15)
+        self.assertEqual(return_min_clearance_m({
+            "guard_hard_stop_m": .40, "rtk_return": {"min_clearance_m": .15}}), .15)
+        for invalid in (0., -.15, float("nan"), float("inf")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "min_clearance_m"):
+                return_min_clearance_m({"rtk_return": {"min_clearance_m": invalid}})
+
+    def test_return_sweep_uses_configured_clearance_and_physical_braking(self):
+        pose = (1.5, 0., 0.)
+        blocked = occupancy(lambda x, y: 100 if 1.07 < x < 1.18 and abs(y) < .15 else 0.)
+        with self.assertRaisesRegex(ValueError, "observed clear"):
+            self.route().command(pose, 0., blocked, LIMITS, .05)
+        for motion in ({"rtk_return": {"min_clearance_m": .15}}, {"guard_hard_stop_m": .15}):
+            with self.subTest(motion=motion):
+                self.assertEqual(self.route(motion=motion).command(pose, 0., blocked, LIMITS, .05), (-.05, 0.))
+                with self.assertRaisesRegex(ValueError, "observed clear"):
+                    self.route(motion=motion).command(pose, .45, blocked, LIMITS, .05)
 
     def test_outside_recorded_track_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "recorded preparation path"):

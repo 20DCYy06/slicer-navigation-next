@@ -7,7 +7,6 @@
   <license>BSD-3-Clause</license>
   <buildtool_depend>catkin</buildtool_depend>
   <depend>actionlib_msgs</depend>
-  <depend>angles</depend>
   <depend>base_local_planner</depend>
   <depend>costmap_2d</depend>
   <depend>dwa_local_planner</depend>

@@ -5,6 +5,18 @@ import math
 from slicer_base.motion_guard import swept_clear
 
 
+DEFAULT_RETURN_MIN_CLEARANCE_M = .40
+
+
+def return_min_clearance_m(motion):
+    # Older field motion overrides used a top-level key for the same RTK sweep.
+    legacy = motion.get("guard_hard_stop_m", DEFAULT_RETURN_MIN_CLEARANCE_M)
+    value = float(motion.get("rtk_return", {}).get("min_clearance_m", legacy))
+    if not math.isfinite(value) or value <= 0.:
+        raise ValueError("rtk_return/min_clearance_m must be finite and positive")
+    return value
+
+
 class OdomTrace:
     """Keep the actual path in the same frame as the rolling local costmap."""
 
@@ -31,8 +43,9 @@ class AlignmentReturn:
     track_tolerance = .15
     lookahead = .35
 
-    def __init__(self, trace):
+    def __init__(self, trace, min_clearance_m=DEFAULT_RETURN_MIN_CLEARANCE_M):
         self.start = trace.start
+        self.min_clearance_m = min_clearance_m
         points = list(trace.points)
         stop = trace.pose[:2]
         if math.dist(stop, points[-1]) > .005:
@@ -112,7 +125,7 @@ class AlignmentReturn:
         if curvature:
             speed = min(speed, limits.max_angular_rps / abs(curvature))
         linear, angular = -speed, -speed * curvature
-        clearance = max(limits.guard_hard_stop_m, limits.braking_distance(max(speed, measured_speed)))
+        clearance = max(self.min_clearance_m, limits.braking_distance(max(speed, measured_speed)))
         if not swept_clear(pose, -1., -curvature, limits.footprint, grid, clearance):
             raise ValueError("The reverse swept footprint is not observed clear")
         return linear, angular

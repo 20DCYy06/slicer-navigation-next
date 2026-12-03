@@ -28,6 +28,7 @@ class RtkCalibrationContract(unittest.TestCase):
         self.server.default_timeout = 120.0
         self.server.stop_timeout = 3.0
         self.server.stop_freshness = 0.5
+        self.server.return_min_clearance_m = .15
         self.server.move_base = Mock()
         self.server.services = Mock()
         self.server.velocity = Mock()
@@ -129,6 +130,7 @@ class RtkCalibrationContract(unittest.TestCase):
         self.server.confirm_stop(task, task.stop_deadline - 0.1)
         handle.set_succeeded.assert_not_called()
         self.assertIsNotNone(task.return_path)
+        self.assertEqual(task.return_path.min_clearance_m, self.server.return_min_clearance_m)
         return task, handle
 
     def lose_stop_during_pose_lookup(self, pose):
@@ -159,6 +161,7 @@ class RtkCalibrationContract(unittest.TestCase):
         self.server.return_pose.side_effect = lambda: self.lose_stop_during_pose_lookup((.03, 0.0, 0.0))
         self.stop_at_start(task)
         self.assertIsNotNone(task.return_path)
+        self.assertEqual(task.return_path.min_clearance_m, self.server.return_min_clearance_m)
         self.server.move_base.refresh_costmaps.assert_not_called()
 
     def test_return_requires_pose_after_the_renewed_stop_boundary(self):

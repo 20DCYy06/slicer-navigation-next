@@ -9,7 +9,7 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
                 std::vector<geometry_msgs::PoseStamped>& plan) override {
     const bool planned = GlobalPlanner::makePlan(start, goal, plan);
     if (planned && !plan.empty()) {
-      // HeadingDWA uses the terminal stamp to identify the request that produced this path.
+      // The local planner uses the terminal stamp to identify the request that produced this path.
       plan.back().header.stamp = goal.header.stamp;
     }
     return planned;

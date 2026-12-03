@@ -20,8 +20,7 @@ class MotionLimits:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
         for name, default in (("normal_decel_mps2", self.linear_acceleration_mps2),
-                              ("guard_reaction_sec", .25),
-                              ("guard_hard_stop_m", .40)):
+                              ("guard_reaction_sec", .25)):
             value = float(settings.get(name, default))
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")

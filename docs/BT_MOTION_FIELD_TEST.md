@@ -100,7 +100,7 @@ read -rp '输入已核准的 map x y（米） ' slicer_target_x slicer_target_y
 /usr/bin/python3 "$slicer_candidate/docs/examples/navigate.py" --timeout 30 local "$slicer_target_x" "$slicer_target_y"
 ```
 
-普通规划导航先在空场测试连续输出，再在受控且开阔的通道对照障碍场景。录包检查 `SOFT_CAP` 对应连续速度下降，`HARD_STOP` 对应零输出，并确认近障后底盘实测停稳。直达遇阻以 `BLOCKED=15` 并实测停稳为通过。取消后先核对终态与停稳，再发送下一动作。60 m 先在隔离 ROS 用 `tests/check_long_range_ros.py` 核对正向和 45° 对角路径及取消停稳，现场长距离行驶单独记录。
+普通规划导航先在空场测试连续输出，再在受控且开阔的通道对照障碍场景。录包检查 `HARD_STOP` 对应零输出，并确认近障后底盘实测停稳。直达遇阻以 `BLOCKED=15` 并实测停稳为通过。取消后先核对终态与停稳，再发送下一动作。60 m 先在隔离 ROS 用 `tests/check_long_range_ros.py` 核对正向和 45° 对角路径及取消停稳，现场长距离行驶单独记录。
 
 室外 `SLICER_OUTDOOR=true` 且 `/ugv/status` 显示新鲜合格 RTK 后，先标记本次起始位置和朝向。使用待配准会话执行下面的独立配准，检查出行、停稳、倒车返程、恢复朝向、停稳和当前配准版本。可用前方有可见障碍而侧方有清晰短直廊的场景复测选廊，再以 Ctrl+C 验证取消。已配准会话中的重复调用只验证幂等复用。
 

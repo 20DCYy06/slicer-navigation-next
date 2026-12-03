@@ -53,18 +53,15 @@ class GuardLayersTest(unittest.TestCase):
         maps = yaml.safe_load((nav / "costmaps.yaml").read_text())
         planners = yaml.safe_load((nav / "planner.yaml").read_text())
         global_map, local_map = maps["global_costmap"], maps["local_costmap"]
-        global_limits = planners["GlobalPlanner"]["continuity_cost"]
-        limits = motion_guard.MotionLimits(self.settings)
         self.assertEqual(global_map["footprint_padding"], .04)
         self.assertEqual(local_map["footprint_padding"], 0.0)
+        self.assertTrue(planners["GlobalPlanner"]["use_grid_path"])
         self.assertNotIn("min_obstacle_dist", planners["DWAPlannerROS"])
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
         self.assertTrue(.40 <= global_radius <= .45)
-        self.assertEqual(global_limits["obstacle_soft_radius_m"], global_radius)
         self.assertEqual(local_radius, .35)
         self.assertGreater(global_radius, local_radius)
-        self.assertGreater(local_radius, limits.guard_hard_stop_m)
 
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
