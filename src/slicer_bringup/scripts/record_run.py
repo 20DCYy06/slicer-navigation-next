@@ -70,6 +70,7 @@ def record_parameters(run, identity, diagnostics):
         params.extend([
             ("local_costmap", (f"{MOVE_BASE}/local_costmap", GUARD_COSTMAP)),
             ("global_costmap", (f"{MOVE_BASE}/global_costmap",)),
+            ("move_base", (MOVE_BASE,)),
             ("sensor_geometry", ("/slicer_sensor_geometry",)),
             ("perception", (PERCEPTION_NODE,)),
             ("navigate_server", ("/ugv/internal/slicer_navigate",)),
