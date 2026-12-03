@@ -5,8 +5,11 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 import csv
 from dataclasses import dataclass
+import hashlib
+import json
 import math
 from pathlib import Path
+from statistics import median
 import sys
 
 import rosbag
@@ -166,13 +169,21 @@ def travel(stream, start, end):
              for (_, a), (_, b) in zip(points, points[1:])]
     dx, dy = target[0] - origin[0], target[1] - origin[1]
     cos_yaw, sin_yaw = math.cos(origin[2]), math.sin(origin[2])
+    yaw_offset = yaw_excursion = lateral_excursion = 0.
+    for (_, point), (_, yaw_step) in zip(points[1:], steps):
+        yaw_offset += yaw_step
+        yaw_excursion = max(yaw_excursion, abs(yaw_offset))
+        x, y = point[0] - origin[0], point[1] - origin[1]
+        lateral_excursion = max(lateral_excursion, abs(-x*sin_yaw + y*cos_yaw))
     return {
         "net_m": math.dist(origin[:2], target[:2]),
         "arc_m": sum(step[0] for step in steps),
         "forward_m": dx*cos_yaw + dy*sin_yaw,
         "lateral_m": -dx*sin_yaw + dy*cos_yaw,
+        "lateral_excursion_m": lateral_excursion,
         "yaw_net_deg": math.degrees(sum(step[1] for step in steps)),
         "yaw_travel_deg": math.degrees(sum(abs(step[1]) for step in steps)),
+        "yaw_excursion_deg": math.degrees(yaw_excursion),
     }
 
 
@@ -246,7 +257,64 @@ def mcu_samples(data, start, end):
             continue
 
 
-def analyze(path, data, event):
+def falling_crossing(samples, limit, earliest):
+    for (ta, va), (tb, vb) in zip(samples, samples[1:]):
+        if tb >= earliest and 0. < tb-ta <= .15 and va > limit >= vb:
+            crossing = ta + (tb-ta) * (va-limit) / (va-vb)
+            if crossing >= earliest:
+                return crossing
+    return None
+
+
+def stop_response(telemetry, anchor, profile, requested):
+    """Separate the measured speed fall from the Driver's stillness dwell."""
+    before = [(t, values) for t, values in telemetry if anchor-.5 <= t < anchor]
+    if len(before) < 2:
+        return {}
+    coverage = before[-1][0]-before[0][0]
+    result = {"initial_speed_samples": len(before), "initial_speed_window_s": coverage}
+    steady = len(before) >= 5 and coverage >= .35 and anchor-before[-1][0] <= .12
+    for index, (axis, limit_name) in enumerate((("v", "stop_linear_mps"), ("w", "stop_angular_rps"))):
+        values = [sample[index] for _, sample in before]
+        speed = median(values)
+        span = max(values)-min(values)
+        result.update({f"initial_{axis}": speed, f"initial_{axis}_span": span})
+        noise = profile.get(limit_name)
+        if noise is None:
+            steady = False
+            continue
+        steady &= span <= max(noise, .10*abs(speed))
+        if requested is not None:
+            commanded = requested[index]
+            steady &= (abs(speed) <= noise if commanded == 0. else speed * commanded > 0. and abs(speed) > 2*noise)
+        if abs(speed) <= 2*noise:
+            continue
+        samples = [(t, math.copysign(1., speed)*sample[index]) for t, sample in telemetry if t >= anchor-.12]
+        fast = falling_crossing(samples, .80*abs(speed), anchor)
+        slow = None if fast is None else falling_crossing(samples, .20*abs(speed), fast)
+        if fast is not None and slow is not None and slow > fast:
+            result.update({f"{axis}_to_80_delay_s": fast-anchor, f"{axis}_to_20_delay_s": slow-anchor,
+                           f"{axis}_effective_decel": .60*abs(speed)/(slow-fast)})
+    result["initial_steady"] = bool(steady)
+    return result
+
+
+def braking_reference(data, event, zero, stop_source):
+    if event.reference != "pulse":
+        return zero, "navigation"
+    if stop_source == "Hold":
+        return zero, "hold"
+    if stop_source != "pulse":
+        return zero, "guard"
+    # A natural stop starts when the operator's pulse first asks for zero, before
+    # the Mux finishes its normal ramp down.
+    for time, command in data["mission"].between(event.start, zero):
+        if not moving(command):
+            return time, "natural"
+    return zero, "unknown"
+
+
+def analyze(path, data, event, profile):
     row = {"recording": path.parent.name, "event": event.label, "kind": event.reference}
     if event.reference == "pulse":
         _, requested = data["mission"].at(event.start)
@@ -278,7 +346,10 @@ def analyze(path, data, event):
     else:
         row["stop_source"] = event.reference
 
-    telemetry = list(mcu_samples(data, zero-.65, min(event.end, zero+3.)))
+    anchor, method = braking_reference(data, event, zero, row["stop_source"])
+    row.update(brake_method=method, brake_reference_t_s=anchor-event.start,
+               reference_to_mux_zero_s=zero-anchor)
+    telemetry = list(mcu_samples(data, anchor-.65, min(event.end, zero+3.)))
     pre = next(((t, values) for t, values in reversed(telemetry) if t <= zero), None)
     echo = next(((t, values) for t, values in telemetry if t >= zero and values[2:4] == (0., 0.)), None)
     if pre is not None:
@@ -294,8 +365,11 @@ def analyze(path, data, event):
                     if status.stop_valid and status.stopped), None)
     if stopped is not None:
         row["confirmed_after_mux_s"] = stopped-zero
+        row["confirmed_after_reference_s"] = stopped-anchor
         coast = travel(data["lio"], zero, stopped)
         row.update({f"coast_{key}": value for key, value in coast.items()})
+        response = travel(data["lio"], anchor, stopped) if anchor != zero else coast
+        row.update({f"brake_{key}": value for key, value in response.items()})
         if "mcu_zero_delay_s" in row and echo[0] <= stopped:
             row.update({f"mcu_coast_{key}": value for key, value in travel(data["lio"], echo[0], stopped).items()})
         if event.near is not None and event.near <= zero:
@@ -307,6 +381,12 @@ def analyze(path, data, event):
             row["prezero_speed_span_v"] = max(p[0] for p in window) - min(p[0] for p in window)
             row["prezero_speed_span_w"] = max(p[1] for p in window) - min(p[1] for p in window)
             row["prezero_speed_samples"] = len(window)
+    requested = (row["pulse_v"], row["pulse_w"]) if event.reference == "pulse" else None
+    row.update(stop_response(telemetry, anchor, profile, requested))
+    row["guard_limited_during_brake"] = any(
+        status.reason.startswith(("HARD_STOP", "SOFT_CAP"))
+        for _, status in data["base"].between(max(event.start, anchor-.5), stopped or zero)
+    )
     row["complete"] = "coast_net_m" in row and "mcu_zero_delay_s" in row
     return row
 
@@ -321,9 +401,15 @@ def main():
         data, end = read_bag(path)
         events = navigation_events(data, end) if args.mode == "navigation" else pulse_events(data, end)
         profile_path = path.with_name("motion.yaml")
-        profile = (safe_load(profile_path.read_text()) or {}) if profile_path.exists() else {}
+        profile_raw = profile_path.read_bytes() if profile_path.exists() else b""
+        profile = safe_load(profile_raw) or {}
+        identity_path = path.with_name("run.json")
+        identity = json.loads(identity_path.read_text()) if identity_path.exists() else {}
         for event in events:
-            row = analyze(path, data, event)
+            row = analyze(path, data, event, profile)
+            row["source_revision"] = identity.get("source_revision", "")
+            row["drive_profile"] = identity.get("drive_profile", "")
+            row["motion_sha256"] = hashlib.sha256(profile_raw).hexdigest() if profile_raw else ""
             for key in ("max_linear_mps", "max_angular_rps", "linear_acceleration_mps2",
                         "angular_acceleration_rps2", "normal_decel_mps2", "stop_window_s"):
                 if key in profile:

@@ -1,6 +1,6 @@
 # P1.2 制动余行程
 
-工具只读 ROS bag。它复用 3b48553 的运动配置、Guard、Mux 和 Driver。已有六次导航停车用于定位误差来源，实车制动包络仍待开阔地试验。生产导航的限速和到点容差沿用基线。
+工具只读 ROS bag。已有六次导航停车用于定位误差来源，开阔地重复停车数据用于形成分档实测边界。生产导航的限速和到点容差沿用基线。
 
 ## 六次导航的对齐结果
 
@@ -21,38 +21,29 @@ MCU 零目标沿的时间是主机收到新鲜遥测后的 ROS 时间。MCU tick
 
 这些停车来自不同转向、速度变化和到点状态。相近的初始线速仍出现 0.119–0.173 m 的余行程，无法据此拟合直线制动曲线或给出高速边界。
 
+另复查 11 月 26–27 日和 12 月 2 日的户外、直行、转向与导航录包。含上表共 14 次导航结果，12 次有完整制动链。11 月 27 日的 0.20、0.30 档直行各有一次，Mux 发零前半秒 MCU 线速中位 0.192、0.267 m/s，发零后 LIO 弧长 0.093、0.123 m。两次都是导航到点，初始状态未通过稳速分组判据。
+
+12 月 1 日两份 Guard 旧包可解析 50 段任务速度，8 段有完整制动链。其中两段是在未受 Guard 干预的稳速下自然停车，分别为实测 0.079 m/s 的直行和 0.221 rad/s 的纯转。前者从首次零请求到停车确认的弧长为 0.039 m，后者最大偏转 1.28°。这两个方向不同的单次样本各自没有重复，旧包没有可用于该目的的稳速 Hold。四个新档位的实测边界目前均待采集。
+
 ## 现场只测制动
 
-按 [Guard 独立现场测试](../../docs/GUARD_FIELD_TEST.md) 交还串口与雷达，保持正式 current。采用同一 P2 现场安装中的 guard_field.launch、motion_c30d_v110_field.yaml 和 guard_pulse.py。这个独立入口保留激光、LIO、局部栅格、Mux、Guard、Driver、Hold 和急停。规划器不参与。运行试验时使用此次需要复现的已确认现场运动 YAML。
+按 [Guard 独立现场测试](../../docs/GUARD_FIELD_TEST.md) 交还串口与雷达，保持正式 current。从四档现场候选的封存目录启动。独立入口保留激光、LIO、局部栅格、Mux、Guard、Driver、Hold 和急停。规划器不参与。
 
-各终端先载入相同发布和独立 ROS 地址。底盘与雷达仅由此会话占用。启动终端使用下列入口：
+    # 终端 1，候选目录。示例从 0.20 m/s 档开始。
+    ./run brake speed:=0.20
 
-    release="$HOME/workspace/slicer-navigation-next/releases/3b48553-p2-pointcloud-test"
-    source "$release/install/setup.bash"
-    unset ROS_HOSTNAME
-    export ROS_MASTER_URI=http://127.0.0.1:15262 ROS_IP=127.0.0.1
-    export SLICER_RELEASE_MANIFEST="$release/release.json"
-    profile="$release/install/share/slicer_bringup/config/motion_c30d_v110_field.yaml"
-    state="${XDG_STATE_HOME:-$HOME/.local/state}/slicer-field"
-    mkdir -p "$state"
-    roslaunch -p 15262 slicer_bringup guard_field.launch driver_mock:=false \
-      outdoor:=false motion_config:="$profile" estop_marker:="$state/estop"
+    # 终端 2，同一目录。每次试验单独录包。
+    ./run record-brake
 
-在开阔场地由车旁操作人控制。确认底盘在线、LIO 和局部栅格有新帧、停车确认有效、手柄急停和实体 Motor 可用。每个动作单独录包，开始录制后再解除 Hold。脉冲结束且新状态确认停稳后，再收包并开始下一次。记录地面、方向、载荷和电池状态。
+    # 终端 3，同一目录。车旁操作人确认就绪后解除 Hold，运行一次脉冲。
+    ./run release
+    ./run pulse 0.20 0 4
 
-    # 终端 1 在已启动的独立 Guard 会话录包。
-    rosrun slicer_bringup record_run.py --guard --output "$HOME/.local/share/slicer/stop-envelope"
+    # Hold 组由车旁操作人在速度稳定后、脉冲仍进行时触发。
+    # 自然停车组等脉冲自己结束。等原脉冲结束和停车确认后再复位。
+    ./run hold
 
-    # 终端 2 分次执行，每次确认停车。
-    rosservice call /ugv/control/release '{}'
-    rosrun slicer_bringup guard_pulse.py 0.10 0 4
-    rosrun slicer_bringup guard_pulse.py 0.20 0 4
-    rosrun slicer_bringup guard_pulse.py 0.35 0 4
-    rosrun slicer_bringup guard_pulse.py 0.45 0 4
-
-    # 终端 3 由现场操作人在速度反馈稳定且脉冲仍在进行时触发。
-    # 此方式模拟导航撤回控制权后的直接零输出。等脉冲结束再解除 Hold。
-    rosservice call /ugv/control/hold '{}'
+其余档位是 0.40、0.60、0.80 m/s。更换档位时先停车并正常退出当前独立会话，再选择新档。在开阔场地由车旁操作人确认底盘在线、LIO 和局部栅格有新帧、停车确认有效、手柄急停和实体 Motor 可用。录包先启，停车确认后保留约两秒再封包，以覆盖最终位姿。记录地面、方向、载荷和电池状态。低速档仍可在同一发布中另测低于上限的目标速度。
 
 从低档开始，按现场允许的试验速度逐档增加。每档建议重复三次，使用 MCU 目标与估计速度核对停车前是否已达到稳态。把人工 Hold 的零输出、脉冲自然结束的正常降速和 Guard 硬停分别汇总。需要对照偏航时，先在较低角速下做左右纯转，再单独补采与导航接近目标时相近的线速度和角速度组合。实地用地面标记和刻度参考物核对距离和航向。
 
@@ -61,9 +52,20 @@ MCU 零目标沿的时间是主机收到新鲜遥测后的 ROS 时间。MCU tick
     source /opt/ros/noetic/setup.bash
     /usr/bin/python3 tools/stop_envelope/analyze.py \
       "$HOME"/.local/share/slicer/indoor-dwa/A/20261202T101*/navigation.bag > navigation-stops.csv
-    /usr/bin/python3 tools/stop_envelope/analyze.py --mode pulse \
-      "$HOME"/.local/share/slicer/stop-envelope/*/guard.bag > field-pulses.csv
+    /usr/bin/python3 tools/stop_envelope/analyze.py --mode pulse /path/to/real-trials/*/guard.bag > field-pulses.csv
+    /usr/bin/python3 tools/stop_envelope/summarize.py field-pulses.csv real-trials.csv > measured-bounds.csv
 
 CSV 使用相对本目标或本脉冲的秒数对齐。last_1m 取服务端首次报告直线余距不超过 1 m。global_arc_m 是同一全局路径上从当前位置最近投影到目标的余弧长，global_cross_track_m 是相应横向误差。用 local_rollout_arc_m 核对 DWA 轨迹。dwa、raw、mux、driver 和 mcu 各列取锚点前最近的同源样本，已知话题的时间年龄单列。LIO 弧长保留逐帧运动，会包含定位抖动。净位移、相对起始车头的位移分解和角位移可供交叉核对。complete 表示已有 MCU 零目标、LIO 前后覆盖和 Driver 停稳证据。
 
-目前输出的 calibration 一律为 uncalibrated。先以相同方向、初始角速、地面和停车方法对照实测余行程、停车偏转和结束位置。取得匹配实测组后，再评估某一速度候选的停车余行程能否落在对应剩余路径与既有到点容差内。从 Mux 零输出计时的实测余行程已经包含从 Mux 到 MCU 的过程，预算另计未来规划判断到 Mux 出零的延迟。本轮只产出实测对照，暂不外推高档速度。
+Hold 组从 Mux 首次持续输出零开始量制动。自然停车组从脉冲的首次零请求开始，保留正常降速过程。两组同时输出 Mux 零到 MCU 首次反馈零目标的间隔，及从各自参考点到停车确认的距离和时间。停车确认时间含既有停稳观察。初始速度取参考点前半秒 MCU 车体反馈中位数，连续遥测的 80% 到 20% 速度下降用于估算平均减速度。缺交叉点的轴留空。角度同时输出累积转角和相对起始朝向的最大偏转。
+
+仅把车旁确认的实车试次写入 real-trials.csv。profile 与 run.json 的 drive_profile 一致，同一地面、载荷和试验条件使用相同标签。method 填 hold 或 natural。每个 recording 对应录包时间目录，单次独立录包一般只有 pulse-1。
+
+    recording,event,profile,ground,load,method
+    20261203T140030.000000Z,pulse-1,0.20,dry-flat,arm-stowed,hold
+    20261203T140130.000000Z,pulse-1,0.20,dry-flat,arm-stowed,hold
+    20261203T140230.000000Z,pulse-1,0.20,dry-flat,arm-stowed,hold
+
+分组固定发布、有效运动配置哈希、带符号的 v/w、停止方式及现场条件。默认同组至少三次完整实测后才输出最大实测距离、偏转、延时及最低可测减速度。Guard 介入、缺停稳或遥测、停车前未稳速的试次只保留作诊断。稳速检查基于至少 5 个新鲜样本与约半秒的速度变化，使用现场配置已有的停稳速度和 10% 相对变化量作为离线分组判据。低速、纯转、直行和组合转弯分别记录。
+
+单次记录始终标为 uncalibrated。分组极值是同工况观测边界，可用于对照相应线速和角速下目标的剩余路径。比较时保留实测终点和既有到点容差的几何关系，另计规划判断到本组制动参考点的延迟。从 Mux 零起算的实测距离已经包含 Mux 到 MCU 的过程。工具不会在未实测速度间做插值或外推，也不输出给在线控制器的配置。
