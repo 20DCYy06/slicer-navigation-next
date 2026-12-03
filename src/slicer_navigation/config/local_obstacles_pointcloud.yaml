@@ -1,4 +1,7 @@
 local_costmap:
+  plugins:
+    - {name: obstacle_layer, type: "$(arg pointcloud_obstacle_layer)"}
+    - {name: inflation_layer, type: "costmap_2d::InflationLayer"}
   obstacle_layer:
     observation_sources: $(arg pointcloud_sources)
     cloud: &local_cloud

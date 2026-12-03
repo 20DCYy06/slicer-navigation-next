@@ -1,0 +1,6 @@
+<library path="lib/libslicer_multi_origin_obstacle_layer">
+  <class name="slicer_navigation::MultiOriginObstacleLayer" type="slicer_navigation::MultiOriginObstacleLayer"
+         base_class_type="costmap_2d::Layer">
+    <description>ObstacleLayer clearing measured PointCloud2 segments from their acquisition origins.</description>
+  </class>
+</library>

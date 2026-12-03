@@ -56,6 +56,10 @@ def packed_message_type(message_type):
     return PackedLivoxMessage
 XYZ_FIELDS = [PointField(name=axis, offset=4*index, datatype=PointField.FLOAT32, count=1)
               for index, axis in enumerate('xyz')]
+RAY_FIELDS = XYZ_FIELDS + [
+    PointField(name='origin_' + axis, offset=12 + 4*index, datatype=PointField.FLOAT32, count=1)
+    for index, axis in enumerate('xyz')
+]
 VOXEL_KEY_DTYPE = np.dtype([(axis, np.int64) for axis in 'xyz'])
 
 
@@ -80,13 +84,14 @@ def interpolate_rotation(fractions, first, last):
 
 
 def deskew(points, fractions, first, last):
-    """Transform each acquisition into the scan-end LiDAR coordinate frame."""
+    """Transform endpoints and acquisition origins into the scan-end LiDAR frame."""
     first_xyz, first_q = first
     last_xyz, last_q = last
     rotations = interpolate_rotation(fractions, first_q, last_q)
     motion_from_end = (1 - fractions[:, None]) * (first_xyz - last_xyz)
     inverse_last = last_q * [-1, -1, -1, 1]
-    return rotate(rotate(points, rotations) + motion_from_end, inverse_last)
+    aligned = rotate(rotate(points, rotations) + motion_from_end, inverse_last)
+    return aligned, rotate(motion_from_end, inverse_last)
 
 
 def transform_pose(stamped):
@@ -104,6 +109,7 @@ class ProjectedScan(NamedTuple):
     removed: Optional[np.ndarray]
     marking: np.ndarray
     clearing: np.ndarray
+    clearing_origins: np.ndarray
     scan: np.ndarray
     scan_time: float
 
@@ -136,11 +142,16 @@ def voxel_mask(config):
     return resolution, {tuple(cell) for cell in cells.astype(int).reshape(-1, 3)}
 
 
-def make_cloud(stamp, points):
+def make_cloud(stamp, points, fields=XYZ_FIELDS):
     packed = np.ascontiguousarray(points, dtype='<f4')
+    stride = 4 * len(fields)
     return PointCloud2(header=Header(stamp=stamp, frame_id=LIDAR_FRAME), height=1, width=len(packed),
-                       fields=XYZ_FIELDS, is_bigendian=False, point_step=12, row_step=12*len(packed),
+                       fields=fields, is_bigendian=False, point_step=stride, row_step=stride*len(packed),
                        is_dense=False, data=packed.tobytes())
+
+
+def make_clearing_cloud(stamp, frame):
+    return make_cloud(stamp, np.column_stack((frame.clearing, frame.clearing_origins)), RAY_FIELDS)
 
 
 class UnifiedProjector:
@@ -152,10 +163,9 @@ class UnifiedProjector:
             cells = np.asarray(sorted(self.voxels), dtype=np.int64)
             self.voxel_bounds = (cells.min(axis=0), cells.max(axis=0))
             self.sorted_voxel_keys = cells.view(VOXEL_KEY_DTYPE).ravel()
-        self.origin_tolerance = float(config.get('clearing_origin_tolerance_m', .005))
         self.scan_lines = int(scan_lines)
-        if not math.isfinite(self.origin_tolerance) or self.origin_tolerance < 0 or self.scan_lines <= 0:
-            raise ValueError('Invalid clearing origin tolerance or LiDAR scan line count')
+        if self.scan_lines <= 0:
+            raise ValueError('Invalid LiDAR scan line count')
         self.angle_min = float(scan['angle_min'])
         self.angle_increment = float(scan['angle_increment'])
         span = float(scan['angle_max']) - self.angle_min
@@ -217,7 +227,7 @@ class UnifiedProjector:
             cropped |= self.mask_voxels(acquired_base)
 
         fractions = valid[:, 3] / duration_ns if duration_ns else np.zeros(len(points))
-        aligned = deskew(points, fractions, first, last)
+        aligned, origins = deskew(points, fractions, first, last)
         reference_base = rotate(aligned, mount_q) + mount_xyz
         x, y, z = reference_base.T
         radius = np.hypot(x, y)
@@ -225,21 +235,16 @@ class UnifiedProjector:
         in_range = (radius >= self.scan['range_min']) & (radius <= self.scan['range_max'])
         retained = quality & ~cropped & in_height & in_range
 
-        # A deskewed endpoint can be marked with the observed position regardless
-        # of motion. Limit clearing to rays whose physical origins agree with the
-        # one origin that the stock point-cloud observation can represent.
-        origin_offset = (1 - fractions) * np.linalg.norm(first[0] - last[0])
         # A ground or overhead return outside the obstacle height band does
         # not occlude a measured in-band endpoint merely by sharing azimuth.
         blockers = cropped | ~quality | ~in_range | in_height
-        clearing, _, _ = self.foremost(
-            aligned, retained & (origin_offset <= self.origin_tolerance), blockers)
+        clearing, _, _ = self.foremost(aligned, retained, blockers)
         _, bins, ranges = self.foremost(reference_base, retained)
         scan = np.full(self.bin_count, np.nan)
         scan[bins] = ranges
         raw, removed = (aligned, aligned[cropped]) if diagnostic else (None, None)
         return ProjectedScan(raw, removed, aligned[retained], aligned[clearing],
-                             scan, duration_ns*1e-9 or self.scan['scan_time'])
+                             origins[clearing], scan, duration_ns*1e-9 or self.scan['scan_time'])
 
     def packet(self, message, lookup, diagnostic=True):
         header = message.header
@@ -328,7 +333,7 @@ def main():
         stamp, frame = observation
         mark_cloud = make_cloud(stamp, frame.marking)
         marking.publish(mark_cloud)
-        clearing.publish(make_cloud(stamp, frame.clearing))
+        clearing.publish(make_clearing_cloud(stamp, frame))
         scan = projector.make_scan(stamp, frame.scan, frame.scan_time)
         scans[0].publish(scan)
         scans[1].publish(scan)

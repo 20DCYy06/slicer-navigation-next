@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(slicer_navigation)
 find_package(catkin REQUIRED COMPONENTS actionlib_msgs base_local_planner costmap_2d dwa_local_planner
-  geometry_msgs global_planner message_generation move_base_msgs nav_core nav_msgs pluginlib roscpp std_msgs tf2 tf2_geometry_msgs)
+  geometry_msgs global_planner message_generation move_base_msgs nav_core nav_msgs pluginlib roscpp
+  sensor_msgs std_msgs tf2 tf2_geometry_msgs tf2_ros)
 catkin_python_setup()
 add_message_files(FILES PlannerVelocity.msg)
 generate_messages(DEPENDENCIES geometry_msgs std_msgs)
@@ -9,15 +10,16 @@ catkin_package(CATKIN_DEPENDS message_runtime)
 
 add_library(slicer_global_planner_goal_stamp plugins/global_planner_goal_stamp.cpp)
 add_library(slicer_native_dwa_planner plugins/native_dwa_planner.cpp)
+add_library(slicer_multi_origin_obstacle_layer plugins/multi_origin_obstacle_layer.cpp)
 add_dependencies(slicer_native_dwa_planner ${${PROJECT_NAME}_EXPORTED_TARGETS})
-foreach(planner slicer_global_planner_goal_stamp slicer_native_dwa_planner)
-  target_compile_features(${planner} PRIVATE cxx_std_14)
-  target_include_directories(${planner} PRIVATE ${catkin_INCLUDE_DIRS})
-  target_link_libraries(${planner} ${catkin_LIBRARIES})
+foreach(plugin slicer_global_planner_goal_stamp slicer_native_dwa_planner slicer_multi_origin_obstacle_layer)
+  target_compile_features(${plugin} PRIVATE cxx_std_14)
+  target_include_directories(${plugin} PRIVATE ${catkin_INCLUDE_DIRS})
+  target_link_libraries(${plugin} ${catkin_LIBRARIES})
 endforeach()
-install(TARGETS slicer_global_planner_goal_stamp slicer_native_dwa_planner
+install(TARGETS slicer_global_planner_goal_stamp slicer_native_dwa_planner slicer_multi_origin_obstacle_layer
   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION})
-install(FILES plugins/global_planner_plugin.xml plugins/local_planner_plugin.xml
+install(FILES plugins/global_planner_plugin.xml plugins/local_planner_plugin.xml plugins/costmap_plugin.xml
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/plugins)
 install(DIRECTORY launch config DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
 catkin_install_python(PROGRAMS scripts/navigate_server.py scripts/run_move_base.py scripts/run_guard_costmap.py

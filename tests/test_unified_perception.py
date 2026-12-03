@@ -86,13 +86,21 @@ class UnifiedPerceptionTest(unittest.TestCase):
         self.assertEqual(len(p.marking), 2)
         np.testing.assert_allclose(p.marking[:, 0], [.03, .18])
 
-    def test_motion_aligns_endpoint_but_does_not_move_an_old_ray_origin(self):
+    def test_translation_keeps_both_physical_ray_origins(self):
         p = self.points(observed(.30), observed(.42, y=.12, offset=100_000_000),
                         last=pose(.080, 0., .115), duration=100_000_000)
         np.testing.assert_allclose(p.marking[0], [.28, 0., .065], atol=1e-10)
-        self.assertEqual(len(p.clearing), 1)
-        np.testing.assert_allclose(p.clearing[0], [.42, .12, .065], atol=1e-10)
+        np.testing.assert_allclose(p.clearing, [[.28, 0., .065], [.42, .12, .065]], atol=1e-10)
+        np.testing.assert_allclose(p.clearing_origins, [[-.02, 0., 0.], [0., 0., 0.]], atol=1e-10)
         self.assertEqual(np.isfinite(p.scan).sum(), 2)
+
+    def test_rotation_aligns_endpoints_and_origins_in_one_stamped_frame(self):
+        p = self.points(observed(.30), observed(.42, offset=100_000_000),
+                        last=pose(0., .06, .115, math.pi / 2), duration=100_000_000)
+        np.testing.assert_allclose(p.clearing, [[-.06, -.36, .065], [.42, 0., .065]], atol=1e-10)
+        np.testing.assert_allclose(p.clearing_origins, [[-.06, -.06, 0.], [0., 0., 0.]], atol=1e-10)
+        np.testing.assert_allclose(p.clearing - p.clearing_origins,
+                                   [[0., -.30, .065], [.42, 0., .065]], atol=1e-10)
 
     def test_stock_livox_message_round_trips_through_packed_subscriber(self):
         from livox_ros_driver2.msg import CustomMsg, CustomPoint
@@ -133,6 +141,7 @@ class UnifiedPerceptionTest(unittest.TestCase):
         stamp, data = self.project.packet(packet, lookup)
         self.assertEqual(stamp, end)
         cloud = self.node.make_cloud(stamp, data.marking)
+        clearing = self.node.make_clearing_cloud(stamp, data)
         scan = self.project.make_scan(stamp, data.scan, .098)
         front = self.project.make_scan(stamp, data.scan, .098, front=True)
         self.assertEqual((cloud.header.frame_id, cloud.header.stamp), ('laser_link', end))
@@ -141,6 +150,12 @@ class UnifiedPerceptionTest(unittest.TestCase):
         self.assertEqual(np.isfinite(scan.ranges).sum(), 2)
         self.assertEqual(np.isfinite(front.ranges).sum(), 1)
         self.assertEqual(len(list(point_cloud2.read_points(cloud))), 2)
+        self.assertEqual(clearing.header, cloud.header)
+        self.assertEqual(clearing.point_step, 24)
+        self.assertEqual([field.name for field in clearing.fields],
+                         ['x', 'y', 'z', 'origin_x', 'origin_y', 'origin_z'])
+        np.testing.assert_allclose(list(point_cloud2.read_points(clearing)),
+                                   np.column_stack((data.clearing, np.zeros_like(data.clearing))))
 
     def test_voxel_indices_use_floor_in_base_frame_and_visualize_same_cell(self):
         from visualization_msgs.msg import Marker

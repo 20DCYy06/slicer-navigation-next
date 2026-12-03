@@ -4,6 +4,3 @@
 # Voxel profile: voxel_mask: {resolution: metres, cells: [[ix, iy, iz], ...]}
 # Voxel indices use floor(position / resolution) for each axis.
 crop_boxes: []
-# Larger acquisition-to-reference origin changes are marking-only because the
-# stock PointCloud2 costmap observation represents one origin per message.
-clearing_origin_tolerance_m: 0.005

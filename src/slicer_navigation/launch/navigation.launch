@@ -10,6 +10,7 @@
   <arg name="obstacle_clearing_topic" default=""/>
   <arg name="pointcloud_sources" value="$(eval 'cloud clear' if arg('obstacle_clearing_topic') else 'cloud')"/>
   <arg name="pointcloud_marking_clears" value="$(eval not arg('obstacle_clearing_topic'))"/>
+  <arg name="pointcloud_obstacle_layer" value="$(eval 'slicer_navigation::MultiOriginObstacleLayer' if arg('obstacle_clearing_topic') else 'costmap_2d::ObstacleLayer')"/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
