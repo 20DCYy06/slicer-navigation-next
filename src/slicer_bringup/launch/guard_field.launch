@@ -4,6 +4,10 @@
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
   <arg name="gamepad_device" default=""/>
   <arg name="estop_marker"/>
+  <arg name="speed" default=""/>
+  <arg name="local_obstacles" default="scan"/>
+  <arg name="obstacle_clearing_topic" default=""/>
+  <arg name="perception_filter_config" default=""/>
 
   <include file="$(find slicer_bringup)/launch/field_base.launch">
     <arg name="driver_mock" value="$(arg driver_mock)"/>
@@ -11,11 +15,16 @@
     <arg name="gamepad_device" value="$(arg gamepad_device)"/>
     <arg name="estop_marker" value="$(arg estop_marker)"/>
   </include>
+  <param if="$(eval arg('speed') != '')" name="/ugv/motion/max_linear_mps" type="double" value="$(arg speed)"/>
   <include unless="$(arg driver_mock)" file="$(find slicer_bringup)/launch/field_localization.launch">
     <arg name="outdoor" value="$(arg outdoor)"/>
+    <arg name="perception_filter_config" value="$(arg perception_filter_config)"/>
   </include>
   <include if="$(arg driver_mock)" file="$(find slicer_localization)/launch/localization.launch">
     <arg name="start_lio" value="false"/>
   </include>
-  <include file="$(find slicer_navigation)/launch/guard_costmap.launch"/>
+  <include file="$(find slicer_navigation)/launch/guard_costmap.launch">
+    <arg name="local_obstacles" value="$(arg local_obstacles)"/>
+    <arg name="obstacle_clearing_topic" value="$(arg obstacle_clearing_topic)"/>
+  </include>
 </launch>

@@ -32,6 +32,18 @@ case "$mode" in
         trap 'kill "$overlay_pid" 2>/dev/null || true' EXIT
         rosrun rviz rviz -d "$release/stall-view/stall.rviz"
         ;;
+    record-field)
+        exec "$SLICER_RECORD_RUN" --field-diagnostics "$@"
+        ;;
+    record-brake)
+        exec "$SLICER_RECORD_RUN" --guard "$@"
+        ;;
+    pulse)
+        exec rosrun slicer_bringup guard_pulse.py "$@"
+        ;;
+    hold|release)
+        exec rosservice call "/ugv/control/$mode" '{}'
+        ;;
     record-stall)
         exec "$SLICER_RECORD_RUN" --dwa-diagnostics "$@"
         ;;
@@ -46,11 +58,11 @@ case "$mode" in
         exec roslaunch -p "$port" "$release/perception-replay.launch" \
             bag:="$(realpath "$1")" filter_config:="$(realpath "$2")"
         ;;
-    scan|finite|pointcloud|global-cloud|unified)
-        if [[ -x "$unified_node" && $mode != unified ]]; then
+    scan|finite|pointcloud|global-cloud|unified|brake)
+        if [[ -x "$unified_node" && $mode != unified && $mode != brake ]]; then
             printf 'This release uses split observation sources. Run ./run unified.\n' >&2
             exit 2
-        elif [[ ! -x "$unified_node" && $mode == unified ]]; then
+        elif [[ ! -x "$unified_node" && ( $mode == unified || $mode == brake ) ]]; then
             printf 'This release contains the legacy perception chain. Run ./run global-cloud.\n' >&2
             exit 2
         fi
@@ -65,9 +77,15 @@ case "$mode" in
         explicit_filter=false
         for option in "$@"; do
             case "$option" in
-                outdoor:=true|outdoor:=false|dwa_diagnostics:=true|dwa_diagnostics:=false) ;;
+                outdoor:=true|outdoor:=false|speed:=0.20|speed:=0.40|speed:=0.60|speed:=0.80) ;;
+                dwa_diagnostics:=true|dwa_diagnostics:=false)
+                    if [[ $mode == brake ]]; then
+                        printf 'DWA diagnostics are available in the navigation session.\n' >&2
+                        exit 2
+                    fi
+                    ;;
                 perception_filter_config:=/*)
-                    if [[ $mode != unified || ! -r ${option#*=} ]]; then
+                    if [[ ( $mode != unified && $mode != brake ) || ! -r ${option#*=} ]]; then
                         printf 'Provide a readable unified filter YAML.\n' >&2
                         exit 2
                     fi
@@ -80,10 +98,11 @@ case "$mode" in
             global-cloud)
                 profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud)
                 ;;
-            unified)
-                profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud
-                         obstacle_clearing_topic:=/cloud_nav_clearing
-                         perception_debug:=true)
+            unified|brake)
+                profile=(local_obstacles:=pointcloud obstacle_clearing_topic:=/cloud_nav_clearing)
+                if [[ $mode == unified ]]; then
+                    profile+=(global_obstacles:=pointcloud perception_debug:=true)
+                fi
                 if ! "$explicit_filter"; then
                     filter="$release/calibration/self-voxels.yaml"
                     if [[ ! -r "$filter" ]]; then
@@ -98,11 +117,15 @@ case "$mode" in
         state=$(mktemp -d /tmp/slicer-p2-hold-XXXXXX)
         touch "$state/estop"
         printf 'P2 %s on ROS %s, chassis starts in Hold.\n' "$mode" "$port"
+        if [[ $mode == brake ]]; then
+            exec roslaunch -p "$port" slicer_bringup guard_field.launch driver_mock:=false \
+                "${profile[@]}" estop_marker:="$state/estop" "$@"
+        fi
         exec roslaunch -p "$port" "$release/field.launch" "${profile[@]}" \
             estop_marker:="$state/estop" "$@"
         ;;
     *)
-        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|ui|rviz|rviz-filter|rviz-stall|record-stall|record-filter|replay-filter}\n' >&2
+        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|brake|pulse|hold|release|ui|rviz|rviz-filter|rviz-stall|record-field|record-brake|record-stall|record-filter|replay-filter}\n' >&2
         exit 2
         ;;
 esac

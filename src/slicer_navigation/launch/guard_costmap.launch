@@ -1,8 +1,15 @@
 <launch>
+  <arg name="local_obstacles" default="scan"/>
+  <arg name="obstacle_cloud_topic" default="/cloud_nav_filtered"/>
+  <arg name="obstacle_clearing_topic" default=""/>
+  <arg name="pointcloud_sources" value="$(eval 'cloud clear' if arg('obstacle_clearing_topic') else 'cloud')"/>
+  <arg name="pointcloud_marking_clears" value="$(eval not arg('obstacle_clearing_topic'))"/>
   <group ns="ugv/internal">
     <node pkg="slicer_navigation" type="run_guard_costmap.py" name="guard_costmap"
           output="screen" clear_params="true" required="true">
       <rosparam command="load" param="costmaps" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <rosparam unless="$(eval arg('local_obstacles') == 'scan')" command="load" param="costmaps"
+                subst_value="true" file="$(find slicer_navigation)/config/local_obstacles_$(arg local_obstacles).yaml"/>
       <remap from="~costmap/costmap" to="/ugv/internal/move_base/local_costmap/costmap"/>
     </node>
   </group>

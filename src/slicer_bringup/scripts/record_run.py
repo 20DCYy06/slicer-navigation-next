@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import yaml
+
 
 MOVE_BASE = "/ugv/internal/move_base"
 DWA = f"{MOVE_BASE}/DWAPlannerROS"
@@ -36,6 +38,8 @@ PERCEPTION_TOPICS = (
     "/scan", "/lio/odom", "/tf", "/tf_static",
     f"{MOVE_BASE}/global_costmap/costmap", f"{MOVE_BASE}/local_costmap/costmap",
 )
+FIELD_MEASUREMENT_TOPICS = (f"{MOVE_BASE}/local_costmap/footprint", "/livox/lidar",
+                            "/cloud_nav_filtered", "/cloud_nav_clearing")
 GUARD_TOPICS = (
     "/ugv/internal/guard_debug", "/ugv/internal/guard_sweep", "/ugv/internal/driver_status",
     "/cup_nav/emergency_stop", "/scan_raw",
@@ -53,6 +57,8 @@ def main():
                       help="record Guard decisions, commands and measured chassis motion")
     mode.add_argument("--dwa-diagnostics", action="store_true",
                       help="record 15 seconds of DWA, Guard and perception diagnostics")
+    mode.add_argument("--field-diagnostics", action="store_true",
+                      help="record full perception, planning and chassis diagnostics until Ctrl+C")
     args = parser.parse_args()
     started = datetime.now(timezone.utc)
     run = Path(args.output).expanduser().resolve() / started.strftime("%Y%m%dT%H%M%S.%fZ")
@@ -60,12 +66,19 @@ def main():
     identity = json.loads(Path(args.manifest).read_text()) if args.manifest else {
         "verification": "development run, no release manifest"
     }
-    for name, path in (("motion", "/ugv/motion"), ("dwa", DWA),
-                       ("move_base_controller_frequency", f"{MOVE_BASE}/controller_frequency")):
+    params = [("motion", "/ugv/motion"), ("dwa", DWA),
+              ("move_base_controller_frequency", f"{MOVE_BASE}/controller_frequency")]
+    if args.field_diagnostics or args.dwa_diagnostics:
+        params.append(("local_costmap", f"{MOVE_BASE}/local_costmap"))
+    for name, path in params:
         config = subprocess.run(["rosparam", "get", path], capture_output=True, timeout=5, check=False)
         if config.returncode == 0:
             (run / f"{name}.yaml").write_bytes(config.stdout)
             identity[f"{name}_sha256"] = hashlib.sha256(config.stdout).hexdigest()
+    if (run / "motion.yaml").is_file():
+        motion = yaml.safe_load((run / "motion.yaml").read_text())
+        if isinstance(motion, dict) and "max_linear_mps" in motion:
+            identity["drive_profile"] = f"{float(motion['max_linear_mps']):.2f}"
     identity["record_started_utc"] = started.isoformat()
     (run / "run.json").write_text(json.dumps(identity, indent=2) + "\n")
     if args.perception_snapshot:
@@ -81,10 +94,8 @@ def main():
         if args.dwa_diagnostics:
             bag = "dwa-diagnostics.bag"
             flags = ["--duration=15"]
-            topics.extend(DWA_DIAGNOSTIC_TOPICS + GUARD_TOPICS + (
-                f"{MOVE_BASE}/local_costmap/footprint", "/livox/lidar",
-                "/cloud_nav_filtered", "/cloud_nav_clearing",
-            ))
+        if args.dwa_diagnostics or args.field_diagnostics:
+            topics.extend(DWA_DIAGNOSTIC_TOPICS + GUARD_TOPICS + FIELD_MEASUREMENT_TOPICS)
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
                       if topic.startswith(f"{MOVE_BASE}/")

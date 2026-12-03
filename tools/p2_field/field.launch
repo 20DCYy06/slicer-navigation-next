@@ -1,4 +1,5 @@
 <launch>
+  <arg name="speed" default=""/>
   <arg name="outdoor" default="true"/>
   <arg name="local_obstacles" default="pointcloud"/>
   <arg name="global_obstacles" default="scan"/>
@@ -14,6 +15,7 @@
     <arg name="estop_marker" value="$(arg estop_marker)"/>
     <arg name="driver_mock" value="$(arg driver_mock)"/>
   </include>
+  <param if="$(eval arg('speed') != '')" name="/ugv/motion/max_linear_mps" type="double" value="$(arg speed)"/>
   <include unless="$(arg replay)" file="$(find slicer_bringup)/launch/field_localization.launch">
     <arg name="outdoor" value="$(arg outdoor)"/>
     <arg name="perception_debug" value="$(arg perception_debug)"/>
@@ -21,6 +23,7 @@
   </include>
   <include file="$(find slicer_navigation)/launch/navigation.launch">
     <arg name="enable_geographic" value="$(arg outdoor)"/>
+    <arg name="linear_speed_cap" value="$(arg speed)"/>
     <arg name="dwa_diagnostics" value="$(arg dwa_diagnostics)"/>
     <arg name="enable_gnss_fusion" value="$(arg outdoor)"/>
     <arg name="local_obstacles" value="$(arg local_obstacles)"/>

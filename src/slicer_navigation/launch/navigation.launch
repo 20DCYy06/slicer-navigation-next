@@ -2,6 +2,7 @@
   <arg name="start_move_base" default="true"/>
   <arg name="enable_geographic" default="false"/>
   <arg name="enable_gnss_fusion" default="false"/>
+  <arg name="linear_speed_cap" default=""/>
   <arg name="dwa_diagnostics" default="false"/>
   <arg name="local_obstacles" default="scan"/>
   <arg name="global_obstacles" default="scan"/>
@@ -21,6 +22,10 @@
                 file="$(find slicer_navigation)/config/local_obstacles_$(arg local_obstacles).yaml"/>
       <rosparam unless="$(eval arg('global_obstacles') == 'scan')" command="load" subst_value="true"
                 file="$(find slicer_navigation)/config/global_obstacles_$(arg global_obstacles).yaml"/>
+      <param if="$(eval arg('linear_speed_cap') != '')" name="DWAPlannerROS/max_vel_trans"
+             type="double" value="$(arg linear_speed_cap)"/>
+      <param if="$(eval arg('linear_speed_cap') != '')" name="DWAPlannerROS/max_vel_x"
+             type="double" value="$(arg linear_speed_cap)"/>
       <param if="$(arg dwa_diagnostics)" name="DWAPlannerROS/publish_cost_grid_pc" value="true"/>
       <param if="$(arg dwa_diagnostics)" name="DWAPlannerROS/publish_traj_pc" value="true"/>
     </node>
