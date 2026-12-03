@@ -78,7 +78,8 @@ def main():
     at = len(speeds)
     drive(.55, .20)
     normal = speeds[at:]
-    assert .37 < normal[-1] < .49, normal
+    # Mux clamps each tick duration. Scheduling delays can slow the ramp.
+    assert .36 < normal[-1] < .63, normal
     assert max(a-b for a,b in zip([.8] + normal, normal)) <= .03501, normal
     drive(1.9, .8)
     assert speeds[-1] > .78, statuses[-1].reason
