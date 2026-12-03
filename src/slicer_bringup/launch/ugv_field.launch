@@ -1,30 +1,36 @@
 <launch>
   <arg name="outdoor" default="true"/>
-  <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
   <arg name="gamepad_device" default=""/>
+  <arg name="estop_marker" default=""/>
+  <arg name="driver_mock" default="false"/>
   <arg name="gnss_config" default="$(env HOME)/.config/slicer/gnss.yaml"/>
   <arg name="gnss_serial_device" default="/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00"/>
   <arg name="ntrip" default="$(arg outdoor)"/>
   <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
   <arg name="um982_gst" default="true"/>
-  <arg name="local_obstacles" default="pointcloud"/>
+  <arg name="speed" default=""/>
+  <arg name="dwa_diagnostics" default="false"/>
+  <arg name="perception_debug" default="false"/>
+  <arg name="replay" default="false"/>
 
-  <include file="$(find slicer_bringup)/launch/ugv.launch">
-    <arg name="hardware_enabled" value="true"/>
-    <arg name="hardware_config" value="$(find slicer_base)/config/c30d_v110.yaml"/>
-    <arg name="motion_config" value="$(arg motion_config)"/>
+  <include file="$(find slicer_bringup)/launch/field_base.launch">
     <arg name="gamepad_device" value="$(arg gamepad_device)"/>
-    <arg name="enable_geographic" value="$(arg outdoor)"/>
-    <arg name="enable_gnss_receiver" value="$(arg outdoor)"/>
-    <arg name="enable_gnss_fusion" value="$(arg outdoor)"/>
+    <arg name="estop_marker" value="$(arg estop_marker)"/>
+    <arg name="driver_mock" value="$(arg driver_mock)"/>
+  </include>
+  <param if="$(eval arg('speed') != '')" name="/ugv/motion/max_linear_mps" type="double" value="$(arg speed)"/>
+  <include unless="$(arg replay)" file="$(find slicer_bringup)/launch/field_localization.launch">
+    <arg name="outdoor" value="$(arg outdoor)"/>
     <arg name="gnss_config" value="$(arg gnss_config)"/>
     <arg name="gnss_serial_device" value="$(arg gnss_serial_device)"/>
     <arg name="ntrip" value="$(arg ntrip)"/>
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
     <arg name="um982_gst" value="$(arg um982_gst)"/>
-    <arg name="local_obstacles" value="$(arg local_obstacles)"/>
-    <arg name="global_obstacles" value="pointcloud"/>
-    <arg name="obstacle_clearing_topic" value="/cloud_nav_clearing"/>
-    <arg name="perception_filter_config" value="$(find slicer_perception)/config/self-voxels.yaml"/>
+    <arg name="perception_debug" value="$(arg perception_debug)"/>
+  </include>
+  <include file="$(find slicer_bringup)/launch/field_navigation.launch">
+    <arg name="outdoor" value="$(arg outdoor)"/>
+    <arg name="speed" value="$(arg speed)"/>
+    <arg name="dwa_diagnostics" value="$(arg dwa_diagnostics)"/>
   </include>
 </launch>

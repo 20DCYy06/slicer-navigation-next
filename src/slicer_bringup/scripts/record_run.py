@@ -14,6 +14,13 @@ import yaml
 
 MOVE_BASE = "/ugv/internal/move_base"
 DWA = f"{MOVE_BASE}/DWAPlannerROS"
+GUARD_COSTMAP = "/ugv/internal/guard_costmap/costmap"
+PERCEPTION_NODE = "/slicer_unified_obstacle_cloud"
+FIELD_ACTION_TOPICS = tuple(
+    f"{action}/{channel}"
+    for action in ("/ugv/base/go", "/ugv/base/turn", "/ugv/calibrate_rtk")
+    for channel in ("goal", "cancel", "status", "feedback", "result")
+)
 TOPICS = (
     "/ugv/navigate/goal", "/ugv/navigate/cancel", "/ugv/navigate/feedback",
     "/ugv/navigate/result", "/ugv/navigate/status", "/ugv/status",
@@ -38,12 +45,48 @@ PERCEPTION_TOPICS = (
     "/scan", "/lio/odom", "/tf", "/tf_static",
     f"{MOVE_BASE}/global_costmap/costmap", f"{MOVE_BASE}/local_costmap/costmap",
 )
-FIELD_MEASUREMENT_TOPICS = (f"{MOVE_BASE}/local_costmap/footprint", "/livox/lidar",
-                            "/cloud_nav_filtered", "/cloud_nav_clearing")
+FIELD_MEASUREMENT_TOPICS = (
+    f"{MOVE_BASE}/local_costmap/footprint", f"{MOVE_BASE}/local_costmap/costmap_updates",
+    f"{MOVE_BASE}/global_costmap/costmap_updates", "/livox/lidar",
+    "/cloud_nav_filtered", "/cloud_nav_clearing",
+)
 GUARD_TOPICS = (
     "/ugv/internal/guard_debug", "/ugv/internal/guard_sweep", "/ugv/internal/driver_status",
     "/cup_nav/emergency_stop", "/scan_raw",
 )
+
+
+def save_config(run, identity, name, content):
+    (run / f"{name}.yaml").write_bytes(content)
+    identity[f"{name}_sha256"] = hashlib.sha256(content).hexdigest()
+
+
+def record_parameters(run, identity, diagnostics):
+    params = [
+        ("motion", ("/ugv/motion",)), ("dwa", (DWA,)),
+        ("move_base_controller_frequency", (f"{MOVE_BASE}/controller_frequency",)),
+    ]
+    if diagnostics:
+        params.extend([
+            ("local_costmap", (f"{MOVE_BASE}/local_costmap", GUARD_COSTMAP)),
+            ("global_costmap", (f"{MOVE_BASE}/global_costmap",)),
+            ("sensor_geometry", ("/slicer_sensor_geometry",)),
+            ("perception", (PERCEPTION_NODE,)),
+            ("navigate_server", ("/ugv/internal/slicer_navigate",)),
+        ])
+    for name, paths in params:
+        for path in paths:
+            config = subprocess.run(["rosparam", "get", path], capture_output=True, timeout=5, check=False)
+            if config.returncode == 0:
+                save_config(run, identity, name, config.stdout)
+                break
+    config = run / "perception.yaml"
+    if config.is_file():
+        perception = yaml.safe_load(config.read_bytes()) or {}
+        for name in ("filter_config", "scan_config"):
+            path = perception.get(name)
+            if isinstance(path, str) and Path(path).is_file():
+                save_config(run, identity, name, Path(path).read_bytes())
 
 
 def main():
@@ -66,15 +109,7 @@ def main():
     identity = json.loads(Path(args.manifest).read_text()) if args.manifest else {
         "verification": "development run, no release manifest"
     }
-    params = [("motion", "/ugv/motion"), ("dwa", DWA),
-              ("move_base_controller_frequency", f"{MOVE_BASE}/controller_frequency")]
-    if args.field_diagnostics or args.dwa_diagnostics:
-        params.append(("local_costmap", f"{MOVE_BASE}/local_costmap"))
-    for name, path in params:
-        config = subprocess.run(["rosparam", "get", path], capture_output=True, timeout=5, check=False)
-        if config.returncode == 0:
-            (run / f"{name}.yaml").write_bytes(config.stdout)
-            identity[f"{name}_sha256"] = hashlib.sha256(config.stdout).hexdigest()
+    record_parameters(run, identity, args.field_diagnostics or args.dwa_diagnostics or args.guard)
     if (run / "motion.yaml").is_file():
         motion = yaml.safe_load((run / "motion.yaml").read_text())
         if isinstance(motion, dict) and "max_linear_mps" in motion:
@@ -96,6 +131,8 @@ def main():
             flags = ["--duration=15"]
         if args.dwa_diagnostics or args.field_diagnostics:
             topics.extend(DWA_DIAGNOSTIC_TOPICS + GUARD_TOPICS + FIELD_MEASUREMENT_TOPICS)
+        if args.field_diagnostics:
+            topics.extend(FIELD_ACTION_TOPICS)
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
                       if topic.startswith(f"{MOVE_BASE}/")

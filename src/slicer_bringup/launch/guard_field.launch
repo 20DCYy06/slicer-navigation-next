@@ -3,11 +3,16 @@
   <arg name="outdoor" default="false"/>
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
   <arg name="gamepad_device" default=""/>
+  <arg name="gnss_config" default="$(env HOME)/.config/slicer/gnss.yaml"/>
+  <arg name="gnss_serial_device" default="/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00"/>
+  <arg name="ntrip" default="$(arg outdoor)"/>
+  <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
+  <arg name="um982_gst" default="true"/>
   <arg name="estop_marker"/>
   <arg name="speed" default=""/>
   <arg name="local_obstacles" default="scan"/>
   <arg name="obstacle_clearing_topic" default=""/>
-  <arg name="perception_filter_config" default=""/>
+  <arg name="perception_filter_config" default="$(find slicer_perception)/config/self-voxels.yaml"/>
 
   <include file="$(find slicer_bringup)/launch/field_base.launch">
     <arg name="driver_mock" value="$(arg driver_mock)"/>
@@ -18,6 +23,11 @@
   <param if="$(eval arg('speed') != '')" name="/ugv/motion/max_linear_mps" type="double" value="$(arg speed)"/>
   <include unless="$(arg driver_mock)" file="$(find slicer_bringup)/launch/field_localization.launch">
     <arg name="outdoor" value="$(arg outdoor)"/>
+    <arg name="gnss_config" value="$(arg gnss_config)"/>
+    <arg name="gnss_serial_device" value="$(arg gnss_serial_device)"/>
+    <arg name="ntrip" value="$(arg ntrip)"/>
+    <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
+    <arg name="um982_gst" value="$(arg um982_gst)"/>
     <arg name="perception_filter_config" value="$(arg perception_filter_config)"/>
   </include>
   <include if="$(arg driver_mock)" file="$(find slicer_localization)/launch/localization.launch">

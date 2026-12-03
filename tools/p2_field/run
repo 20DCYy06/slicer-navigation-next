@@ -1,36 +1,32 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-release=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+field_test=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 port=${SLICER_P2_PORT:-15241}
-unset CMAKE_PREFIX_PATH PKG_CONFIG_PATH PYTHONPATH LD_LIBRARY_PATH LD_PRELOAD ROS_PACKAGE_PATH
-unset ROS_HOSTNAME ROS_NAMESPACE SLICER_SERVICE_RUN SLICER_AIR_GROUND_RUN
-source "$release/install/setup.bash"
-export ROS_MASTER_URI="http://127.0.0.1:$port" ROS_IP=127.0.0.1
-export SLICER_RELEASE_MANIFEST="$release/release.json"
-export SLICER_RECORD_RUN="$release/install/lib/slicer_bringup/record_run.py"
-export SLICER_RUN_DIR="${SLICER_RUN_DIR:-$HOME/.local/share/slicer/p2-static}"
+settings="$HOME/.config/slicer/services/field.env"
+if [[ -f "$settings" ]]; then
+    source "$settings"
+fi
+export SLICER_P2_PORT="$port"
+source "$field_test/env.bash"
 
-unified_node="$release/install/lib/slicer_perception/unified_obstacle_cloud.py"
-default_mode=pointcloud
-if [[ -x "$unified_node" ]]; then default_mode=unified; fi
-mode=${1:-$default_mode}
+mode=${1:-unified}
 if (( $# )); then shift; fi
 case "$mode" in
     ui)
         exec rosrun slicer_operator_ui operator_ui.py "$@"
         ;;
     rviz)
-        exec rosrun rviz rviz -d "$release/local-obstacles.rviz" "$@"
+        exec rosrun rviz rviz -d "$field_test/local-obstacles.rviz" "$@"
         ;;
     rviz-filter)
-        exec rosrun rviz rviz -d "$release/perception-filter.rviz" "$@"
+        exec rosrun rviz rviz -d "$field_test/perception-filter.rviz" "$@"
         ;;
     rviz-stall)
-        "$release/stall-view/overlay.py" "$@" &
+        "$field_test/stall-view/overlay.py" "$@" &
         overlay_pid=$!
         trap 'kill "$overlay_pid" 2>/dev/null || true' EXIT
-        rosrun rviz rviz -d "$release/stall-view/stall.rviz"
+        rosrun rviz rviz -d "$field_test/stall-view/stall.rviz"
         ;;
     record-field)
         exec "$SLICER_RECORD_RUN" --field-diagnostics "$@"
@@ -51,21 +47,14 @@ case "$mode" in
         exec "$SLICER_RECORD_RUN" --perception-snapshot "$@"
         ;;
     replay-filter)
-        if [[ ! -x "$unified_node" || $# != 2 || ! -f $1 || ! -f $2 ]]; then
+        if [[ $# != 2 || ! -f $1 || ! -f $2 ]]; then
             printf 'Usage: ./run replay-filter BAG FILTER_YAML\n' >&2
             exit 2
         fi
-        exec roslaunch -p "$port" "$release/perception-replay.launch" \
+        exec roslaunch -p "$port" "$field_test/perception-replay.launch" \
             bag:="$(realpath "$1")" filter_config:="$(realpath "$2")"
         ;;
-    scan|finite|pointcloud|global-cloud|unified|brake)
-        if [[ -x "$unified_node" && $mode != unified && $mode != brake ]]; then
-            printf 'This release uses split observation sources. Run ./run unified.\n' >&2
-            exit 2
-        elif [[ ! -x "$unified_node" && ( $mode == unified || $mode == brake ) ]]; then
-            printf 'This release contains the legacy perception chain. Run ./run global-cloud.\n' >&2
-            exit 2
-        fi
+    unified|brake)
         if [[ -n $(ss -H -ltn "sport = :$port") ]]; then
             printf 'ROS %s is already in use. Stop the earlier P2 launch first.\n' "$port" >&2
             exit 1
@@ -74,58 +63,45 @@ case "$mode" in
             printf 'C30D serial is missing or in use. Check the device and stop the other chassis session.\n' >&2
             exit 1
         fi
-        explicit_filter=false
+        outdoor=${SLICER_OUTDOOR:-true}
+        if [[ $mode == brake ]]; then outdoor=false; fi
+        options=()
         for option in "$@"; do
             case "$option" in
-                outdoor:=true|outdoor:=false|speed:=0.20|speed:=0.40|speed:=0.60|speed:=0.80) ;;
+                outdoor:=true|outdoor:=false) outdoor=${option#*=} ;;
+                speed:=0.20|speed:=0.40|speed:=0.60|speed:=0.80) options+=("$option") ;;
                 dwa_diagnostics:=true|dwa_diagnostics:=false)
                     if [[ $mode == brake ]]; then
                         printf 'DWA diagnostics are available in the navigation session.\n' >&2
                         exit 2
                     fi
-                    ;;
-                perception_filter_config:=/*)
-                    if [[ ( $mode != unified && $mode != brake ) || ! -r ${option#*=} ]]; then
-                        printf 'Provide a readable unified filter YAML.\n' >&2
-                        exit 2
-                    fi
-                    explicit_filter=true
+                    options+=("$option")
                     ;;
                 *) printf 'Unknown launch option: %s\n' "$option" >&2; exit 2 ;;
             esac
         done
-        case "$mode" in
-            global-cloud)
-                profile=(local_obstacles:=pointcloud global_obstacles:=pointcloud)
-                ;;
-            unified|brake)
-                profile=(local_obstacles:=pointcloud obstacle_clearing_topic:=/cloud_nav_clearing)
-                if [[ $mode == unified ]]; then
-                    profile+=(global_obstacles:=pointcloud perception_debug:=true)
-                fi
-                if ! "$explicit_filter"; then
-                    filter="$release/calibration/self-voxels.yaml"
-                    if [[ ! -r "$filter" ]]; then
-                        printf 'Missing fitted self-filter YAML; supply perception_filter_config:=/absolute/path.\n' >&2
-                        exit 2
-                    fi
-                    profile+=(perception_filter_config:="$filter")
-                fi
-                ;;
-            *) profile=(local_obstacles:="$mode") ;;
-        esac
+        field_options=(
+            outdoor:="$outdoor"
+            gamepad_device:="${SLICER_GAMEPAD_DEVICE:-}"
+            gnss_config:="${SLICER_GNSS_CONFIG:-$HOME/.config/slicer/gnss.yaml}"
+            gnss_serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00}"
+            ntrip:="${SLICER_NTRIP:-$outdoor}"
+            ntrip_credentials_file:="${SLICER_NTRIP_CREDENTIALS_FILE:-$HOME/.config/slicer/ntrip_credentials.json}"
+            um982_gst:="${SLICER_UM982_GST:-true}"
+        )
         state=$(mktemp -d /tmp/slicer-p2-hold-XXXXXX)
         touch "$state/estop"
         printf 'P2 %s on ROS %s, chassis starts in Hold.\n' "$mode" "$port"
         if [[ $mode == brake ]]; then
             exec roslaunch -p "$port" slicer_bringup guard_field.launch driver_mock:=false \
-                "${profile[@]}" estop_marker:="$state/estop" "$@"
+                local_obstacles:=pointcloud obstacle_clearing_topic:=/cloud_nav_clearing \
+                "${field_options[@]}" estop_marker:="$state/estop" "${options[@]}"
         fi
-        exec roslaunch -p "$port" "$release/field.launch" "${profile[@]}" \
-            estop_marker:="$state/estop" "$@"
+        exec roslaunch -p "$port" slicer_bringup ugv_field.launch perception_debug:=true \
+            "${field_options[@]}" estop_marker:="$state/estop" "${options[@]}"
         ;;
     *)
-        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|brake|pulse|hold|release|ui|rviz|rviz-filter|rviz-stall|record-field|record-brake|record-stall|record-filter|replay-filter}\n' >&2
+        printf 'Usage: ./run {unified|brake|pulse|hold|release|ui|rviz|rviz-filter|rviz-stall|record-field|record-brake|record-stall|record-filter|replay-filter}\n' >&2
         exit 2
         ;;
 esac

@@ -76,7 +76,7 @@ fuser -v /dev/c30d
 
 确认消息来自候选安装，同一张 ROS 图上只有一套 driver 与 Mux，`mock=false`，设备由该 driver 独占。确认 `base_online`、`hold`、`stop_valid`、`stopped` 和 `pose_valid` 为真，速度源为 `zero`、最终输出全零。检查两条 TF、LIO 和局部地图持续更新。角度和位移容差见 [BT 接口](BT_MOTION_INTERFACE.md)。
 
-联合候选无配置覆盖时使用三帧确认、普通减速 0.70 m/s²、软减速 0.30 m/s² 和近障硬停 0.40 m。若 `field.env` 选了 `SLICER_MOTION_CONFIG`，以运行中的 `/ugv/motion` 记录实际配置。候选通过本节的独立启动入口实车试测。托管版一键启动的软件验收用 `python3 -m unittest discover -s tests -p test_field_ui_launcher.py`，已安装并指向稳定发布的车端用 `./current/run ui` 核对实车启动。
+正式服务与独立候选共用发布内运动配置，独立候选可显式选择速度档。以录包目录中的 `motion.yaml` 和 `dwa.yaml` 为实测记录。托管 UI 启动回归使用 `python3 -m unittest discover -s tests -p test_field_ui_launcher.py`。
 
 ## B. 操作者在场时逐项试车
 

@@ -22,31 +22,39 @@ if [[ ! -f install/.slicer-candidate-revision || $(<install/.slicer-candidate-re
     printf '%s\n' 'Build the selected commit before staging it.' >&2
     exit 2
 fi
-mkdir -p releases
-candidate="$root/releases/$revision"
+release_dir=${1:-"$root/releases"}
+mkdir -p "$release_dir"
+release_dir=$(cd "$release_dir" && pwd -P)
+candidate="$release_dir/$revision"
 if [[ -e "$candidate" ]]; then
     printf 'Candidate already staged at %s\n' "$candidate" >&2
     exit 2
 fi
-stage=$(mktemp -d "$root/releases/.staging-XXXXXXXX")
+stage=$(mktemp -d "$release_dir/.staging-XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cp -a install "$stage/install"
 cp -a docs "$stage/docs"
 install -m 0755 tools/run_field.sh "$stage/run"
 cp -a tools/field_services "$stage/service"
+cp -a tools/p2_field "$stage/field-test"
+cp -a tools/stall_view "$stage/field-test/stall-view"
 install -D -m 0644 "$stage/install/share/slicer_perception/config/self-voxels.yaml" \
     "$stage/calibration/self-voxels.yaml"
-/usr/bin/python3 - "$stage" "$revision" <<'PY'
+/usr/bin/python3 - "$stage" "$revision" "$candidate" <<'PY'
 from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 
 import yaml
 
 stage, revision = Path(sys.argv[1]), sys.argv[2]
+field_guide = stage / "docs/DEC04_FIELD_TEST.md"
+if field_guide.is_file():
+    field_guide.write_text(field_guide.read_text().replace("<本次候选绝对路径>", shlex.quote(sys.argv[3])))
 spec = yaml.safe_load(Path("dependencies.repos").read_text())["repositories"]
 hardware_repo = "deps/slicer_ugv_hardware"
 hardware_revision = spec[hardware_repo]["version"]

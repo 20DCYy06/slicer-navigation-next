@@ -16,12 +16,12 @@ start_navigation() {
 }
 
 managed=false
+settings="$HOME/.config/slicer/services/field.env"
+if [[ -f "$settings" ]]; then
+    source "$settings"
+fi
 if [[ -x "$control" ]] && "$control" installed; then
     managed=true
-    settings="$HOME/.config/slicer/services/field.env"
-    if [[ -f "$settings" ]]; then
-        source "$settings"
-    fi
     if [[ ${1:-} != ui ]]; then
         if (( $# )); then
             printf '%s\n' 'Managed services use ~/.config/slicer/services/field.env for launch settings.' >&2
@@ -88,4 +88,14 @@ if [[ ${1:-} == ui ]]; then
     fi
     exec rosrun slicer_operator_ui operator_ui.py "$@"
 fi
-exec roslaunch slicer_bringup ugv_field.launch "$@"
+outdoor=${SLICER_OUTDOOR:-true}
+for option in "$@"; do
+    case "$option" in outdoor:=true|outdoor:=false) outdoor=${option#*=} ;; esac
+done
+exec roslaunch slicer_bringup ugv_field.launch outdoor:="$outdoor" \
+    gamepad_device:="${SLICER_GAMEPAD_DEVICE:-}" \
+    gnss_config:="${SLICER_GNSS_CONFIG:-$HOME/.config/slicer/gnss.yaml}" \
+    gnss_serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00}" \
+    ntrip:="${SLICER_NTRIP:-$outdoor}" \
+    ntrip_credentials_file:="${SLICER_NTRIP_CREDENTIALS_FILE:-$HOME/.config/slicer/ntrip_credentials.json}" \
+    um982_gst:="${SLICER_UM982_GST:-true}" "$@"

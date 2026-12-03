@@ -21,7 +21,7 @@ tools/install_field_services.sh
 
 `./current/run service status` 查看当前服务状态。`systemctl --user show slicer-field-master.service -p Wants` 核对四项开机服务。
 
-场地配置放在 `~/.config/slicer/services/field.env`。默认启用户外 WGS84、NTRIP 和配准后的 RTK 平移融合，速度上限为 0.80 m/s。`SLICER_OUTDOOR=false` 只用本地坐标。`SLICER_MOTION_CONFIG` 指向已确认的绝对路径 YAML 可选择实测档位。换车时用 `SLICER_GNSS_SERIAL_DEVICE`、`SLICER_GNSS_CONFIG` 和 `SLICER_NTRIP_CREDENTIALS_FILE` 指定 GNSS 配置。UM982 默认请求 1 Hz GST 用于停稳复核。
+设备配置由 `~/.config/slicer/services/field.env` 提供。默认启用 WGS84、NTRIP、配准后的 RTK 平移融合，速度上限 0.80 m/s。`SLICER_OUTDOOR=false` 让同一套导航使用本地坐标。正式服务、手动入口和独立候选共用发布内的运动、导航和感知配置。四档速度通过独立候选的 `speed:=` 选择。换车时用 `SLICER_GNSS_SERIAL_DEVICE`、`SLICER_GNSS_CONFIG` 和 `SLICER_NTRIP_CREDENTIALS_FILE` 指定 GNSS 设置。
 
 接口版 `interfaces-v1.0.0` 使用 `slicer_interfaces` 1.0.0。切换到这版发布时，从选定发布的同一个安装环境重新构建视觉与 BT，再启动车端和各客户端。用 `rosmsg md5 slicer_interfaces/UgvStatus` 核对各环境的消息指纹。
 
