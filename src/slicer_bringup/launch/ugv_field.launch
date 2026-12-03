@@ -30,7 +30,6 @@
   </include>
   <include file="$(find slicer_bringup)/launch/field_navigation.launch">
     <arg name="outdoor" value="$(arg outdoor)"/>
-    <arg name="speed" value="$(arg speed)"/>
     <arg name="dwa_diagnostics" value="$(arg dwa_diagnostics)"/>
   </include>
 </launch>
