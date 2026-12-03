@@ -63,6 +63,16 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(local_radius, .35)
         self.assertGreater(global_radius, local_radius)
 
+    def test_local_and_global_unknown_policies(self):
+        nav = ROOT / "src/slicer_navigation/config"
+        maps = yaml.safe_load((nav / "costmaps.yaml").read_text())
+        planners = yaml.safe_load((nav / "planner.yaml").read_text())
+        for scope, expected in (("local_costmap", False), ("global_costmap", True)):
+            with self.subTest(scope=scope):
+                self.assertIs(maps[scope]["track_unknown_space"], expected)
+                self.assertIs(maps[scope]["obstacle_layer"]["track_unknown_space"], expected)
+        self.assertIs(planners["GlobalPlanner"]["allow_unknown"], True)
+
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)

@@ -9,6 +9,7 @@ import time
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 import rospy
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from tf.transformations import euler_from_quaternion
 import tf2_ros
@@ -44,8 +45,19 @@ class Guard:
         self.lock = Lock()
         self.grid = None
         self.lio = None
+        self.scan_sample = None
         self.grid_sub = rospy.Subscriber(rospy.get_param("~costmap_topic"), OccupancyGrid, self.costmap, queue_size=1)
         self.lio_sub = rospy.Subscriber(rospy.get_param("~lio_topic"), Odometry, self.odometry, queue_size=1)
+        self.scan_sub = rospy.Subscriber("/scan", LaserScan, self.observation, queue_size=1)
+
+    def observation(self, message):
+        stamp = message.header.stamp
+        if is_latched(message) or stamp.is_zero() or message.header.frame_id != "base_link" or not message.ranges:
+            return
+        received = time.monotonic()
+        with self.lock:
+            if self.scan_sample is None or stamp > self.scan_sample[1]:
+                self.scan_sample = received, stamp
 
     def costmap(self, message):
         info = message.info
@@ -93,12 +105,16 @@ class Guard:
 
     def command(self, requested, previous, dt, now, ros_now, trace=None):
         with self.lock:
-            grid_sample, lio_sample = self.grid, self.lio
+            grid_sample, lio_sample, scan_sample = self.grid, self.lio, self.scan_sample
         if (lio_sample is None or lio_sample[-1] is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
             return self.motion.sensor_stale("Guard requires fresh advancing LIO odometry")
         if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, 1.5):
             return self.motion.sensor_stale("Guard requires a fresh local costmap")
+        # The perception pipeline publishes this companion scan for each new
+        # obstacle observation. An all-NaN scan can be fresh in open space.
+        if scan_sample is None or not age_valid(*scan_sample, now, ros_now, .5):
+            return self.motion.sensor_stale("Guard requires a fresh advancing perception scan")
         _, grid_stamp, frame, grid = grid_sample
         try:
             transform = self.buffer.lookup_transform(frame, "base_link", rospy.Time())

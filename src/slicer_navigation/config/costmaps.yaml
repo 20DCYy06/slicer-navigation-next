@@ -45,7 +45,7 @@ local_costmap:
   transform_tolerance: 0.30
   static_map: false
   rolling_window: true
-  track_unknown_space: true
+  track_unknown_space: false
   always_send_full_costmap: true
   width: 16.0
   height: 16.0
@@ -59,7 +59,7 @@ local_costmap:
     enabled: true
     observation_sources: scan
     combination_method: 1
-    track_unknown_space: true
+    track_unknown_space: false
     footprint_clearing_enabled: true
     scan:
       topic: /scan

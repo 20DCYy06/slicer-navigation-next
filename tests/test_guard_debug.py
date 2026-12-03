@@ -41,7 +41,8 @@ class GuardDebugTest(unittest.TestCase):
             with self.subTest(cause=cause):
                 trace, (output, reason) = self.check(grid, requested=(.45, 0.), previous=(.45, 0.))
                 self.assertEqual(output, (0., 0.))
-                self.assertIn("CLOSE_OBSTACLE output", reason)
+                label = "CLOSE_OBSTACLE" if cause == "occupied" else cause.upper()
+                self.assertIn(f"{label} output", reason)
                 self.assertEqual(trace.trigger, "output")
                 sweep = trace.checks["output"]
                 self.assertEqual(sweep.cause, cause)

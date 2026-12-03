@@ -123,7 +123,8 @@ class MotionGuard:
             if stop.cause:
                 if trace is not None:
                     trace.trigger = name
-                return self._hard_stop(stop.distance_m, f"CLOSE_OBSTACLE {name} braking sweep")
+                reason = "CLOSE_OBSTACLE" if stop.cause == "occupied" else stop.cause.upper()
+                return self._hard_stop(stop.distance_m, f"{reason} {name} braking sweep")
         return output, ""
 
 
