@@ -1,6 +1,0 @@
-# Uncalibrated observation profile. Load a measured profile with filter_config
-# before using this output for a vehicle costmap. Coordinates use base_link.
-# Box profile: crop_boxes: [{name: chassis, min: [x, y, z], max: [x, y, z]}]
-# Voxel profile: voxel_mask: {resolution: metres, cells: [[ix, iy, iz], ...]}
-# Voxel indices use floor(position / resolution) for each axis.
-crop_boxes: []

@@ -35,11 +35,10 @@ class UnifiedPerceptionTest(unittest.TestCase):
         self.node = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.node)
         self.scan = yaml.safe_load((CONFIG / 'scan.yaml').read_text())
-        self.cfg = yaml.safe_load((CONFIG / 'unified_filter.yaml').read_text())
-        self.cfg['crop_boxes'] = [
+        self.cfg = {'crop_boxes': [
             dict(name='chassis_fixture', min=[-.125, -.113, 0.], max=[.110, .113, .115]),
             dict(name='arm_fixture', min=[-.10, -.11, .23], max=[.17, .11, .50]),
-        ]
+        ]}
         self.project = self.node.UnifiedProjector(self.scan, self.cfg, 4)
         self.mount = pose(.060, 0., .115)
         self.origin = pose(.060, 0., .115)
@@ -190,10 +189,21 @@ class UnifiedPerceptionTest(unittest.TestCase):
         self.assertEqual(len(frame.removed), 1)
         np.testing.assert_allclose(frame.marking[0], [-.06, .070, .065])
 
-    def test_default_profile_does_not_assume_self_geometry(self):
-        profile = yaml.safe_load((CONFIG / 'unified_filter.yaml').read_text())
+    def test_field_boxes_mask_the_measured_left_returns_and_preserve_near_obstacles(self):
+        profile = yaml.safe_load((CONFIG / 'self-body.yaml').read_text())
         p = self.node.UnifiedProjector(self.scan, profile, 4)
-        self.assertFalse(p.boxes or p.voxels)
+        self.assertEqual(len(p.boxes), 3)
+        self.assertFalse(p.voxels)
+        # XYZ probes use laser_link so that the production +0.060 m / +0.115 m
+        # mount translates this incident into the recorded patch in base_link.
+        near = observed(-.063, y=.139, z=.055)
+        same_ray = observed(-.126, y=.278, z=.110)
+        outside = [observed(-.06, y=.160, z=.055), observed(-.23, z=.055),
+                   observed(.058, z=.055)]
+        frame = p.project(np.asarray([near, same_ray, *outside]), self.mount, self.origin, self.origin, 0)
+        np.testing.assert_allclose(frame.removed, [near[:3]])
+        np.testing.assert_allclose(frame.marking, [same_ray[:3], *(pt[:3] for pt in outside)])
+        self.assertFalse(np.any(np.isclose(frame.clearing, same_ray[:3]).all(axis=1)))
 
     def test_debug_disabled_keeps_marking_clearing_and_scan(self):
         records = np.asarray([observed(.03, z=-.035), observed(.50), observed(.45, y=.12)])

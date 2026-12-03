@@ -7,7 +7,9 @@ roslaunch slicer_perception perception.launch debug:=true
 roslaunch slicer_perception perception.launch debug:=true filter_config:=/absolute/measured-filter.yaml
 ```
 
-上述单节点观察入口默认使用未标定的 `unified_filter.yaml`。`filter_config` 可指定标定结果，`scan_config` 指定投影和扫描参数。正式和独立现场入口都加载发布内的 `self-voxels.yaml`，并使用分开的标记和清除源。
+正式、独立现场和单节点观察默认加载发布内的 `self-body.yaml`。CropBox 边界使用 `base_link`，正 x 是 MID360 所在的车头。观测继续分开发布标障和清障。`filter_config` 用于旧录包对照。
+
+在独立候选目录，运行 `SLICER_P2_PORT=15242 ./field-test/run replay-filter /absolute/path/navigation.bag` 可纯软件回放。另一个终端运行 `SLICER_P2_PORT=15242 ./field-test/run rviz-filter`，查看车体过滤盒、对齐到帧末的原始点、滤除点和保留的障碍点。现场导航会话已在运行时，在同一候选目录直接运行 `./field-test/run rviz-filter`。
 
 | ROS 接口 | 内容与坐标 |
 | --- | --- |

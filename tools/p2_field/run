@@ -47,12 +47,13 @@ case "$mode" in
         exec "$SLICER_RECORD_RUN" --perception-snapshot "$@"
         ;;
     replay-filter)
-        if [[ $# != 2 || ! -f $1 || ! -f $2 ]]; then
-            printf 'Usage: ./run replay-filter BAG FILTER_YAML\n' >&2
+        if [[ $# -lt 1 || $# -gt 2 || ! -f $1 || ( $# == 2 && ! -f $2 ) ]]; then
+            printf 'Usage: ./run replay-filter BAG [FILTER_YAML]\n' >&2
             exit 2
         fi
-        exec roslaunch -p "$port" "$field_test/perception-replay.launch" \
-            bag:="$(realpath "$1")" filter_config:="$(realpath "$2")"
+        options=(bag:="$(realpath "$1")")
+        if [[ $# == 2 ]]; then options+=(filter_config:="$(realpath "$2")"); fi
+        exec roslaunch -p "$port" "$field_test/perception-replay.launch" "${options[@]}"
         ;;
     unified|brake)
         if [[ -n $(ss -H -ltn "sport = :$port") ]]; then

@@ -1,0 +1,12 @@
+# Measured LiDAR-visible body surfaces in base_link, metres.
+# +x is the MID360 end. The rear box covers observed actuator-side returns.
+crop_boxes:
+  - name: lower_body
+    min: [0.060, -0.120, 0.105]
+    max: [0.110,  0.140, 0.195]
+  - name: upper_body
+    min: [-0.125, -0.125, 0.135]
+    max: [ 0.060,  0.150, 0.185]
+  - name: rear_actuator
+    min: [-0.140, -0.065, 0.095]
+    max: [-0.030,  0.065, 0.165]

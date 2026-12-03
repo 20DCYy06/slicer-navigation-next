@@ -1,5 +1,5 @@
 <launch>
-  <arg name="filter_config" default="$(find slicer_perception)/config/unified_filter.yaml"/>
+  <arg name="filter_config" default="$(find slicer_perception)/config/self-body.yaml"/>
   <arg name="scan_config" default="$(find slicer_perception)/config/scan.yaml"/>
   <arg name="debug" default="false"/>
   <node pkg="slicer_perception" type="unified_obstacle_cloud.py" name="slicer_unified_obstacle_cloud" output="screen">

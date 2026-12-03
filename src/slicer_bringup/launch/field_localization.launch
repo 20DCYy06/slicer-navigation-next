@@ -7,7 +7,7 @@
   <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
   <arg name="um982_gst" default="true"/>
   <arg name="perception_debug" default="false"/>
-  <arg name="perception_filter_config" default="$(find slicer_perception)/config/self-voxels.yaml"/>
+  <arg name="perception_filter_config" default=""/>
   <include file="$(find slicer_localization)/launch/localization.launch"/>
   <include file="$(find slicer_perception)/launch/perception.launch">
     <arg if="$(arg perception_debug)" name="debug" value="true"/>

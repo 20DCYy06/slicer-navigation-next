@@ -38,8 +38,9 @@ install -m 0755 tools/run_field.sh "$stage/run"
 cp -a tools/field_services "$stage/service"
 cp -a tools/p2_field "$stage/field-test"
 cp -a tools/stall_view "$stage/field-test/stall-view"
-install -D -m 0644 "$stage/install/share/slicer_perception/config/self-voxels.yaml" \
-    "$stage/calibration/self-voxels.yaml"
+test -f "$stage/install/share/slicer_perception/config/self-body.yaml"
+mkdir "$stage/calibration"
+ln -s ../install/share/slicer_perception/config/self-body.yaml "$stage/calibration/self-body.yaml"
 /usr/bin/python3 - "$stage" "$revision" "$candidate" <<'PY'
 from datetime import datetime, timezone
 import hashlib

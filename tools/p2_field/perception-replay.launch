@@ -1,10 +1,10 @@
 <launch>
   <arg name="bag"/>
-  <arg name="filter_config"/>
+  <arg name="filter_config" default=""/>
   <param name="/use_sim_time" value="true"/>
   <include file="$(find slicer_perception)/launch/perception.launch">
     <arg name="debug" value="true"/>
-    <arg name="filter_config" value="$(arg filter_config)"/>
+    <arg if="$(eval arg('filter_config') != '')" name="filter_config" value="$(arg filter_config)"/>
   </include>
   <node pkg="rosbag" type="play" name="self_filter_replay"
         args="--loop --clock --delay=2 --topics /livox/lidar /tf_static /tf -- '$(arg bag)'"/>
