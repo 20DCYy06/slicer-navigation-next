@@ -101,13 +101,14 @@ class MotionActionOwnership(unittest.TestCase):
         self.server.base.header.stamp = self.server.base.velocity.header.stamp = rospy.Time.from_sec(stamp)
         self.server.base.stopped = stopped
 
-    def odom(self, stamp, x, seq=0):
+    def odom(self, stamp, x, seq=0, yaw=0.):
         sample = Odometry(child_frame_id="base_link")
         sample.header.frame_id = "odom"
         sample.header.stamp = rospy.Time.from_sec(stamp)
         sample.header.seq = seq
         sample.pose.pose.position.x = x
-        sample.pose.pose.orientation.w = 1.
+        sample.pose.pose.orientation.z = math.sin(yaw / 2.)
+        sample.pose.pose.orientation.w = math.cos(yaw / 2.)
         self.server.on_lio(sample)
 
     @staticmethod
@@ -126,6 +127,155 @@ class MotionActionOwnership(unittest.TestCase):
         self.server.on_goal(handle, motion_kind=GO)
         self.server.receive_events()
         return self.server.task, handle
+
+    def approach_turn(self, direction):
+        handle = self.handle(BaseTurnGoal(angle_deg=direction * 180.))
+        self.server.on_goal(handle, motion_kind=TURN)
+        self.server.receive_events()
+        task = self.server.task
+        task.grant = SimpleNamespace(done=True, error=None, value=SimpleNamespace(accepted=True))
+        task.control_epoch = self.server.base.control_epoch
+        self.server.base.nav_goal_id = task.authority_id
+        self.feed_turn(9.9, 0., direction * 178., stopped=False)
+        self.server.drive_motion(task, task.accepted + 8., self.server.base)
+        return task, handle
+
+    def feed_turn(self, start, old_angle, new_angle, *, stopped):
+        steps = max(1, math.ceil(abs(new_angle - old_angle) / 3.))
+        for step in range(1, steps + 1):
+            stamp = start + step * .1
+            angle = old_angle + (new_angle - old_angle) * step / steps
+            self.now = rospy.Time.from_sec(stamp + .02)
+            self.odom(stamp, 2., yaw=math.remainder(-math.radians(angle), math.tau))
+        self.measure_stop(stamp - .01, stopped)
+        self.server.local_grid.header.stamp = self.server.scan_stamp = self.now
+        return stamp
+
+    def test_clockwise_half_turn_settles_with_same_owner(self):
+        self.check_half_turn(1.)
+
+    def test_counterclockwise_half_turn_settles_with_same_owner(self):
+        self.check_half_turn(-1.)
+
+    def check_half_turn(self, direction):
+        task, handle = self.approach_turn(direction)
+        owner = task.owner
+        self.server.services.submit.assert_not_called()
+        self.assertEqual(self.server.velocity.publish.call_args.args[0].twist.angular.z, 0.)
+        at = task.motion_stamp.to_sec()
+        at = self.feed_turn(at, direction * 178., direction * 184., stopped=False)
+        self.server.move(task, task.accepted + 8.4)
+        self.assertEqual(self.server.velocity.publish.call_args.args[0].twist.angular.z, 0.)
+        self.measure_stop(at - .01)
+        self.server.move(task, task.accepted + 8.5)
+        self.assertEqual(task.owner, owner)
+        handle.set_succeeded.assert_not_called()
+        handle.set_aborted.assert_not_called()
+        at = self.feed_turn(at, direction * 184., direction * 184., stopped=True)
+        self.server.move(task, task.accepted + 8.6)
+        corrective = self.server.velocity.publish.call_args.args[0]
+        self.assertEqual(corrective.goal_id, task.authority_id)
+        self.assertGreater(direction * corrective.twist.angular.z, 0.)
+        self.server.services.submit.assert_not_called()
+
+        at = self.feed_turn(at, direction * 184., direction * 181., stopped=False)
+        self.server.move(task, task.accepted + 9.)
+        self.assertEqual(self.server.velocity.publish.call_args.args[0].twist.angular.z, 0.)
+        self.server.services.submit.return_value = SimpleNamespace(
+            done=True, error=None, value=SimpleNamespace(accepted=True))
+        at = self.feed_turn(at, direction * 181., direction * 181., stopped=True)
+        self.server.move(task, task.accepted + 9.1)
+        self.server.services.submit.assert_called_once_with(
+            self.server.claim, task.authority_id, False, task.control_epoch)
+        self.server.base.nav_goal_id = ""
+        self.feed_turn(at, direction * 181., direction * 181., stopped=True)
+        self.server.move(task, task.accepted + 9.2)
+        result = handle.set_succeeded.call_args.args[0]
+        self.assertTrue(result.stop_valid and result.stopped)
+        self.assertAlmostEqual(result.turned_deg, direction * 181.)
+        self.assertLessEqual(abs(result.error_deg), 3.)
+
+    def test_settle_needs_fresh_stopped_measurement_and_pose_before_release(self):
+        task, handle = self.approach_turn(1.)
+        at = task.motion_stamp.to_sec()
+        # Observation during the original approach, even if marked stopped,
+        # cannot be used as a stop after this goal's zero command.
+        self.measure_stop(at)
+        self.server.move(task, task.accepted + 8.2)
+        self.assertTrue(task.settling)
+        self.server.services.submit.assert_not_called()
+
+        at = self.feed_turn(at, 178., 178., stopped=True)
+        self.measure_stop(at + .01)
+        self.server.move(task, task.accepted + 8.3)
+        self.assertTrue(task.settling)
+        # A new movement sample breaks the stop before the delayed pose arrives.
+        self.measure_stop(at + .02, False)
+        self.server.on_base(self.server.base)
+        at = self.feed_turn(at, 178., 178., stopped=False)
+        self.server.move(task, task.accepted + 8.4)
+        self.server.services.submit.assert_not_called()
+        handle.set_succeeded.assert_not_called()
+
+        self.server.services.submit.return_value = SimpleNamespace(
+            done=True, error=None, value=SimpleNamespace(accepted=True))
+        at = self.feed_turn(at, 178., 178., stopped=True)
+        # An already converged stop can be confirmed after the motion
+        # deadline. No correction may be started beyond that deadline.
+        self.server.move(task, task.deadline + .01)
+        self.server.services.submit.assert_called_once()
+        self.server.base.nav_goal_id = ""
+        self.feed_turn(at, 178., 178., stopped=True)
+        self.server.move(task, task.deadline + .02)
+        self.assertEqual(handle.set_succeeded.call_args.args[0].code, BaseGoResult.SUCCESS)
+
+    def test_settled_turn_outside_tolerance_cannot_correct_past_deadline(self):
+        task, handle = self.approach_turn(1.)
+        self.server.services.submit.return_value = SimpleNamespace(
+            done=True, error=None, value=SimpleNamespace(accepted=True))
+        at = self.feed_turn(task.motion_stamp.to_sec(), 178., 184., stopped=True)
+        self.server.move(task, task.deadline + .01)
+        self.assertEqual(self.server.velocity.publish.call_args.args[0].twist.angular.z, 0.)
+        self.server.base.nav_goal_id = ""
+        self.feed_turn(at, 184., 184., stopped=True)
+        self.server.move(task, task.deadline + .02)
+        result = handle.set_aborted.call_args.args[0]
+        self.assertEqual(result.code, BaseGoResult.NO_PATH)
+        self.assertTrue(result.stop_valid and result.stopped)
+        self.assertAlmostEqual(result.error_deg, -4.)
+
+    def test_cancel_and_busy_replacement_cannot_continue_a_settling_turn(self):
+        task, handle = self.approach_turn(1.)
+        successor = self.handle(BaseGoGoal(distance_m=.30, max_speed_mps=.1))
+        self.server.on_goal(successor, motion_kind=GO)
+        self.assertEqual(successor.set_rejected.call_args.args[0].code, BaseGoResult.BUSY)
+        self.server.on_cancel(handle, motion_kind=TURN)
+        self.server.services.submit.return_value = SimpleNamespace(
+            done=True, error=None, value=SimpleNamespace(accepted=True))
+        self.server.receive_events()
+        self.server.base.nav_goal_id = ""
+        self.feed_turn(task.motion_stamp.to_sec(), 178., 184., stopped=True)
+        self.server.move(task, task.accepted + 8.5)
+        self.assertTrue(all(call.args[0].twist.angular.z == 0.
+                            for call in self.server.velocity.publish.call_args_list))
+        result = handle.set_canceled.call_args.args[0]
+        self.assertEqual(result.code, BaseGoResult.CANCELED)
+        self.assertTrue(result.stop_valid and result.stopped)
+
+    def test_hold_during_settle_prevents_correction_after_release(self):
+        task, handle = self.approach_turn(1.)
+        self.server.base.hold = True
+        self.server.on_base(self.server.base)
+        self.server.base.hold = False
+        self.server.receive_events()
+        self.server.base.nav_goal_id = ""
+        self.feed_turn(task.motion_stamp.to_sec(), 178., 184., stopped=True)
+        self.server.move(task, task.accepted + 8.5)
+        result = handle.set_aborted.call_args.args[0]
+        self.assertEqual(result.code, BaseGoResult.HELD)
+        self.assertTrue(result.stop_valid and result.stopped)
+        self.assertTrue(all(call.args[0].twist.angular.z == 0.
+                            for call in self.server.velocity.publish.call_args_list))
 
     def test_relative_reserves_admission_and_freezes_origin_before_worker_activates(self):
         go = self.handle(BaseGoGoal(distance_m=.30, max_speed_mps=.1))

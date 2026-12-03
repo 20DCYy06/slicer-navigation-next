@@ -88,10 +88,10 @@ def verify_actions(plant, clients, status, grid):
         assert (plant.x - start) * distance > 0, (point(plant), start)
         assert any(vx * distance > 0. for vx, _ in plant.commands)
 
-    for angle in (45., -45.):
+    for angle in (180., -180.):
         start = plant.yaw
-        handle = turn.send_goal(BaseTurnGoal(angle_deg=angle, timeout=rospy.Duration(10)))
-        result = terminal(handle, "SUCCESS", GoalStatus.SUCCEEDED, stopped=True)
+        handle = turn.send_goal(BaseTurnGoal(angle_deg=angle, timeout=rospy.Duration(25)))
+        result = terminal(handle, "SUCCESS", GoalStatus.SUCCEEDED, stopped=True, timeout=28.)
         assert abs(result.turned_deg - angle) <= 3., result
         assert (plant.yaw - start) * angle < 0., (plant.yaw, start)
 

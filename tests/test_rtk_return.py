@@ -67,7 +67,7 @@ class CalibrationReturnTest(unittest.TestCase):
 
     def test_rear_obstacle_or_unobserved_space_blocks_a_reverse_command(self):
         for state in (100, -1):
-            with self.subTest(state=state), self.assertRaisesRegex(ValueError, "observed clear"):
+            with self.subTest(state=state), self.assertRaisesRegex(ValueError, "local costmap blocks"):
                 blocked = occupancy(lambda x, y: state if 1.07 < x < 1.20 and abs(y) < .15 else 0)
                 self.route().command((1.5, 0., 0.), 0., blocked, LIMITS, .5)
 
@@ -84,12 +84,12 @@ class CalibrationReturnTest(unittest.TestCase):
     def test_return_sweep_uses_configured_clearance_and_physical_braking(self):
         pose = (1.5, 0., 0.)
         blocked = occupancy(lambda x, y: 100 if 1.07 < x < 1.18 and abs(y) < .15 else 0.)
-        with self.assertRaisesRegex(ValueError, "observed clear"):
+        with self.assertRaisesRegex(ValueError, "local costmap blocks"):
             self.route().command(pose, 0., blocked, LIMITS, .05)
         for motion in ({"rtk_return": {"min_clearance_m": .15}}, {"guard_hard_stop_m": .15}):
             with self.subTest(motion=motion):
                 self.assertEqual(self.route(motion=motion).command(pose, 0., blocked, LIMITS, .05), (-.05, 0.))
-                with self.assertRaisesRegex(ValueError, "observed clear"):
+                with self.assertRaisesRegex(ValueError, "local costmap blocks"):
                     self.route(motion=motion).command(pose, .45, blocked, LIMITS, .05)
 
     def test_outside_recorded_track_is_rejected(self):

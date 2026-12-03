@@ -8,10 +8,12 @@ import unittest
 from unittest.mock import Mock, patch
 
 import rospy
+from nav_msgs.msg import OccupancyGrid
 from slicer_interfaces.msg import NavigateToPointGoal, NavigateToPointResult, UgvStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
 from navigate_server import NavigationServer
+from slicer_base.motion_guard import MotionLimits
 from slicer_base.velocity_mux import VelocityMux, ZERO
 from slicer_navigation.goal_ownership import GoalOwnership
 
@@ -211,6 +213,88 @@ class RtkCalibrationContract(unittest.TestCase):
         self.assertEqual(result.code, NavigateToPointResult.SUCCESS)
         self.assertTrue(result.stop_valid and result.stopped)
 
+    def settle_return(self):
+        task, handle = self.start_return()
+        route = task.return_path
+        for step in range(12, 0, -1):
+            route.target((step * .1, 0., 0.))
+        self.assertFalse(self.server.claim_motion(task, self.server.base))
+        self.assertTrue(task.grant.value.accepted)
+        self.server.base.nav_goal_id = task.authority_id
+        self.server.begin_settle(task, task.accepted + 1., self.server.base)
+        return task, handle
+
+    def set_return_sample(self, pose):
+        self.now += rospy.Duration(.2)
+        self.server.return_pose.return_value = self.now, pose
+        self.update_measurement(self.now.to_sec() - .1)
+        grid = OccupancyGrid()
+        grid.header.stamp = self.server.scan_stamp = self.now
+        grid.info.resolution = .05
+        grid.info.width = grid.info.height = 50
+        grid.info.origin.position.x = grid.info.origin.position.y = -1.
+        grid.info.origin.orientation.w = 1.
+        grid.data = [0] * (50 * 50)
+        self.server.local_grid = grid
+        self.server.grid_after = rospy.Time()
+        self.server.return_max = .1
+        self.server.return_limits = MotionLimits(dict(
+            max_linear_mps=.5, max_angular_rps=1., linear_acceleration_mps2=.5,
+            angular_acceleration_rps2=.5, linear_braking_mps2=.5,
+            footprint=[[-.165, -.16], [.115, -.16], [.115, .16], [-.165, .16]],
+        ))
+
+    def test_return_reapproaches_xy_under_same_owner(self):
+        self.check_return_correction((.095, 0., 0.), axis="linear")
+
+    def test_return_reapproaches_yaw_under_same_owner(self):
+        self.check_return_correction((.04, 0., .20), axis="angular")
+
+    def check_return_correction(self, pose, *, axis):
+        task, handle = self.settle_return()
+        authority = self.server.base.nav_goal_id
+        original_deadline = task.deadline
+        self.set_return_sample(pose)
+        self.server.move(task, task.accepted + 1.1)
+        handle.set_succeeded.assert_not_called()
+        handle.set_aborted.assert_not_called()
+        self.assertEqual(task.deadline, original_deadline)
+        self.assertEqual(self.mux.goal_id, authority)
+        self.server.move(task, task.accepted + 1.2)
+        output = self.server.velocity.publish.call_args.args[0]
+        self.assertEqual(output.goal_id, authority)
+        twist = output.twist
+        self.assertLess(twist.linear.x if axis == "linear" else twist.angular.z, 0.)
+        self.assertIsNone(task.stop_call)
+
+    def test_one_guard_frame_during_return_settle_is_terminal(self):
+        task, handle = self.settle_return()
+        self.set_return_sample((.04, 0., .20))
+        prior_version = self.server.geo.version
+        self.server.base.reason = "HARD_STOP obstacle"
+        self.server.on_base(self.server.base)
+        # The next 20 Hz zero output is quiet, before the action worker ticks.
+        self.server.base.reason = ""
+        self.server.on_base(self.server.base)
+        self.server.move(task, task.accepted + 1.1)
+        self.assertEqual(task.stop_code, NavigateToPointResult.NO_PATH)
+        self.assertEqual(self.mux.goal_id, "")
+        self.server.base.nav_goal_id = ""
+        self.set_return_sample((.04, 0., .20))
+        self.server.move(task, task.accepted + 1.2)
+        result = handle.set_aborted.call_args.args[0]
+        self.assertEqual(result.code, NavigateToPointResult.NO_PATH)
+        self.assertIn("HARD_STOP obstacle", result.reason)
+        self.assertIn(f"alignment version {prior_version}", result.reason)
+        self.assertTrue(result.stop_valid and result.stopped)
+        self.assertTrue(result.position_error_valid and result.yaw_error_valid)
+        self.assertAlmostEqual(result.position_error_m, .04)
+        self.assertAlmostEqual(result.yaw_error_rad, .20)
+        self.assertTrue(all(call.args[0].twist.linear.x == call.args[0].twist.angular.z == 0.
+                            for call in self.server.velocity.publish.call_args_list))
+        self.assertEqual(self.server.geo.version, prior_version)
+        self.server.geo.cancel_preparation.assert_not_called()
+
     def stop_at_start(self, task, x=0.03):
         self.server.begin_stop(task, NavigateToPointResult.SUCCESS, "Returned to the calibration start")
         self.now = rospy.Time.from_sec(10.4)
@@ -262,6 +346,8 @@ class RtkCalibrationContract(unittest.TestCase):
         self.stop_at_start(task, x=.7)
         failed, _ = handle.set_aborted.call_args.args
         self.assertEqual(failed.code, NavigateToPointResult.NO_PATH)
+        self.assertTrue(failed.position_error_valid and failed.yaw_error_valid)
+        self.assertAlmostEqual(failed.position_error_m, .7)
         self.assertEqual(self.server.geo.version, task.alignment_version)
         self.server.geo.cancel_preparation.assert_not_called()
 

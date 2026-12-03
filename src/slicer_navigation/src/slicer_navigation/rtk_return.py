@@ -71,8 +71,11 @@ class AlignmentReturn:
 
     def arrived(self, pose, *, approaching=False):
         tolerance = self.approach_tolerance if approaching else self.position_tolerance
-        return (math.dist(pose[:2], self.start[:2]) <= tolerance
-                and abs(math.remainder(self.start[2] - pose[2], math.tau)) <= self.yaw_tolerance)
+        xy, yaw = self.errors(pose)
+        return xy <= tolerance and yaw <= self.yaw_tolerance
+
+    def errors(self, pose):
+        return math.dist(pose[:2], self.start[:2]), abs(math.remainder(self.start[2] - pose[2], math.tau))
 
     def target(self, pose):
         x, y = pose[:2]
@@ -108,7 +111,7 @@ class AlignmentReturn:
             angle = math.remainder(self.start[2] - pose[2], math.tau)
             angular = math.copysign(min(limits.max_angular_rps, .30, 1.5 * abs(angle)), angle)
             if not swept_clear(pose, 0., angular, limits.footprint, grid, abs(angle / angular)):
-                raise ValueError("The turn at the calibration start is not observed clear")
+                raise ValueError("The local costmap blocks the turn at the calibration start")
             return 0., angular
 
         target_x, target_y = self.target(pose)
@@ -127,5 +130,5 @@ class AlignmentReturn:
         linear, angular = -speed, -speed * curvature
         clearance = max(self.min_clearance_m, limits.braking_distance(max(speed, measured_speed)))
         if not swept_clear(pose, -1., -curvature, limits.footprint, grid, clearance):
-            raise ValueError("The reverse swept footprint is not observed clear")
+            raise ValueError("The local costmap blocks the reverse swept footprint")
         return linear, angular
