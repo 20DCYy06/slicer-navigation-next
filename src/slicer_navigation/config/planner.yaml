@@ -36,9 +36,10 @@ GlobalPlanner:
     rejoin_distance_m: 0.30
 DWAPlannerROS:
   odom_topic: /odom
-  min_vel_x: 0.0
+  min_vel_x: -0.12
   min_vel_trans: 0.035
   min_vel_theta: 0.18
+  min_in_place_vel_theta: 0.18
   # DWA samples a 0.20 s velocity window. move_base still executes at 10 Hz.
   controller_frequency: 5.0
   max_vel_y: 0.0
@@ -48,12 +49,12 @@ DWAPlannerROS:
   yaw_goal_tolerance: 3.15
   latch_xy_goal_tolerance: true
   # Let low-speed samples cover enough of the grid to distinguish progress.
-  sim_time: 1.70
+  sim_time: 1.15
   sim_granularity: 0.025
   angular_sim_granularity: 0.025
   path_distance_bias: 3.0
   goal_distance_bias: 1.4
-  occdist_scale: 0.008
+  occdist_scale: 0.10
   twirling_scale: 0.0
   stop_time_buffer: 0.2
   oscillation_reset_dist: 0.05
@@ -61,7 +62,7 @@ DWAPlannerROS:
   forward_point_distance: 0.25
   scaling_speed: 0.25
   max_scaling_factor: 0.2
-  vx_samples: 9
+  vx_samples: 8
   vy_samples: 1
   vth_samples: 21
   use_dwa: true
