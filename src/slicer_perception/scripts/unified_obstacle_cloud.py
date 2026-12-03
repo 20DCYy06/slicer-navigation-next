@@ -169,7 +169,7 @@ class UnifiedProjector:
             raise ValueError('front_fov_deg must be within (0, 360]')
         self.forward = np.abs(np.arctan2(np.sin(self.angles), np.cos(self.angles))) <= math.radians(fov/2)
 
-    def foremost(self, points, publishable):
+    def foremost(self, points, publishable, blockers=None):
         """Find the nearest observed return in each sector, including masked blockers."""
         distance = np.hypot(points[:, 0], points[:, 1])
         angle = np.arctan2(points[:, 1], points[:, 0]) - self.angle_min
@@ -177,6 +177,8 @@ class UnifiedProjector:
             angle %= math.tau
         sectors = np.floor(angle / self.angle_increment).astype(int)
         valid = (distance > 0) & (sectors >= 0) & (sectors < self.bin_count)
+        if blockers is not None:
+            valid &= blockers
         indices = np.flatnonzero(valid)
         # Prefer the blocker if two observations have exactly the same range.
         ordered = indices[np.lexsort((publishable[indices], distance[indices], sectors[indices]))]
@@ -219,14 +221,19 @@ class UnifiedProjector:
         reference_base = rotate(aligned, mount_q) + mount_xyz
         x, y, z = reference_base.T
         radius = np.hypot(x, y)
-        retained = (quality & ~cropped & (z >= self.scan['min_height']) & (z <= self.scan['max_height'])
-                    & (radius >= self.scan['range_min']) & (radius <= self.scan['range_max']))
+        in_height = (z >= self.scan['min_height']) & (z <= self.scan['max_height'])
+        in_range = (radius >= self.scan['range_min']) & (radius <= self.scan['range_max'])
+        retained = quality & ~cropped & in_height & in_range
 
         # A deskewed endpoint can be marked with the observed position regardless
         # of motion. Limit clearing to rays whose physical origins agree with the
         # one origin that the stock point-cloud observation can represent.
         origin_offset = (1 - fractions) * np.linalg.norm(first[0] - last[0])
-        clearing, _, _ = self.foremost(aligned, retained & (origin_offset <= self.origin_tolerance))
+        # A ground or overhead return outside the obstacle height band does
+        # not occlude a measured in-band endpoint merely by sharing azimuth.
+        blockers = cropped | ~quality | ~in_range | in_height
+        clearing, _, _ = self.foremost(
+            aligned, retained & (origin_offset <= self.origin_tolerance), blockers)
         _, bins, ranges = self.foremost(reference_base, retained)
         scan = np.full(self.bin_count, np.nan)
         scan[bins] = ranges

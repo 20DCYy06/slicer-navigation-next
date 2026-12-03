@@ -20,7 +20,7 @@ roslaunch slicer_perception perception.launch debug:=true filter_config:=/absolu
 | `/cloud_nav_debug/retained` | 标记云的调试副本，`laser_link`。 |
 | `/cloud_nav_debug/crop_boxes` | `base_link` 的 MarkerArray，盒使用 `CUBE`，体素使用 `CUBE_LIST`。 |
 
-近回波自滤或质量不合格时，所在扇区不以更远回波补出清障射线。仅用有限实测回波生成清除源。Stock Costmap 每个 PointCloud2 只支持一个射线原点，采集原点距帧末超过 `clearing_origin_tolerance_m` 的点只参与标记。默认试验值是 0.005 m。发布的兼容扫描用于消费原 `base_link` 接口；统一的标记和清障用上表的两个激光坐标云。
+近回波自滤或质量不合格时，所在扇区不以更远回波补出清障射线。 障碍高度窗外的有效回波（例如地面或高处回波）不参与二维清障射线的近点遮挡判定，同扇区高度窗内的真实近障仍限制后方清除。仅用有限实测回波生成清除源。Stock Costmap 每个 PointCloud2 只支持一个射线原点，采集原点距帧末超过 `clearing_origin_tolerance_m` 的点只参与标记。默认试验值是 0.005 m。发布的兼容扫描用于消费原 `base_link` 接口；统一的标记和清障用上表的两个激光坐标云。
 
 标定配置支持 `crop_boxes: [{name, min, max}]`，角点均为 `base_link` 下的米，三个轴都使用 `[min,max)`。也支持 `voxel_mask: {resolution, cells}`，`cells` 每项为三个有符号整数，索引为 `floor(position/resolution)`。盒和体素在回波采集瞬间的底盘坐标判断，避免把车辆自身运动补偿误当成外界几何。不同标定 YAML 可以分别比较两种表达。
 
