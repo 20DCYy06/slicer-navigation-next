@@ -7,6 +7,7 @@ import math
 import time
 
 from actionlib_msgs.msg import GoalStatus
+import rosgraph
 import rospy
 from slicer_client import UgvClient, UgvClientError
 
@@ -16,6 +17,28 @@ def finite(text):
     if not math.isfinite(value):
         raise argparse.ArgumentTypeError("expected a finite number")
     return value
+
+
+def connect_goal_recorders(channel):
+    """Give existing rosbag subscribers time to connect to this one-shot publisher."""
+    publisher = channel.action_client.pub_goal
+    try:
+        _, subscribers, _ = rosgraph.Master(rospy.get_name()).getSystemState()
+    except (OSError, rosgraph.MasterException):
+        return
+    recorders = [
+        node for topic, nodes in subscribers if topic == publisher.resolved_name
+        for node in nodes if node.rsplit("/", 1)[-1].startswith("record_")
+    ]
+    deadline = time.monotonic() + 1.
+    # Noetic actionlib checks the server transport with the same topic implementation.
+    while recorders and not rospy.is_shutdown():
+        if all(publisher.impl.has_connection(node) for node in recorders):
+            return
+        if time.monotonic() >= deadline:
+            rospy.logwarn("Recording subscriber has not connected to %s", publisher.resolved_name)
+            return
+        time.sleep(.025)
 
 
 def main():
@@ -39,6 +62,9 @@ def main():
 
     rospy.init_node("slicer_bt_motion_example", anonymous=True, disable_signals=True)
     client = UgvClient(server_timeout=5.)
+    channels = {"go": client.base_go_channel, "turn": client.base_turn_channel,
+                "direct": client.direct_navigation, "calibrate": client.calibration}
+    connect_goal_recorders(channels[args.mode])
 
     def feedback(status):
         rospy.loginfo_throttle(.5, "feedback\n%s", status)
