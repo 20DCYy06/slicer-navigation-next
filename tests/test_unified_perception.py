@@ -55,6 +55,13 @@ class UnifiedPerceptionTest(unittest.TestCase):
         self.assertEqual(len(p.clearing), 0)
         self.assertTrue(np.isnan(p.scan).all())
 
+    def test_out_of_height_returns_do_not_block_an_in_height_clearing_ray(self):
+        frame = self.points(observed(.20, z=-.09), observed(.55, z=.065))
+        self.assertEqual(len(frame.removed), 0)
+        self.assertEqual(len(frame.marking), 1)
+        np.testing.assert_allclose(frame.clearing, frame.marking)
+        self.assertTrue(np.isnan(frame.scan).all())
+
     def test_same_azimuth_only_first_finite_return_clears(self):
         p = self.points(observed(.21), observed(.55, z=.20), observed(.42, y=.11))
         self.assertEqual(len(p.marking), 3)
