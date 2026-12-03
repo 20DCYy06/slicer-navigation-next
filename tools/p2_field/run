@@ -26,6 +26,15 @@ case "$mode" in
     rviz-filter)
         exec rosrun rviz rviz -d "$release/perception-filter.rviz" "$@"
         ;;
+    rviz-stall)
+        "$release/stall-view/overlay.py" "$@" &
+        overlay_pid=$!
+        trap 'kill "$overlay_pid" 2>/dev/null || true' EXIT
+        rosrun rviz rviz -d "$release/stall-view/stall.rviz"
+        ;;
+    record-stall)
+        exec "$SLICER_RECORD_RUN" --dwa-diagnostics "$@"
+        ;;
     record-filter)
         exec "$SLICER_RECORD_RUN" --perception-snapshot "$@"
         ;;
@@ -56,7 +65,7 @@ case "$mode" in
         explicit_filter=false
         for option in "$@"; do
             case "$option" in
-                outdoor:=true|outdoor:=false) ;;
+                outdoor:=true|outdoor:=false|dwa_diagnostics:=true|dwa_diagnostics:=false) ;;
                 perception_filter_config:=/*)
                     if [[ $mode != unified || ! -r ${option#*=} ]]; then
                         printf 'Provide a readable unified filter YAML.\n' >&2
@@ -93,7 +102,7 @@ case "$mode" in
             estop_marker:="$state/estop" "$@"
         ;;
     *)
-        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|ui|rviz|rviz-filter|record-filter|replay-filter}\n' >&2
+        printf 'Usage: ./run {pointcloud|finite|scan|global-cloud|unified|ui|rviz|rviz-filter|rviz-stall|record-stall|record-filter|replay-filter}\n' >&2
         exit 2
         ;;
 esac

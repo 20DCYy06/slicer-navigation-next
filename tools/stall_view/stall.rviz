@@ -1,0 +1,101 @@
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz/Map
+      Name: Recorded global map
+      Enabled: true
+      Topic: /ugv/internal/move_base/global_costmap/costmap
+      Color Scheme: costmap
+      Alpha: 0.38
+      Draw Behind: true
+    - Class: rviz/Map
+      Name: Local map
+      Enabled: true
+      Topic: /ugv/internal/move_base/local_costmap/costmap
+      Color Scheme: costmap
+      Alpha: 0.53
+    - Class: rviz/PointCloud2
+      Name: Unknown cells (-1)
+      Enabled: true
+      Topic: /stall_view/unknown
+      Color Transformer: FlatColor
+      Color: 125; 106; 199
+      Alpha: 0.3
+      Style: Squares
+      Size (Pixels): 3
+    - Class: rviz/PointCloud2
+      Name: Inscribed cells (99)
+      Enabled: true
+      Topic: /stall_view/inscribed
+      Color Transformer: FlatColor
+      Color: 255; 178; 65
+      Style: Squares
+      Size (Pixels): 5
+    - Class: rviz/PointCloud2
+      Name: Lethal cells (100)
+      Enabled: true
+      Topic: /stall_view/lethal
+      Color Transformer: FlatColor
+      Color: 242; 74; 72
+      Style: Squares
+      Size (Pixels): 6
+    - Class: rviz/Polygon
+      Name: Live local footprint
+      Enabled: true
+      Topic: /ugv/internal/move_base/local_costmap/footprint
+      Color: 255; 255; 255
+    - Class: rviz/Polygon
+      Name: Replayed DWA padded footprint
+      Enabled: true
+      Topic: /stall_view/replayed_padded_footprint
+      Color: 255; 255; 255
+    - Class: rviz/Polygon
+      Name: Replayed Guard footprint
+      Enabled: true
+      Topic: /stall_view/replayed_footprint
+      Color: 95; 237; 218
+    - Class: rviz/Path
+      Name: Global plan
+      Enabled: true
+      Topic: /ugv/internal/move_base/GlobalPlanner/plan
+      Color: 75; 170; 255
+      Line Style: Billboards
+      Line Width: 0.025
+      Offset: {X: 0, Y: 0, Z: 0.09}
+    - Class: rviz/Path
+      Name: Recorded DWA selected path
+      Enabled: true
+      Topic: /ugv/internal/move_base/DWAPlannerROS/local_plan
+      Color: 246; 231; 73
+      Line Style: Billboards
+      Line Width: 0.024
+      Offset: {X: 0, Y: 0, Z: 0.11}
+    - Class: rviz/PointCloud2
+      Name: Live DWA legal candidates
+      Enabled: true
+      Topic: /ugv/internal/move_base/DWAPlannerROS/trajectory_cloud
+      Style: Points
+      Size (Pixels): 2
+      Alpha: 0.55
+    - Class: rviz/MarkerArray
+      Name: Replayed DWA legal and rejected candidates
+      Enabled: true
+      Marker Topic: /stall_view/replayed_dwa
+    - Class: rviz/MarkerArray
+      Name: Live Guard sweep
+      Enabled: true
+      Marker Topic: /ugv/internal/guard_sweep
+    - Class: rviz/MarkerArray
+      Name: Replayed Guard sweep
+      Enabled: true
+      Marker Topic: /stall_view/replayed_guard
+  Global Options:
+    Fixed Frame: odom
+    Frame Rate: 15
+  Tools:
+    - Class: rviz/MoveCamera
+  Views:
+    Current:
+      Class: rviz/TopDownOrtho
+      Target Frame: base_link
+      Scale: 120

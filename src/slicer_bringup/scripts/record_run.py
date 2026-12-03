@@ -37,7 +37,7 @@ PERCEPTION_TOPICS = (
     f"{MOVE_BASE}/global_costmap/costmap", f"{MOVE_BASE}/local_costmap/costmap",
 )
 GUARD_TOPICS = (
-    "/ugv/internal/guard_debug", "/ugv/internal/driver_status",
+    "/ugv/internal/guard_debug", "/ugv/internal/guard_sweep", "/ugv/internal/driver_status",
     "/cup_nav/emergency_stop", "/scan_raw",
 )
 
@@ -52,7 +52,7 @@ def main():
     mode.add_argument("--guard", action="store_true",
                       help="record Guard decisions, commands and measured chassis motion")
     mode.add_argument("--dwa-diagnostics", action="store_true",
-                      help="record 15 seconds with native DWA diagnostic topics if published")
+                      help="record 15 seconds of DWA, Guard and perception diagnostics")
     args = parser.parse_args()
     started = datetime.now(timezone.utc)
     run = Path(args.output).expanduser().resolve() / started.strftime("%Y%m%dT%H%M%S.%fZ")
@@ -81,7 +81,10 @@ def main():
         if args.dwa_diagnostics:
             bag = "dwa-diagnostics.bag"
             flags = ["--duration=15"]
-            topics.extend(DWA_DIAGNOSTIC_TOPICS)
+            topics.extend(DWA_DIAGNOSTIC_TOPICS + GUARD_TOPICS + (
+                f"{MOVE_BASE}/local_costmap/footprint", "/livox/lidar",
+                "/cloud_nav_filtered", "/cloud_nav_clearing",
+            ))
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
                       if topic.startswith(f"{MOVE_BASE}/")
