@@ -238,7 +238,9 @@ class UnifiedProjector:
         # A ground or overhead return outside the obstacle height band does
         # not occlude a measured in-band endpoint merely by sharing azimuth.
         blockers = cropped | ~quality | ~in_range | in_height
-        clearing, _, _ = self.foremost(aligned, retained, blockers)
+        # Compare the actual ray directions in the common scan-end axes.
+        # Using endpoints alone would separate same-ray blockers under translation.
+        clearing, _, _ = self.foremost(aligned - origins, retained, blockers)
         _, bins, ranges = self.foremost(reference_base, retained)
         scan = np.full(self.bin_count, np.nan)
         scan[bins] = ranges

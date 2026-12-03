@@ -94,6 +94,14 @@ class UnifiedPerceptionTest(unittest.TestCase):
         np.testing.assert_allclose(p.clearing_origins, [[-.02, 0., 0.], [0., 0., 0.]], atol=1e-10)
         self.assertEqual(np.isfinite(p.scan).sum(), 2)
 
+    def test_translation_preserves_self_occlusion_along_the_acquired_ray(self):
+        frame = self.points(observed(.03, .04, -.003), observed(.30, .40, -.03),
+                            observed(-.6, .03, .10, offset=100_000_000),
+                            last=pose(.080, 0., .115), duration=100_000_000)
+        np.testing.assert_allclose(frame.removed, [[.01, .04, -.003]])
+        np.testing.assert_allclose(frame.marking, [[.28, .40, -.03], [-.6, .03, .10]])
+        np.testing.assert_allclose(frame.clearing, [[-.6, .03, .10]])
+
     def test_rotation_aligns_endpoints_and_origins_in_one_stamped_frame(self):
         p = self.points(observed(.30), observed(.42, offset=100_000_000),
                         last=pose(0., .06, .115, math.pi / 2), duration=100_000_000)
