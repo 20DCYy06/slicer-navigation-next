@@ -197,11 +197,13 @@ class UnifiedPerceptionTest(unittest.TestCase):
         # XYZ probes use laser_link so that the production +0.060 m / +0.115 m
         # mount translates this incident into the recorded patch in base_link.
         near = observed(-.063, y=.139, z=.055)
+        lower_echo = observed(-.012, y=.136, z=-.001)
         same_ray = observed(-.126, y=.278, z=.110)
         outside = [observed(-.06, y=.160, z=.055), observed(-.23, z=.055),
                    observed(.058, z=.055)]
-        frame = p.project(np.asarray([near, same_ray, *outside]), self.mount, self.origin, self.origin, 0)
-        np.testing.assert_allclose(frame.removed, [near[:3]])
+        frame = p.project(np.asarray([near, lower_echo, same_ray, *outside]),
+                          self.mount, self.origin, self.origin, 0)
+        np.testing.assert_allclose(frame.removed, [near[:3], lower_echo[:3]])
         np.testing.assert_allclose(frame.marking, [same_ray[:3], *(pt[:3] for pt in outside)])
         self.assertFalse(np.any(np.isclose(frame.clearing, same_ray[:3]).all(axis=1)))
 
