@@ -3,6 +3,7 @@
 import numpy as np
 import rospy
 from nav_msgs.msg import Odometry
+from std_msgs.msg import Bool
 from tf.transformations import euler_from_matrix, quaternion_from_euler, quaternion_matrix
 
 from slicer_localization.sensor_frames import mounting_transforms
@@ -17,7 +18,15 @@ class LioProjector:
         self.last_stamp = rospy.Time()
         self.local = rospy.Publisher("/lio/odom", Odometry, queue_size=5)
         self.map_reference = rospy.Publisher("/lio/map_reference", Odometry, queue_size=5)
+        self.global_anchor = rospy.Publisher("/lio/global_anchor", Odometry, queue_size=5)
+        self.global_motion = rospy.Publisher("/lio/global_motion", Odometry, queue_size=5)
+        self.absolute_heading_active = False
+        self.heading_state = rospy.Subscriber("/ugv/localization/absolute_heading_active", Bool,
+                                              self.set_heading_active, queue_size=1)
         self.input = rospy.Subscriber("/Odometry", Odometry, self.project, queue_size=5)
+
+    def set_heading_active(self, msg):
+        self.absolute_heading_active = msg.data
 
     def project(self, msg):
         if (msg.header.frame_id != "camera_init" or msg.child_frame_id != "body"
@@ -55,6 +64,10 @@ class LioProjector:
         self.local.publish(out)
         out.header.frame_id = "map"
         self.map_reference.publish(out)
+        if self.absolute_heading_active:
+            self.global_motion.publish(out)
+        else:
+            self.global_anchor.publish(out)
 
 
 if __name__ == "__main__":

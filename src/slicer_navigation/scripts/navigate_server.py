@@ -546,6 +546,13 @@ class NavigationServer:
             self.geographic_target(task, now)
             return
 
+        geo_goal = task.calibration or task.goal.mode == Goal.WGS84
+        if (geo_goal and not task.preparation and not self.geo.version
+                and self.geo.stationary_candidate_ready()):
+            self.begin_stop(task, Result.SUCCESS, "Waiting for RTK position and dual-antenna heading at measured stop",
+                            after_stop=self.confirm_stationary_alignment)
+            return
+
         if self.cache_refresh is not None:
             if not self.cache_refresh.done:
                 return
@@ -560,7 +567,6 @@ class NavigationServer:
             if task.move_sent or now - task.accepted > self.startup_timeout:
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
             return
-        geo_goal = task.calibration or task.goal.mode == Goal.WGS84
         if geo_goal and not self.geographic_target(task, now):
             return
         if task.target is None and not geo_goal:
@@ -991,7 +997,7 @@ class NavigationServer:
             if (valid and (stopped or other_owner)) or now >= task.stop_deadline:
                 self.finish(task, task.stop_code, task.reason)
             return
-        if task.motion_kind or task.preparation or task.return_path is not None:
+        if task.motion_kind or task.preparation or task.return_path is not None or task.after_stop is not None:
             with self.dispatch_lock:
                 base = self.base
                 stopped = self.stop_confirmed(task, base)
@@ -1080,6 +1086,28 @@ class NavigationServer:
         else:
             self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No qualified alignment at measured stop",
                         confirmed_stop=True)
+
+    def confirm_stationary_alignment(self, task, now):
+        with self.dispatch_lock:
+            if not self.rtk_stop_confirmed(task):
+                return
+            if not self.geo.commit_stationary(task.stop_observed_at):
+                if now >= task.stop_deadline:
+                    # Heading became unavailable while stopping. Reuse the
+                    # trajectory preparation path from the measured stop.
+                    self.geo.begin_preparation()
+                    self.reset_private_motion(task)
+                    task.preparation = True
+                    task.phase, task.reason = Feedback.PREPARING, "Collecting aligned RTK and LIO motion"
+                return
+            task.alignment_version = self.geo.version
+            if not task.calibration:
+                self.reset_private_motion(task)
+                task.phase, task.reason = Feedback.PLANNING, ""
+                return
+            self.admitted_goal = None
+        self.finish(task, Result.SUCCESS, "Dual-antenna RTK alignment committed at measured stop",
+                    confirmed_stop=True)
 
     def confirm_preparation(self, task, stamp, pose):
         trace = task.preparation_trace

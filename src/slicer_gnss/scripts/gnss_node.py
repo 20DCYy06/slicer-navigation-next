@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ROS1 live GNSS bridge. Uses wall-loop diagnostics even with paused ROS time."""
 from collections import deque
+from dataclasses import asdict
 import math
 import json
 import os
@@ -14,6 +15,8 @@ from sensor_msgs.msg import NavSatFix
 from std_msgs.msg import String
 
 from slicer_gnss.core import GnssModel
+from slicer_gnss.heading import HeadingStream
+from slicer_gnss.msg import Heading
 from slicer_gnss.sources import SerialSource, TcpSource
 from slicer_gnss.upstream_ntrip import UpstreamNtripClient as NtripClient
 from slicer_gnss.upstream_nmea import NmeaFixAdapter
@@ -86,6 +89,7 @@ def main():
         future_tolerance_s=float(rospy.get_param("~future_tolerance_s", 0.5)),
     )
     fix_adapter = NmeaFixAdapter()
+    heading_stream = HeadingStream()
     ntrip_enabled = bool(rospy.get_param("~ntrip_enabled", False))
     pause_file = str(rospy.get_param("~rtcm_pause_file", ""))
     gst_wait = positive_param("~gst_association_wait_s", 0.15)
@@ -152,8 +156,16 @@ def main():
     fix_pub = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=10)
     quality_pub = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=10)
     diag_pub = rospy.Publisher("/gnss/diagnostics", DiagnosticArray, queue_size=10)
+    heading_pub = rospy.Publisher("/gnss/heading", Heading, queue_size=10)
 
     pending = deque(maxlen=128)
+
+    def publish_heading(report, stamp):
+        if report is not None:
+            message = Heading(**asdict(report))
+            message.header.stamp = stamp
+            message.header.frame_id = frame_id
+            heading_pub.publish(message)
 
     def publish_fix(snapshot, stamp, raw=None):
         try:
@@ -201,17 +213,24 @@ def main():
             except queue.Empty:
                 event = None
             if event is not None:
-                result = model.ingest(event)
-                if result["raw"] is not None:
-                    nmea_pub.publish(String(data=result["raw"]))
-                snapshot = combined_snapshot()
-                if result["publish_fix"] or (result["changed"] and not snapshot["fix"]["valid"]):
-                    if snapshot["fix"]["valid"]:
-                        pending.append((snapshot, event["_received_ros"], event["_received_mono"],
-                                        model.latest_gga_raw["raw"]))
-                    else:
-                        pending.clear()
-                        publish_fix(snapshot, event["_received_ros"])
+                stamp = event["_received_ros"]
+                if event["kind"] == "heading":
+                    if time.monotonic() - event["_received_mono"] <= model.max_source_age_s:
+                        report = heading_stream.ingest(event["raw"], event["session"])
+                        publish_heading(report, stamp)
+                else:
+                    if event["kind"] == "transport" and not event["connected"]:
+                        publish_heading(heading_stream.disconnect(), stamp)
+                    result = model.ingest(event)
+                    if result["raw"] is not None:
+                        nmea_pub.publish(String(data=result["raw"]))
+                    snapshot = combined_snapshot()
+                    if result["publish_fix"] or (result["changed"] and not snapshot["fix"]["valid"]):
+                        if snapshot["fix"]["valid"]:
+                            pending.append((snapshot, stamp, event["_received_mono"], model.latest_gga_raw["raw"]))
+                        else:
+                            pending.clear()
+                            publish_fix(snapshot, stamp)
             now = time.monotonic()
             publish_pending(now)
             if now >= next_diagnostics:

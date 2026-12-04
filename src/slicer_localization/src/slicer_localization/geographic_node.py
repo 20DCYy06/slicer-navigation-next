@@ -10,11 +10,13 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import NavSatFix
 from slicer_interfaces.msg import UgvStatus
 from slicer_interfaces.srv import MapToWgs84, MapToWgs84Response
+from std_msgs.msg import Bool
 
 from .alignment import AlignmentLimits, PlanarPose
 from .geographic_session import GeographicSession, GeographicUnavailable
-from .geographic_transform import GeoPoint
+from .geographic_transform import GeoPoint, finite
 from .gnss_adapter import Fix, FixAdapter, FixQuality
+from .heading import HeadingObservation, antenna_heading_to_enu
 
 
 def _time(stamp_ns):
@@ -40,6 +42,10 @@ class RosGeographicSession:
         self._fusion_enabled = self.operational and bool(rospy.get_param("~enable_gnss_fusion", False))
         config = rospy.get_param("~geographic", {})
         origin = config.get("origin")
+        self._baseline_yaw_deg = config.get("heading_baseline_yaw_deg")
+        if self._baseline_yaw_deg is not None:
+            if not finite(self._baseline_yaw_deg) or "antenna_offset_xy_m" not in config:
+                raise ValueError("Dual-antenna heading requires a finite baseline angle and measured ANT1 offset")
         self._lio_frame = config.get("lio_frame", "odom")
         self._lio_child_frame = config.get("lio_child_frame", "base_link")
         self._map_frame = "map"
@@ -56,8 +62,13 @@ class RosGeographicSession:
             limits=AlignmentLimits(**config.get("alignment", {})),
         )
         self._last_tick_ns = 0
+        self._last_heading_published_ns = 0
         self._status_pub = rospy.Publisher("/ugv/internal/geographic_status", UgvStatus, queue_size=1)
         self._xy_pub = rospy.Publisher("/ugv/localization/gnss_xy", PoseWithCovarianceStamped, queue_size=10)
+        self._yaw_pub = rospy.Publisher("/ugv/localization/gnss_yaw", PoseWithCovarianceStamped, queue_size=10)
+        self._heading_active_pub = rospy.Publisher("/ugv/localization/absolute_heading_active",
+                                                   Bool, queue_size=1, latch=True)
+        self._heading_active_pub.publish(False)
         self._subscribers = [
             rospy.Subscriber(config.get("fix_topic", "/gnss/fix"), NavSatFix, self._fix, queue_size=40),
             rospy.Subscriber(config.get("quality_topic", "/gnss/fix_quality"), DiagnosticArray,
@@ -67,6 +78,10 @@ class RosGeographicSession:
             rospy.Subscriber(config.get("lio_pose_topic", "/lio/odom"), Odometry,
                              self._lio_pose, queue_size=50),
         ]
+        if self.operational and self._baseline_yaw_deg is not None:
+            from slicer_gnss.msg import Heading
+
+            self._subscribers.append(rospy.Subscriber("/gnss/heading", Heading, self._heading, queue_size=40))
         self._timer = rospy.Timer(rospy.Duration(0.1), self._tick, reset=True)
         self._map_to_wgs84_service = rospy.Service("/ugv/map_to_wgs84", MapToWgs84, self._map_to_wgs84)
 
@@ -92,6 +107,18 @@ class RosGeographicSession:
             with self._lock:
                 self._fix_adapter.add_quality(quality)
             return
+
+    def _heading(self, message):
+        stamp_ns = message.header.stamp.to_nsec()
+        if (message.header.frame_id != self._fix_adapter.frame or not message.source_session
+                or not 0 < stamp_ns <= rospy.Time.now().to_nsec()):
+            return
+        usable = (message.usable and finite(message.heading_deg)
+                  and finite(message.heading_std_deg) and message.heading_std_deg > 0)
+        yaw = antenna_heading_to_enu(message.heading_deg, self._baseline_yaw_deg) if usable else None
+        variance = math.radians(message.heading_std_deg) ** 2 if usable else 0.0
+        with self._lock:
+            self._session.add_heading(HeadingObservation(stamp_ns, message.source_session, yaw, variance))
 
     def _map_pose(self, message):
         self._append_pose(message, self._map_frame, "base_link", self._session.add_map_pose)
@@ -146,6 +173,17 @@ class RosGeographicSession:
         with self._lock:
             return self.operational and self._session.commit(stopped, rospy.Time.now().to_nsec())
 
+    def stationary_candidate_ready(self):
+        if not self.operational or self._baseline_yaw_deg is None:
+            return False
+        with self._lock:
+            return self._session.stationary_candidate_ready(rospy.Time.now().to_nsec())
+
+    def commit_stationary(self, stopped_stamp):
+        with self._lock:
+            return self.operational and self._session.commit_stationary(
+                True, rospy.Time.now().to_nsec(), stopped_stamp.to_nsec())
+
     def cancel_preparation(self):
         with self._lock:
             self._session.cancel_preparation()
@@ -197,6 +235,24 @@ class RosGeographicSession:
                 message.pose.covariance[index] = 1e6
             self._xy_pub.publish(message)
 
+    def _publish_heading(self, now_ns):
+        heading = self._session.heading_for_fusion(now_ns)
+        if heading is None or heading.stamp_ns <= self._last_heading_published_ns:
+            return
+        if not self._session.heading_active:
+            self._session.heading_active = True
+            self._heading_active_pub.publish(True)
+        self._last_heading_published_ns = heading.stamp_ns
+        message = PoseWithCovarianceStamped()
+        message.header.stamp = _time(heading.stamp_ns)
+        message.header.frame_id = self._map_frame
+        message.pose.pose.orientation.z = math.sin(heading.yaw_map_rad / 2.0)
+        message.pose.pose.orientation.w = math.cos(heading.yaw_map_rad / 2.0)
+        message.pose.covariance[35] = heading.variance
+        for index in (0, 7, 14, 21, 28):
+            message.pose.covariance[index] = 1e6
+        self._yaw_pub.publish(message)
+
     def _status(self, now):
         now_ns = now.to_nsec()
         session = self._session
@@ -244,6 +300,11 @@ class RosGeographicSession:
                 self._fix_adapter.reset()
                 self._session.invalidate("ROS clock moved backwards")
             self._last_tick_ns = stamp_ns
+            if not self._session.heading_active and self._last_heading_published_ns:
+                self._last_heading_published_ns = 0
+                self._heading_active_pub.publish(False)
+            if self._fusion_enabled:
+                self._publish_heading(stamp_ns)
             observations = []
             for fix in self._fix_adapter.poll(stamp_ns):
                 observations.extend(self._session.observe(fix, stamp_ns))

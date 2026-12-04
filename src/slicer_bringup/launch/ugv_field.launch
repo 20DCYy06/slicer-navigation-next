@@ -2,6 +2,7 @@
   <arg name="outdoor" default="true"/>
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
   <arg name="gamepad_device" default=""/>
+  <arg name="geographic_config" default=""/>
   <arg name="gnss_config" default="$(env HOME)/.config/slicer/gnss.yaml"/>
   <arg name="gnss_serial_device" default="/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00"/>
   <arg name="ntrip" default="$(arg outdoor)"/>
@@ -16,6 +17,7 @@
     <arg name="enable_geographic" value="$(arg outdoor)"/>
     <arg name="enable_gnss_receiver" value="$(arg outdoor)"/>
     <arg name="enable_gnss_fusion" value="$(arg outdoor)"/>
+    <arg name="geographic_config" value="$(arg geographic_config)"/>
     <arg name="gnss_config" value="$(arg gnss_config)"/>
     <arg name="gnss_serial_device" value="$(arg gnss_serial_device)"/>
     <arg name="ntrip" value="$(arg ntrip)"/>

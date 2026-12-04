@@ -15,6 +15,7 @@ import time
 import uuid
 
 from slicer_gnss.core import parse_nmea
+from slicer_gnss.heading import UNIHEADING_PREFIX
 from slicer_gnss.ntrip import ForwardingBlocked, FreshGgaTracker
 
 
@@ -38,7 +39,7 @@ class LineFramer:
                         line = self.pending.decode("ascii")
                     except UnicodeDecodeError:
                         line = ""
-                    if line.startswith(("$", "!")):
+                    if line.startswith(("$", "!", UNIHEADING_PREFIX)):
                         lines.append(line)
                 self.pending.clear()
                 self.discarding = False
@@ -328,6 +329,9 @@ class SerialSource(LiveSource):
                 if chunk:
                     last_rx_at = captured_at
                     for raw in framer.feed(chunk):
+                        if raw.startswith(UNIHEADING_PREFIX):
+                            self.emit({"kind": "heading", "session": session, "raw": raw})
+                            continue
                         parsed = parse_nmea(raw)
                         if parsed and parsed.get("kind") == "GGA":
                             with self.gga_lock:

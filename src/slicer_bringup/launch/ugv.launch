@@ -11,6 +11,7 @@
   <arg name="enable_geographic" default="false"/>
   <arg name="enable_gnss_fusion" default="false"/>
   <arg name="enable_gnss_receiver" default="false"/>
+  <arg name="geographic_config" default=""/>
   <arg name="gnss_config" default="$(find slicer_gnss)/config/gnss.yaml"/>
   <arg name="gnss_serial_device" default="/dev/gnss"/>
   <arg name="ntrip" default="false"/>
@@ -40,6 +41,7 @@
   <include file="$(find slicer_navigation)/launch/navigation.launch">
     <arg name="enable_geographic" value="$(arg enable_geographic)"/>
     <arg name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
+    <arg name="geographic_config" value="$(arg geographic_config)"/>
   </include>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen"/>
 </launch>

@@ -2,6 +2,7 @@
   <arg name="start_move_base" default="true"/>
   <arg name="enable_geographic" default="false"/>
   <arg name="enable_gnss_fusion" default="false"/>
+  <arg name="geographic_config" default=""/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
@@ -19,6 +20,8 @@
           output="screen" clear_params="true">
       <param name="enable_geographic_navigation" value="$(arg enable_geographic)"/>
       <param name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
+      <rosparam if="$(eval arg('geographic_config') != '')" command="load" ns="geographic"
+                file="$(arg geographic_config)"/>
     </node>
   </group>
 </launch>

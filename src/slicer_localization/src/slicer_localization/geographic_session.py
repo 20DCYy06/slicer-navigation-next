@@ -6,7 +6,8 @@ import math
 from typing import Optional, Tuple
 
 from .alignment import AlignmentLimits, AlignmentPair, fit_trajectory, interpolate_pose
-from .geographic_transform import EnuFrame, GeoPoint, finite, rotate_xy, wrap_yaw
+from .heading import MapHeading
+from .geographic_transform import EnuFrame, GeoPoint, MapFromEnu, finite, rotate_xy, wrap_yaw
 
 
 class GeographicUnavailable(ValueError):
@@ -65,6 +66,8 @@ class GeographicSession:
         self.limits = limits
         self.map_poses = deque(maxlen=600)
         self.lio_poses = deque(maxlen=600)
+        self.headings = deque(maxlen=600)
+        self.heading_active = False
         self.pairs = deque()
         self._pending = deque(maxlen=256)
         self._fit = None
@@ -72,7 +75,7 @@ class GeographicSession:
         self._version_count = 0
         self._committed_stamp = 0
         self._last_fit_stamp = 0
-        self._last_paired_stamp = 0
+        self._last_paired_fix = None
         self._map_from_lio_yaw = None
         self._receiver_session = ""
         self.preparing = False
@@ -94,9 +97,11 @@ class GeographicSession:
         self.latest_map_observation = None
         self.latest_measured_map_observation = None
         self._pending.clear()
-        self._last_paired_stamp = 0
+        self._last_paired_fix = None
         self.map_poses.clear()
         self.lio_poses.clear()
+        self.headings.clear()
+        self.heading_active = False
         self.reason = reason
 
     def _add_pose(self, buffer, pose, source):
@@ -105,11 +110,17 @@ class GeographicSession:
             age = (pose.stamp_ns - previous.stamp_ns) / 1e9
             distance = math.dist(pose.xy, previous.xy)
             yaw_step = abs(wrap_yaw(pose.yaw - previous.yaw))
-            if age == 0 and distance <= 0.01 and yaw_step <= 0.01:
-                return
-            if (age <= 0 or distance > max(0.75, 2.0 * age)
-                    or yaw_step > max(0.7, 3.0 * age)):
-                self.invalidate(f"{source} pose reference reset")
+            if source == "Map" and self.heading_active:
+                # The global filter can change map -> odom when it corrects.
+                # Only the independent LIO reference can signal a frame reset here.
+                if age <= 0:
+                    return
+            else:
+                if age == 0 and distance <= 0.01 and yaw_step <= 0.01:
+                    return
+                if (age <= 0 or distance > max(0.75, 2.0 * age)
+                        or yaw_step > max(0.7, 3.0 * age)):
+                    self.invalidate(f"{source} pose reference reset")
         buffer.append(pose)
 
     def add_map_pose(self, pose):
@@ -117,6 +128,25 @@ class GeographicSession:
 
     def add_lio_pose(self, pose):
         self._add_pose(self.lio_poses, pose, "LIO")
+
+    def add_heading(self, heading):
+        if not self.headings or heading.stamp_ns > self.headings[-1].stamp_ns:
+            self.headings.append(heading)
+
+    def heading_for_fusion(self, now_ns):
+        if self.transform is None or not self.headings:
+            return None
+        heading = self.headings[-1]
+        if heading.stamp_ns < self._committed_stamp or not heading.fresh(now_ns, self.max_pose_gap_ns):
+            return None
+        return MapHeading(heading.stamp_ns, wrap_yaw(heading.yaw_enu_rad + self.transform.yaw),
+                          heading.variance)
+
+    def _propagate_heading(self, heading, lio_pose):
+        # The serial lines arrive at different instants. Carry the absolute
+        # angle to the fix pose using only LIO's relative yaw over that interval.
+        at_heading = interpolate_pose(self.lio_poses, heading.stamp_ns, self.max_pose_gap_ns)
+        return wrap_yaw(heading.yaw_enu_rad + lio_pose.yaw - at_heading.yaw)
 
     def begin_preparation(self, now_ns=0):
         if self.transform is None and not self.preparing:
@@ -150,8 +180,8 @@ class GeographicSession:
         for poses in (self.map_poses, self.lio_poses):
             if not 0 <= now_ns - poses[-1].stamp_ns <= self.max_pose_gap_ns:
                 return False
-        return 0 < self._last_paired_stamp <= now_ns and (
-            now_ns - self._last_paired_stamp <= self.limits.max_gap_ns)
+        paired = self._last_paired_fix
+        return paired is not None and paired.fresh(now_ns, min(self.max_fix_age_ns, self.limits.max_gap_ns))
 
     def observe(self, observation, now_ns):
         stamp = observation.fix.stamp_ns
@@ -164,14 +194,14 @@ class GeographicSession:
             self._pending.clear()
             self.latest_map_observation = None
             self.latest_measured_map_observation = None
-            self._last_paired_stamp = 0
+            self._last_paired_fix = None
             self._receiver_session = observation.receiver_session
         self.latest_fix = observation
         if not observation.usable or not observation.fresh(now_ns, self.max_fix_age_ns):
             self.latest_map_observation = None
             self.latest_measured_map_observation = None
             self._pending.clear()
-            self._last_paired_stamp = 0
+            self._last_paired_fix = None
             self.reason = observation.reason or "GNSS fix is stale"
             return []
         if self.frame is None:
@@ -201,10 +231,10 @@ class GeographicSession:
             if not all(finite(value) for value in (east, north, up)) or math.hypot(east, north, up) > self.max_site_radius_m:
                 self.latest_map_observation = None
                 self.latest_measured_map_observation = None
-                self._last_paired_stamp = 0
+                self._last_paired_fix = None
                 self.reason = "GNSS observation is outside the geographic site"
                 continue
-            self._last_paired_stamp = stamp
+            self._last_paired_fix = observation
             antenna_en = east, north
             if self.preparing and stamp >= self._preparation_start_ns:
                 # The available displacement depends on elapsed motion, not on
@@ -225,11 +255,59 @@ class GeographicSession:
                 result.append(corrected)
         return result
 
+    def _stationary_fit(self, now_ns, stopped_stamp_ns):
+        if self.transform is not None or not self.headings or not self.can_prepare(now_ns):
+            return None
+        fix = self._last_paired_fix
+        stamp = fix.fix.stamp_ns
+        heading = self.headings[-1]
+        if (stamp < stopped_stamp_ns
+                or fix.receiver_session != heading.receiver_session
+                or not heading.fresh(now_ns, self.max_pose_gap_ns)):
+            return None
+        # GGA can arrive more slowly than heading. Pair with the closest
+        # heading in the current lock interval and interpolatable by LIO.
+        earliest = max(stopped_stamp_ns, stamp - self.max_pose_gap_ns, self.lio_poses[0].stamp_ns)
+        latest = min(stamp + self.max_pose_gap_ns, self.lio_poses[-1].stamp_ns)
+        nearest = None
+        for sample in reversed(self.headings):
+            if (sample.stamp_ns < earliest or sample.receiver_session != fix.receiver_session
+                    or sample.yaw_enu_rad is None):
+                break
+            if sample.stamp_ns <= latest and (nearest is None
+                    or abs(sample.stamp_ns - stamp) <= abs(nearest.stamp_ns - stamp)):
+                nearest = sample
+        if nearest is None:
+            return None
+        try:
+            map_pose, lio_pose = self._pose_pair(stamp)
+            base_yaw_enu = self._propagate_heading(nearest, lio_pose)
+        except ValueError:
+            return None
+        east, north, _ = self.frame.project(fix.fix.point)
+        yaw = wrap_yaw(map_pose.yaw - base_yaw_enu)
+        antenna_map = map_pose.antenna_xy(self.antenna_offset)
+        rotated_antenna = rotate_xy((east, north), yaw)
+        translation = tuple(a - b for a, b in zip(antenna_map, rotated_antenna))
+        return MapFromEnu(yaw, translation, 0.0, math.sqrt(nearest.variance)), map_pose, lio_pose
+
+    def stationary_candidate_ready(self, now_ns):
+        return self._stationary_fit(now_ns, 0) is not None
+
+    def commit_stationary(self, stopped, now_ns, stopped_stamp_ns):
+        if stopped is not True:
+            return False
+        fit = self._stationary_fit(now_ns, stopped_stamp_ns)
+        if fit is None:
+            return False
+        self._commit(*fit)
+        return True
+
     def candidate_ready(self, now_ns):
         if not self.preparing or not self.can_prepare(now_ns) or not self.pairs:
             return False
         latest = self.pairs[-1].map_pose.stamp_ns
-        if latest != self._last_paired_stamp or now_ns - latest > self.limits.max_gap_ns:
+        if latest != self._last_paired_fix.fix.stamp_ns:
             return False
         if self._last_fit_stamp != latest:
             self._last_fit_stamp = latest
@@ -246,13 +324,16 @@ class GeographicSession:
             return False
         stamp = self.pairs[-1].map_pose.stamp_ns
         map_pose, lio_pose = self._pose_pair(stamp)
+        self._commit(self._fit, map_pose, lio_pose)
+        return True
+
+    def _commit(self, fit, map_pose, lio_pose):
         self._map_from_lio_yaw = wrap_yaw(map_pose.yaw - lio_pose.yaw)
-        self.transform = self._fit
+        self.transform = fit
         self._version_count += 1
-        self._committed_stamp = stamp
+        self._committed_stamp = map_pose.stamp_ns
         self.cancel_preparation()
         self.reason = "Geographic alignment committed"
-        return True
 
     def validate_site(self, latitude, longitude, altitude_ellipsoid_m=None):
         original = GeoPoint(latitude, longitude, altitude_ellipsoid_m)
@@ -286,10 +367,23 @@ class GeographicSession:
         return self.validate_site(point.latitude, point.longitude)
 
     def _map_observation(self, observation, antenna_enu, map_pose, lio_pose):
-        # The precommit yaw offset stays frozen. The incoming yaw is LIO's
-        # fixed-session observation, independent from the global EKF update.
-        yaw = wrap_yaw(lio_pose.yaw + self._map_from_lio_yaw)
         east, north, up = antenna_enu
+        yaw_variance = self.transform.heading_std_rad ** 2
+        if self.heading_active:
+            # Use synchronized global yaw when the independent heading drops
+            # out. The last correction is retained while LIO propagates motion.
+            yaw = map_pose.yaw
+            heading = next((sample for sample in reversed(self.headings)
+                            if sample.stamp_ns <= observation.fix.stamp_ns), None)
+            if (heading is not None and heading.receiver_session == observation.receiver_session
+                    and heading.fresh(observation.fix.stamp_ns, self.max_pose_gap_ns)):
+                try:
+                    yaw = wrap_yaw(self._propagate_heading(heading, lio_pose) + self.transform.yaw)
+                    yaw_variance = heading.variance
+                except ValueError:
+                    pass
+        else:
+            yaw = wrap_yaw(lio_pose.yaw + self._map_from_lio_yaw)
         x, y = self.transform.base_xy((east, north), yaw, self.antenna_offset)
         a, b, _, d = observation.covariance_en
         cosine, sine = math.cos(self.transform.yaw), math.sin(self.transform.yaw)
@@ -298,7 +392,6 @@ class GeographicSession:
         xy = cosine * sine * (a - d) + (cosine ** 2 - sine ** 2) * b
         lever_x, lever_y = rotate_xy(self.antenna_offset, yaw)
         lever_east, lever_north = rotate_xy((lever_x, lever_y), -self.transform.yaw)
-        yaw_variance = self.transform.heading_std_rad ** 2
         fit_variance = self.transform.rmse_m ** 2
         cross = xy - lever_x * lever_y * yaw_variance
         covariance = (xx + lever_y ** 2 * yaw_variance + fit_variance, cross, cross,
@@ -318,10 +411,15 @@ class GeographicSession:
     def heading_enu(self, now_ns):
         if self.transform is None or not self.lio_poses:
             return None
-        pose = self.lio_poses[-1]
+        if self.heading_active:
+            if not self.map_poses:
+                return None
+            pose, offset = self.map_poses[-1], 0.0
+        else:
+            pose, offset = self.lio_poses[-1], self._map_from_lio_yaw
         if not 0 <= now_ns - pose.stamp_ns <= self.max_pose_gap_ns:
             return None
-        return wrap_yaw(pose.yaw + self._map_from_lio_yaw - self.transform.yaw), pose.stamp_ns
+        return wrap_yaw(pose.yaw + offset - self.transform.yaw), pose.stamp_ns
 
     def verify(self, goal, after_stamp_ns, now_ns, tolerance_m):
         if not finite(tolerance_m) or tolerance_m <= 0:
