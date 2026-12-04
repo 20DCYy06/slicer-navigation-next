@@ -10,10 +10,10 @@ import math
 import os
 from urllib.parse import urlsplit
 
-from geometry_msgs.msg import PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseWithCovarianceStamped, QuaternionStamped
 from nav_msgs.msg import Odometry
 import rospy
-from std_msgs.msg import Bool
+from tf.transformations import euler_from_quaternion, quaternion_from_euler, quaternion_matrix
 import tf2_ros
 
 
@@ -33,18 +33,15 @@ class Inputs:
     def __init__(self):
         self.lio = rospy.Publisher('/Odometry', Odometry, queue_size=5)
         self.wheel = rospy.Publisher('/ugv/internal/wheel_odom', Odometry, queue_size=5)
-        self.active = rospy.Publisher('/ugv/localization/absolute_heading_active', Bool,
-                                      queue_size=1, latch=True)
         self.gnss_yaw = rospy.Publisher('/ugv/localization/gnss_yaw', PoseWithCovarianceStamped, queue_size=5)
         self.gnss_xy = rospy.Publisher('/ugv/localization/gnss_xy', PoseWithCovarianceStamped, queue_size=5)
-        self.active.publish(False)
         # The recorded FAST-LIO pose is at the IMU. Simulate the chassis
         # spinning about its origin using the candidate's planar IMU offset.
-        laser_x, laser_y, _ = rospy.get_param('/slicer_lio_projector/base_to_laser/translation')
-        imu_laser_x, imu_laser_y, _ = rospy.get_param('/slicer_lio_projector/fast_lio/mapping/extrinsic_T')
-        self.imu_x, self.imu_y = laser_x - imu_laser_x, laser_y - imu_laser_y
+        laser = rospy.get_param('/slicer_lio_projector/base_to_laser/translation')
+        imu_to_laser = rospy.get_param('/slicer_lio_projector/fast_lio/mapping/extrinsic_T')
+        self.imu_offset = [a - b for a, b in zip(laser, imu_to_laser)]
 
-    def run(self, seconds, chassis, heading=None, xy=None, delay=0.0):
+    def run(self, seconds, chassis, heading=None, xy=None, delay=0.0, tilt=(0.0, 0.0)):
         rate = rospy.Rate(20)
         history = deque()
         for step in range(round(seconds * 20)):
@@ -53,9 +50,13 @@ class Inputs:
             x, y, angle, forward_speed = chassis(t)
             lio = Odometry(child_frame_id='body')
             lio.header.frame_id, lio.header.stamp = 'camera_init', stamp
-            lio.pose.pose.position.x = x + self.imu_x * math.cos(angle) - self.imu_y * math.sin(angle)
-            lio.pose.pose.position.y = y + self.imu_x * math.sin(angle) + self.imu_y * math.cos(angle)
-            set_yaw(lio.pose.pose.orientation, angle)
+            q_values = quaternion_from_euler(*tilt, angle)
+            imu_x, imu_y, imu_z = quaternion_matrix(q_values)[:3, :3] @ self.imu_offset
+            lio.pose.pose.position.x = x + imu_x
+            lio.pose.pose.position.y = y + imu_y
+            lio.pose.pose.position.z = imu_z
+            q = lio.pose.pose.orientation
+            q.x, q.y, q.z, q.w = q_values
             self.lio.publish(lio)
 
             wheel = Odometry(child_frame_id='base_link')
@@ -96,9 +97,11 @@ def main():
     if uri.hostname != '127.0.0.1' or uri.port in (11311, None):
         raise SystemExit('Use a dedicated loopback ROS Master')
     rospy.init_node('isolated_dual_antenna_ekf_check')
-    local, global_pose = deque(maxlen=128), deque(maxlen=128)
+    local, global_pose, base_attitude, lio_planar = (deque(maxlen=128) for _ in range(4))
     subscribers = [rospy.Subscriber('/odom', Odometry, local.append),
-                   rospy.Subscriber('/odometry/global', Odometry, global_pose.append)]
+                   rospy.Subscriber('/odometry/global', Odometry, global_pose.append),
+                   rospy.Subscriber('/lio/base_attitude', QuaternionStamped, base_attitude.append),
+                   rospy.Subscriber('/lio/odom', Odometry, lio_planar.append)]
     transforms = tf2_ros.Buffer()
     listener = tf2_ros.TransformListener(transforms)
     inputs = Inputs()
@@ -107,7 +110,6 @@ def main():
     assert all(abs(value) < .02 for value in estimate(local)), estimate(local)
     assert all(abs(value) < .02 for value in estimate(global_pose)), estimate(global_pose)
 
-    inputs.active.publish(True)
     inputs.run(2.4, still, heading=lambda _t: .60, xy=lambda _t: (.13, -.06), delay=.15)
     corrected = estimate(global_pose)
     assert near_yaw(corrected[2], .60, .055), corrected
@@ -157,6 +159,33 @@ def main():
     print(f'Global yaw before outage {corrected[2]:.3f}, through outage {outage[2]:.3f}, '
           f'after recovery {recovered[2]:.3f} rad. Local odometry remained continuous. '
           f'Turning heading error with delay: second largest of last 12 matched samples {errors[10]:.3f} rad.')
+
+    inputs.run(.5, lambda _t: turn(2.6), tilt=(.12, -.18))
+    assert base_attitude, 'Missing stamped chassis attitude'
+    planar_stamps = {pose.header.stamp.to_nsec() for pose in tuple(lio_planar)}
+    sample = next(pose for pose in reversed(tuple(base_attitude)) if pose.header.stamp.to_nsec() in planar_stamps)
+    assert sample.header.frame_id == 'odom', sample.header
+    q = sample.quaternion
+    roll, pitch, _ = euler_from_quaternion((q.x, q.y, q.z, q.w))
+    assert math.isclose(roll, .12, abs_tol=.001) and math.isclose(pitch, -.18, abs_tol=.001), (roll, pitch)
+    planar = local[-1].pose.pose.orientation
+    assert abs(planar.x) < .001 and abs(planar.y) < .001, planar
+    print('Stamped chassis attitude retained LIO roll and pitch while local odometry stayed planar.')
+
+    # The 064123 recording contains wheel speed nearly twice the integrated
+    # LIO travel. Check that sustained wheel scale error cannot drive the
+    # global pose far beyond LIO while GNSS remains unavailable.
+    before = estimate(global_pose)
+    x, y, angle, _ = turn(2.6)
+
+    def biased_wheel(t):
+        distance = min(t, 1.0) * .30
+        return x + distance * math.cos(angle), y + distance * math.sin(angle), angle, .60 if t < 1 else 0.0
+
+    inputs.run(1.6, biased_wheel)
+    travel = math.dist(estimate(global_pose)[:2], before[:2])
+    assert math.isclose(travel, .30, abs_tol=.065), travel
+    print(f'Global travel with 2x wheel speed and no GNSS: {travel:.3f} m for 0.300 m of LIO motion.')
 
 
 if __name__ == '__main__':

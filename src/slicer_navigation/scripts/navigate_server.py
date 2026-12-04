@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Own navigation, RTK calibration, and their shared private goal execution."""
+"""Own navigation and its shared private goal execution."""
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -13,20 +13,18 @@ from uuid import uuid4
 
 import actionlib
 import rospy
-import tf2_ros
 from actionlib_msgs.msg import GoalStatus
-from geometry_msgs.msg import Point, Pose, PoseStamped
+from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import LaserScan
 from tf.transformations import quaternion_from_euler
-from tf2_geometry_msgs import do_transform_pose
 
 from slicer_interfaces.msg import NavigateToPointAction, NavigateToPointFeedback as Feedback
 from slicer_interfaces.msg import NavigateToPointGoal as Goal, NavigateToPointResult as Result
 from slicer_interfaces.msg import BaseGoResult as MotionResult
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import NavigationAuthority
-from slicer_localization.geographic_node import RosGeographicSession
+from slicer_localization.geographic_client import RosGeographicClient
 from slicer_localization.geographic_session import GeographicUnavailable
 
 from slicer_base.motion_guard import MotionLimits, swept_clear
@@ -36,9 +34,8 @@ from slicer_navigation.goal_ownership import GoalOwnership
 from slicer_navigation.motion_actions import ACTIONS, DIRECT, GO, TURN, motion_feedback, motion_result, validate_motion
 from slicer_navigation.move_base_adapter import MOVE_BASE, MoveBaseAdapter, SerialServiceCalls
 from slicer_navigation.msg import PlannerVelocity
-from slicer_navigation.observed_space import grid_cell, grid_occupancy, preparation_candidate
+from slicer_navigation.observed_space import grid_cell, grid_occupancy
 from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError
-from slicer_navigation.rtk_return import AlignmentReturn, OdomTrace
 
 
 @dataclass
@@ -52,8 +49,6 @@ class Task:
     reason: str = ""
     target: PoseStamped = None
     projected: object = None
-    drive_target: PoseStamped = None
-    preparation: bool = False
     grant: object = None
     control_epoch: int = None
     config: object = None
@@ -67,11 +62,6 @@ class Task:
     external_stop: bool = False
     verify_deadline: float = 0.0
     arrival: object = None
-    calibration: bool = False
-    alignment_version: int = 0
-    preparation_trace: OdomTrace = None
-    return_path: AlignmentReturn = None
-    return_progress: tuple = None
     motion_kind: str = ""
     controller: object = None
     motion_stamp: object = None
@@ -84,8 +74,7 @@ class Task:
 
     @property
     def owner(self):
-        kind = self.motion_kind or ("CalibrateRTK" if self.calibration else "Navigate")
-        return kind, self.goal_id, self.authority_id
+        return self.motion_kind or "Navigate", self.goal_id, self.authority_id
 
     @property
     def requires_yaw(self):
@@ -158,15 +147,9 @@ class NavigationServer:
         self.last_config = None
         self.last_disable = None
         self.last_disable_args = None
-        self.cache_refresh = None
-        self.grid_after = rospy.Time()
         motion = rospy.get_param("/ugv/motion")
         self.footprint = motion["footprint"]
-        self.return_limits = MotionLimits(motion)
-        return_max = float(motion.get("calibration_return_max_linear_mps", .50))
-        if not math.isfinite(return_max) or return_max <= 0.:
-            raise ValueError("calibration_return_max_linear_mps must be finite and positive")
-        self.return_max = min(return_max, self.return_limits.max_linear_mps, .80)
+        self.motion_limits = MotionLimits(motion)
         self.stop_timeout = rospy.get_param("/ugv/motion/stop_timeout_s")
         self.stop_freshness = rospy.get_param("/ugv/motion/stop_freshness_s")
         self.default_timeout = rospy.get_param("~default_timeout_s", 120.0)
@@ -189,11 +172,8 @@ class NavigationServer:
                    for value in settings.values()):
             raise ValueError("Motion action limits and tolerances must be finite and positive")
         self.startup_timeout = rospy.get_param("~startup_timeout_s", 3.0)
-        self.preparation_timeout = rospy.get_param("~preparation_timeout_s", 60.0)
-        self.geo = RosGeographicSession(preparation_timeout_s=self.preparation_timeout)
+        self.geo = RosGeographicClient()
         self.move_base = MoveBaseAdapter()
-        self.transforms = tf2_ros.Buffer()
-        self.transform_listener = tf2_ros.TransformListener(self.transforms)
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)
         self.status = rospy.Publisher("/ugv/internal/navigation_status", UgvStatus, queue_size=1)
@@ -211,7 +191,7 @@ class NavigationServer:
                                              self.on_goal, self.on_cancel, auto_start=False)
         self.calibration_server = actionlib.ActionServer(
             "/ugv/calibrate_rtk", NavigateToPointAction,
-            partial(self.on_goal, calibration=True), partial(self.on_cancel, calibration=True),
+            self.on_calibration_goal, lambda _handle: None,
             auto_start=False)
         self.motion_servers = [
             actionlib.ActionServer(topic, action, partial(self.on_goal, motion_kind=kind),
@@ -345,17 +325,13 @@ class NavigationServer:
             return Result.OUTSIDE_MAP, "Local target is outside the current global costmap"
         return None
 
-    def on_goal(self, handle, calibration=False, motion_kind=""):
+    def on_goal(self, handle, motion_kind=""):
         goal_id, goal = handle.get_goal_id().id, handle.get_goal()
         if motion_kind:
             reason = validate_motion(motion_kind, goal)
             issue = (Result.INVALID_GOAL, reason) if reason else None
             if issue is None and motion_kind == DIRECT and self.direct_outside_map(goal):
                 issue = Result.OUTSIDE_MAP, "Direct target is outside the current global costmap"
-        elif calibration:
-            issue = None
-            if goal.mode != 0 or goal.timeout.to_sec() < 0:
-                issue = Result.INVALID_GOAL, "Calibration accepts the default goal mode and optional timeout"
         else:
             issue = self.validate(goal)
         if issue:
@@ -370,15 +346,14 @@ class NavigationServer:
             else:
                 accepted = monotonic()
                 deadline = accepted + (goal.timeout.to_sec() or self.default_timeout)
-                task = Task(handle, accepted, deadline, goal_id, goal,
-                            calibration=calibration, motion_kind=motion_kind)
+                task = Task(handle, accepted, deadline, goal_id, goal, motion_kind=motion_kind)
                 if motion_kind:
                     task.phase = Feedback.PREPARING
                 if relative:
                     issue = self.admit_relative(task)
                 elif motion_kind == DIRECT:
                     p = goal.local_target.pose.position
-                    task.controller = NavigateDirect(p.x, p.y, self.return_limits, **self.direct_settings)
+                    task.controller = NavigateDirect(p.x, p.y, self.motion_limits, **self.direct_settings)
             if issue is None:
                 self.ownership.accept(task.owner, valid=True)
                 self.admitted_goal, self.admitted_handle = task.owner, handle
@@ -386,6 +361,10 @@ class NavigationServer:
                 self.inbox.put(("goal", task))
         if issue is not None:
             self.reject(handle, goal_id, goal, motion_kind, *issue)
+
+    def on_calibration_goal(self, handle):
+        self.reject(handle, handle.get_goal_id().id, handle.get_goal(), "", Result.INVALID_GOAL,
+                    "CalibrateRTK is deprecated. The geographic localization node establishes the reference.")
 
     def reject(self, handle, goal_id, goal, motion_kind, code, reason):
         result = (motion_result(motion_kind, code, reason) if motion_kind
@@ -409,10 +388,10 @@ class NavigationServer:
         stamp = header.stamp.to_sec()
         if task.motion_kind == GO:
             task.controller = BaseGo(stamp, pose, task.goal.distance_m, task.goal.max_speed_mps,
-                                     self.return_limits, **self.go_settings)
+                                     self.motion_limits, **self.go_settings)
         else:
             task.controller = BaseTurn(stamp, pose, task.goal.angle_deg,
-                                       self.return_limits, **self.turn_settings)
+                                       self.motion_limits, **self.turn_settings)
         task.motion_stamp = header.stamp
         self.relative_task = task
         return None
@@ -422,8 +401,8 @@ class NavigationServer:
         p = goal.local_target.pose.position
         return grid is not None and grid_cell(grid, p.x, p.y) is None
 
-    def on_cancel(self, handle, calibration=False, motion_kind=""):
-        kind = motion_kind or ("CalibrateRTK" if calibration else "Navigate")
+    def on_cancel(self, handle, motion_kind=""):
+        kind = motion_kind or "Navigate"
         with self.dispatch_lock:
             owner = self.admitted_goal
             active = self.admitted_handle
@@ -437,9 +416,8 @@ class NavigationServer:
             if not self.ownership.cancel(owner):
                 return
             self.admitted_goal = self.admitted_handle = None
-            if calibration or motion_kind or (self.task is not None and self.task.owner == owner
-                                               and self.task.return_path is not None):
-                self.publish_return_velocity(owner[2], 0., 0.)
+            if motion_kind:
+                self.publish_motion_velocity(owner[2], 0., 0.)
             self.inbox.put(("cancel", owner))
 
     def receive_events(self):
@@ -494,9 +472,12 @@ class NavigationServer:
 
     def current_grid(self):
         grid = self.grid
-        if grid is not None and fresh(grid.header.stamp, 1.5) and grid.header.stamp > self.grid_after:
+        if grid is not None and fresh(grid.header.stamp, 1.5):
             return grid
         return None
+
+    def reference_changed(self, task):
+        return task.projected is not None and self.geo.version != task.projected.transform_version
 
     def move(self, task, now):
         base = self.base
@@ -506,11 +487,9 @@ class NavigationServer:
                     Result.ESTOP, Result.MANUAL_OVERRIDE, Result.HELD):
                 self.begin_interruption(task, *issue)
                 return
-            if task.preparation_trace is not None and task.stop_code == Result.SUCCESS:
-                try:
-                    task.preparation_trace.record(*self.return_pose())
-                except ValueError as exc:
-                    self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, str(exc))
+            if task.stop_code == Result.SUCCESS and self.reference_changed(task):
+                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "The accepted geographic reference changed")
+                return
             self.confirm_stop(task, now)
             return
         issue = self.control_failure(base, task)
@@ -528,6 +507,9 @@ class NavigationServer:
                 return
             self.begin_interruption(task, *issue)
             return
+        if self.reference_changed(task):
+            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "The accepted geographic reference changed")
+            return
         if task.motion_kind or task.controller is not None:
             self.drive_motion(task, now, base)
             return
@@ -535,52 +517,25 @@ class NavigationServer:
             self.verify(task, now)
             return
 
-        if task.return_path is not None:
-            self.drive_return(task, now, base)
-            return
-
-        if task.preparation_trace is not None:
-            task.preparation_trace.record(*self.return_pose())
-
-        if task.calibration and self.geo.version:
-            self.geographic_target(task, now)
-            return
-
-        geo_goal = task.calibration or task.goal.mode == Goal.WGS84
-        if (geo_goal and not task.preparation and not self.geo.version
-                and self.geo.stationary_candidate_ready()):
-            self.begin_stop(task, Result.SUCCESS, "Waiting for RTK position and dual-antenna heading at measured stop",
-                            after_stop=self.confirm_stationary_alignment)
-            return
-
-        if self.cache_refresh is not None:
-            if not self.cache_refresh.done:
-                return
-            refresh, self.cache_refresh = self.cache_refresh, None
-            if refresh.error:
-                self.begin_stop(task, Result.NO_PATH, "Could not refresh costmaps after alignment")
-                return
-            self.grid_after = refresh.value
-
         pose, grid = self.current_pose(), self.current_grid()
-        if not pose or grid is None or self.scan_stamp <= self.grid_after or not fresh(self.scan_stamp, .5):
+        if not pose or grid is None or not fresh(self.scan_stamp, .5):
             if task.move_sent or now - task.accepted > self.startup_timeout:
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
             return
-        if geo_goal and not self.geographic_target(task, now):
-            return
-        if task.target is None and not geo_goal:
-            task.target = deepcopy(task.goal.local_target)
-            if not task.requires_yaw:
-                task.target.pose.orientation = pose.pose.pose.orientation
+        if task.target is None:
+            if task.goal.mode == Goal.WGS84:
+                if not self.geographic_target(task, now):
+                    return
+            else:
+                task.target = deepcopy(task.goal.local_target)
+                if not task.requires_yaw:
+                    task.target.pose.orientation = pose.pose.pose.orientation
 
-        if task.drive_target is None:
-            task.drive_target = task.target
-        point = task.drive_target.pose.position
+        point = task.target.pose.position
         if grid_cell(grid, point.x, point.y) is None:
             self.begin_stop(task, Result.OUTSIDE_MAP, "Navigation target is outside the current global costmap")
             return
-        if not task.preparation and not task.requires_yaw:
+        if not task.requires_yaw:
             position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
             if position_error <= self.tolerances(task, approaching=task.move_sent)[0]:
                 self.begin_stop(task, Result.SUCCESS, "Target position reached")
@@ -657,7 +612,7 @@ class NavigationServer:
         try:
             with self.dispatch_lock:
                 if self.admitted_goal == task.owner and self.motion_measurement(task) is not None:
-                    self.publish_return_velocity(task.authority_id, *controller.command())
+                    self.publish_motion_velocity(task.authority_id, *controller.command())
                     task.phase = Feedback.NAVIGATING
                     aligning = task.motion_kind == DIRECT and controller.aligning
                     task.reason = ("Backing out after a navigation spin" if backing_out else
@@ -666,85 +621,25 @@ class NavigationServer:
             self.begin_stop(task, Result.NO_PATH, str(exc))
 
     def geographic_target(self, task, now):
-        if not self.geo.operational:
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Geographic navigation is disabled")
-            return False
-        if task.projected is not None:
-            if self.geo.ready and self.geo.version == task.projected.transform_version:
-                return True
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh RTK or the accepted alignment was lost")
-            return False
-        if self.geo.version and not self.geo.ready:
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "The current alignment needs fresh RTK observations")
-            return False
         if self.geo.ready:
-            if task.calibration:
-                if not self.claim_motion(task, self.base):
-                    return False
-                task.alignment_version = self.geo.version
-                self.begin_stop(task, Result.SUCCESS, "Checking measured stop for the current RTK alignment")
-                return False
             goal = task.goal
+            altitude = goal.altitude_ellipsoid_m if goal.has_altitude else None
             try:
-                task.projected = self.geo.project(goal.latitude_deg, goal.longitude_deg,
-                    goal.altitude_ellipsoid_m if goal.has_altitude else None)
-            except GeographicUnavailable as exc:
-                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, str(exc))
-                return False
+                projected = self.geo.project(goal.latitude_deg, goal.longitude_deg, altitude)
+            except GeographicUnavailable:
+                projected = None
             except ValueError as exc:
                 self.begin_stop(task, Result.OUTSIDE_MAP, str(exc))
                 return False
-            target = task.projected
-            task.target = map_pose(target.x, target.y, 0.0)
-            task.phase, task.reason = Feedback.PLANNING, ""
-            return True
-        task.phase, task.reason = Feedback.PREPARING, "Collecting aligned RTK and LIO motion"
-        if now - task.accepted > self.preparation_timeout:
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Geographic preparation exceeded its time limit")
-            return False
-        if not self.geo.can_prepare:
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "RTK or synchronized preparation poses unavailable")
-            return False
-        self.geo.begin_preparation()
-        task.preparation = True
-        if self.geo.candidate_ready():
-            self.begin_stop(task, Result.SUCCESS, "Alignment candidate ready")
-            return False
-        if task.drive_target is None:
-            return self.choose_preparation_target(task, now)
-        return True
-
-    def choose_preparation_target(self, task, now):
-        grid = self.local_grid
-        try:
-            if grid is None or not fresh(grid.header.stamp, 1.5) or grid.header.stamp <= self.grid_after:
-                raise ValueError("Fresh local costmap unavailable")
-            # Query the latest common epoch of map and odom, then use it for
-            # both the local footprint check and the target transformation.
-            at = self.transforms.lookup_transform("map", "base_link", rospy.Time()).header.stamp
-            if not fresh(at, .5):
-                raise ValueError("Fresh chassis pose in map and odom unavailable")
-            base = self.transforms.lookup_transform("odom", "base_link", at)
-            to_map = self.transforms.lookup_transform("map", "odom", at)
-        except (tf2_ros.TransformException, ValueError) as exc:
-            task.reason = str(exc)
-            if now - task.accepted > self.startup_timeout:
-                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
-                                "Fresh local costmap and synchronized odom/map TF required")
-            return False
-
-        p = base.transform.translation
-        pose_in_odom = Pose(position=Point(p.x, p.y, 0.0), orientation=base.transform.rotation)
-        # The local footprint can clear the corridor end while the global
-        # planner's circular clearance still rejects a stop there.
-        candidate = preparation_candidate(grid, pose_in_odom, self.footprint, 2.0, stop_reserve=.25)
-        if candidate is None:
-            self.begin_stop(task, Result.ALIGNMENT_SPACE_INSUFFICIENT, "No observed 2 m preparation corridor")
-            return False
-        target_in_odom = map_pose(*candidate)
-        target_in_odom.header = base.header
-        task.drive_target = do_transform_pose(target_in_odom, to_map)
-        return True
+            if projected is not None and projected.transform_version == self.geo.version:
+                task.projected = projected
+                task.target = map_pose(projected.x, projected.y, 0.0)
+                task.phase, task.reason = Feedback.PLANNING, ""
+                return True
+        task.reason = "Waiting for the geographic reference"
+        if now - task.accepted > self.startup_timeout:
+            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Geographic reference unavailable")
+        return False
 
     def drive(self, task, now, base):
         if task.move_sent:
@@ -752,28 +647,25 @@ class NavigationServer:
             if state == GoalStatus.ACTIVE:
                 if not task.velocity_armed:
                     task.velocity_armed = self.ownership.arm(
-                        task.owner, self.move_base.sent_at, task.drive_target.header.stamp)
-                if not task.preparation and self.last_velocity_goal == task.authority_id:
+                        task.owner, self.move_base.sent_at, task.target.header.stamp)
+                if self.last_velocity_goal == task.authority_id:
                     task.phase = Feedback.NAVIGATING
                     self.watch_tracking(task)
             elif state == GoalStatus.SUCCEEDED:
-                code = Result.SUCCESS
-                if task.preparation and not self.geo.candidate_ready():
-                    code, reason = Result.LOCALIZATION_UNAVAILABLE, "Preparation movement yielded insufficient RTK observations"
-                self.begin_stop(task, code, reason or "Planner reached the target")
+                self.begin_stop(task, Result.SUCCESS, reason or "Planner reached the target")
             elif state is not None:
                 self.begin_stop(task, Result.NO_PATH, reason or "The private navigation goal failed")
             return
 
         if not self.move_base.ready():
-            if now - task.accepted > self.startup_timeout and not task.preparation:
+            if now - task.accepted > self.startup_timeout:
                 self.begin_stop(task, Result.NO_PATH, "move_base is unavailable or still canceling the old goal")
             return
         if task.config is None:
             if self.last_config is not None and not self.last_config.done:
                 return
             xy, yaw = self.tolerances(task, approaching=True)
-            task.config = self.last_config = self.services.submit(self.move_base.configure, xy, yaw, task.preparation)
+            task.config = self.last_config = self.services.submit(self.move_base.configure, xy, yaw)
         if not task.config.done:
             return
         if task.config.error:
@@ -781,10 +673,8 @@ class NavigationServer:
             return
         if not self.claim_motion(task, base):
             return
-        if task.preparation:
-            task.preparation_trace = OdomTrace(*self.return_pose())
-        task.drive_target.header.stamp = rospy.Time.now()
-        self.move_base.start(task.drive_target)
+        task.target.header.stamp = rospy.Time.now()
+        self.move_base.start(task.target)
         task.move_sent = True
 
     def watch_tracking(self, task):
@@ -817,7 +707,7 @@ class NavigationServer:
                 return
             self.reset_private_motion(task)
             task.phase, task.reason = Feedback.PLANNING, "Backing out after a navigation spin"
-            task.controller = BaseGo(odom[0].stamp.to_sec(), odom[1], -.28, .15, self.return_limits)
+            task.controller = BaseGo(odom[0].stamp.to_sec(), odom[1], -.28, .15, self.motion_limits)
             task.motion_stamp = odom[0].stamp
             task.spin_backup_deadline = now + 5.
 
@@ -860,75 +750,15 @@ class NavigationServer:
             return False
         return True
 
-    def return_pose(self):
-        if not fresh(self.lio_stamp, .5):
-            raise ValueError("Fresh LIO is required for the RTK return path")
-        try:
-            sample = self.transforms.lookup_transform("odom", "base_link", rospy.Time())
-        except tf2_ros.TransformException as exc:
-            raise ValueError("Fresh odom to base_link TF is required for the RTK return path") from exc
-        p, q = sample.transform.translation, sample.transform.rotation
-        stamp = sample.header.stamp
-        if (not fresh(stamp, .5) or not all(math.isfinite(value) for value in (p.x, p.y))
-                or not abs(math.hypot(q.x, q.y, q.z, q.w) - 1.) <= .02):
-            raise ValueError("Fresh odom to base_link TF is required for the RTK return path")
-        return stamp, (p.x, p.y, yaw_of(q))
-
-    def publish_return_velocity(self, goal_id, linear, angular):
+    def publish_motion_velocity(self, goal_id, linear, angular):
         message = NavigationVelocity(goal_id=goal_id)
         message.header.stamp = rospy.Time.now()
         message.header.frame_id = "base_link"
         message.twist.linear.x, message.twist.angular.z = linear, angular
         self.velocity.publish(message)
 
-    def drive_return(self, task, now, base):
-        _, pose = self.return_pose()
-        route = task.return_path
-        if route.arrived(pose, approaching=True):
-            self.begin_stop(task, Result.SUCCESS, "Returned to the RTK preparation start")
-            return
-        grid = self.local_grid
-        if (grid is None or grid.header.stamp <= self.grid_after or not fresh(grid.header.stamp, 1.5)
-                or not fresh(self.scan_stamp, .5) or not base.velocity_valid
-                or not fresh(base.velocity.header.stamp, self.stop_freshness)):
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
-                            "The RTK return requires fresh lidar, local costmap and measured velocity")
-            return
-        if base.nav_goal_id == task.authority_id and base.reason.startswith("HARD_STOP"):
-            self.begin_stop(task, Result.NO_PATH, base.reason)
-            return
-        linear = base.velocity.twist.linear
-        measured_speed = math.hypot(linear.x, linear.y)
-        occupancy = grid_occupancy(grid)
-        if occupancy is None or not math.isfinite(measured_speed):
-            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
-                            "Valid local costmap and measured velocity are required for the RTK return")
-            return
-        try:
-            command = route.command(pose, measured_speed, occupancy, self.return_limits, self.return_max)
-        except ValueError as exc:
-            self.begin_stop(task, Result.NO_PATH, str(exc))
-            return
-        position_error = math.dist(pose[:2], route.start[:2])
-        if position_error <= route.position_tolerance:
-            stage, remaining = 0, abs(math.remainder(route.start[2] - pose[2], math.tau))
-        else:
-            stage, remaining = 1, route.distance
-        if task.return_progress is None or (stage, remaining + .02) < task.return_progress[:2]:
-            task.return_progress = stage, remaining, now
-        elif now - task.return_progress[2] >= 4.:
-            self.begin_stop(task, Result.NO_PATH, "No progress returning along the RTK preparation path")
-            return
-        if not self.claim_motion(task, base) or base.nav_goal_id != task.authority_id:
-            return
-        with self.dispatch_lock:
-            if self.admitted_goal == task.owner:
-                self.publish_return_velocity(task.authority_id, *command)
-
     @staticmethod
     def tolerances(task, *, approaching=False):
-        if task.preparation:
-            return .20, 3.15
         xy = task.goal.xy_tolerance_m or .20
         if approaching and task.goal.require_geographic_verification:
             # Leave room for the pose to settle before the stopped MAP and GNSS checks.
@@ -953,10 +783,10 @@ class NavigationServer:
             return
         if task.stop_code == code and task.phase == Feedback.STOPPING:
             return
-        if task.return_path is not None or task.motion_kind or task.controller is not None:
+        if task.motion_kind or task.controller is not None:
             with self.dispatch_lock:
                 if self.admitted_goal == task.owner:
-                    self.publish_return_velocity(task.authority_id, 0., 0.)
+                    self.publish_motion_velocity(task.authority_id, 0., 0.)
         stopping = task.phase == Feedback.STOPPING
         self.release(task)
         task.stop_code, task.reason, task.phase = code, reason, Feedback.STOPPING
@@ -982,8 +812,7 @@ class NavigationServer:
         base = self.base if base is None else base
         if not self.observed_stop(task, base)[1]:
             return False
-        if ((task.calibration or task.preparation or task.return_path is not None or task.after_stop is not None)
-                and (base.nav_goal_id or base.active_velocity_source != "zero")):
+        if task.after_stop is not None and (base.nav_goal_id or base.active_velocity_source != "zero"):
             return False
         if task.stop_call is None:
             return True
@@ -997,7 +826,7 @@ class NavigationServer:
             if (valid and (stopped or other_owner)) or now >= task.stop_deadline:
                 self.finish(task, task.stop_code, task.reason)
             return
-        if task.motion_kind or task.preparation or task.return_path is not None or task.after_stop is not None:
+        if task.motion_kind or task.after_stop is not None:
             with self.dispatch_lock:
                 base = self.base
                 stopped = self.stop_confirmed(task, base)
@@ -1005,7 +834,6 @@ class NavigationServer:
                     task.stop_observed_at = None
                 elif task.stop_observed_at is None:
                     task.stop_observed_at = base.velocity.header.stamp
-                stopped_at = task.stop_observed_at
         else:
             stopped = self.stop_confirmed(task)
         if not stopped:
@@ -1027,26 +855,6 @@ class NavigationServer:
         if task.motion_kind:
             self.confirm_motion(task, now)
             return
-        if task.return_path is not None or task.preparation:
-            with self.dispatch_lock:
-                if self.admitted_goal != task.owner:
-                    return
-            try:
-                stamp, pose = self.return_pose()
-            except ValueError:
-                stamp = rospy.Time()
-            if stamp < stopped_at:
-                if now >= task.stop_deadline:
-                    self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No fresh stopped odom pose for RTK calibration")
-                return
-            if task.return_path is not None:
-                self.confirm_return(task, stamp, pose)
-            else:
-                self.confirm_preparation(task, stamp, pose)
-            return
-        if task.calibration:
-            self.confirm_calibration(task)
-            return
         pose = self.current_pose()
         if pose is None:
             self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh final pose unavailable")
@@ -1066,106 +874,9 @@ class NavigationServer:
             self.update_direct_pose(task)
         self.finish(task, Result.SUCCESS, "Target reached and measured stop confirmed", confirm_at=now)
 
-    def rtk_stop_confirmed(self, task, pose_stamp=None):
-        # The caller holds dispatch_lock so base callbacks cannot invalidate the stop while it is used.
-        base = self.base
-        if self.admitted_goal != task.owner or not self.stop_confirmed(task, base):
-            return False
-        if task.stop_observed_at is None:
-            task.stop_observed_at = base.velocity.header.stamp
-        return pose_stamp is None or pose_stamp >= task.stop_observed_at
-
-    def confirm_calibration(self, task):
-        with self.dispatch_lock:
-            if not self.rtk_stop_confirmed(task):
-                return
-            aligned = self.geo.ready and self.geo.version == task.alignment_version
-            self.admitted_goal = None
-        if aligned:
-            self.finish(task, Result.SUCCESS, "Current RTK alignment retained at measured stop", confirmed_stop=True)
-        else:
-            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No qualified alignment at measured stop",
-                        confirmed_stop=True)
-
-    def confirm_stationary_alignment(self, task, now):
-        with self.dispatch_lock:
-            if not self.rtk_stop_confirmed(task):
-                return
-            if not self.geo.commit_stationary(task.stop_observed_at):
-                if now >= task.stop_deadline:
-                    # Heading became unavailable while stopping. Reuse the
-                    # trajectory preparation path from the measured stop.
-                    self.geo.begin_preparation()
-                    self.reset_private_motion(task)
-                    task.preparation = True
-                    task.phase, task.reason = Feedback.PREPARING, "Collecting aligned RTK and LIO motion"
-                return
-            task.alignment_version = self.geo.version
-            if not task.calibration:
-                self.reset_private_motion(task)
-                task.phase, task.reason = Feedback.PLANNING, ""
-                return
-            self.admitted_goal = None
-        self.finish(task, Result.SUCCESS, "Dual-antenna RTK alignment committed at measured stop",
-                    confirmed_stop=True)
-
-    def confirm_preparation(self, task, stamp, pose):
-        trace = task.preparation_trace
-        try:
-            if trace is None:
-                raise ValueError("No measured preparation path is available for return")
-            trace.record(stamp, pose)
-            route = AlignmentReturn(trace)
-        except ValueError as exc:
-            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, str(exc))
-            return
-        # A callback may have queued a cancel or replacement before this tick.
-        with self.dispatch_lock:
-            if not self.rtk_stop_confirmed(task, stamp):
-                return
-            aligned = self.geo.commit(True)
-        if not aligned:
-            self.finish(task, Result.LOCALIZATION_UNAVAILABLE, "No qualified alignment at measured stop")
-            return
-        task.alignment_version = self.geo.version
-        task.preparation = False
-        task.preparation_trace = None
-        task.return_path = route
-        task.phase, task.reason = Feedback.PREPARING, "Reversing along the RTK preparation path"
-        rospy.loginfo("RTK return started: goal=%s path=%.2f m", task.goal_id, route.distance)
-        self.reset_private_motion(task)
-
-    def confirm_return(self, task, stamp, pose):
-        arrived = task.return_path.arrived(pose)
-        with self.dispatch_lock:
-            if not self.rtk_stop_confirmed(task, stamp):
-                return
-            aligned = self.geo.ready and self.geo.version == task.alignment_version
-            if not arrived:
-                code, reason = Result.NO_PATH, "Stopped outside the RTK preparation start tolerance"
-            elif not aligned:
-                code = Result.LOCALIZATION_UNAVAILABLE
-                reason = "Returned to the RTK preparation start, but the committed alignment is no longer ready or current"
-            elif task.calibration:
-                code, reason = Result.SUCCESS, "RTK alignment committed and return to start confirmed"
-            else:
-                self.refresh_alignment_maps()
-                task.return_path = None
-                task.return_progress = None
-                task.accepted = monotonic()
-                task.phase, task.reason = Feedback.PLANNING, "Refreshing costmaps after alignment return"
-                self.reset_private_motion(task)
-                return
-            self.admitted_goal = None
-        self.finish(task, code, reason, confirmed_stop=True)
-
-    def refresh_alignment_maps(self):
-        self.cache_refresh = self.services.submit(self.move_base.refresh_costmaps, self.geo.version)
-        self.grid_after = rospy.Time.now()
-
     @staticmethod
     def reset_private_motion(task):
-        task.drive_target = task.grant = task.config = task.control_epoch = None
+        task.grant = task.config = task.control_epoch = None
         task.stop_call = task.stop_stamp = task.stop_code = None
         task.stop_observed_at = task.after_stop = None
         task.move_sent = task.velocity_armed = False
@@ -1190,10 +901,11 @@ class NavigationServer:
             result.altitude_ellipsoid_m = goal.altitude_ellipsoid_m
         return result
 
-    def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False, confirmed_stop=False):
+    def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False):
         with self.dispatch_lock:
             base = self.base
             controller = self.motion_measurement(task) if task.motion_kind else None
+            confirmed_stop = False
             if confirm_at is not None:
                 if self.admitted_goal != task.owner or not self.stop_confirmed(task, base):
                     return
@@ -1228,13 +940,6 @@ class NavigationServer:
             if self.relative_task is task:
                 self.relative_task = None
             self.task = None
-        if task.preparation:
-            self.geo.cancel_preparation()
-        if task.return_path is not None:
-            log = rospy.loginfo if code == Result.SUCCESS else rospy.logwarn
-            log("RTK return finished: goal=%s code=%d remaining=%.2f m reason=%s",
-                task.goal_id, code, task.return_path.distance, reason)
-            self.refresh_alignment_maps()
         if not task.motion_kind:
             if code != Result.REPLACED:
                 result.stop_commanded = bool(not task.external_stop and task.stop_call is not None
@@ -1281,12 +986,7 @@ class NavigationServer:
             base, pose = self.base, self.current_pose()
             if base is not None and base.velocity_valid and fresh(base.velocity.header.stamp, self.stop_freshness):
                 feedback.velocity, feedback.velocity_valid = base.velocity, True
-            if task.calibration or task.return_path is not None:
-                feedback.transform_version = task.alignment_version
-            if task.return_path is not None:
-                feedback.remaining_distance_m = task.return_path.distance
-                feedback.remaining_distance_valid = True
-            elif task.target is not None:
+            if task.target is not None:
                 feedback.projected_target = task.target
                 feedback.projected_target_valid = True
                 feedback.transform_version = task.projected.transform_version if task.projected else 0

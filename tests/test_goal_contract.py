@@ -43,10 +43,10 @@ class VerifiedArrivalContract(unittest.TestCase):
     def setUp(self):
         self.server = NavigationServer.__new__(NavigationServer)
 
-    def task(self, mode=NavigateToPointGoal.WGS84, verify=True, xy=0.0, preparation=False):
+    def task(self, mode=NavigateToPointGoal.WGS84, verify=True, xy=0.0):
         goal = NavigateToPointGoal(mode=mode, require_geographic_verification=verify,
                                    xy_tolerance_m=xy, has_yaw=True, yaw_tolerance_rad=0.24)
-        return Task(None, 0.0, 10.0, "arrival", goal, preparation=preparation)
+        return Task(None, 0.0, 10.0, "arrival", goal)
 
     def test_verified_geographic_goal_configures_an_approach_margin_without_yaw(self):
         task = self.task()
@@ -57,20 +57,17 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.server.drive(task, 1.0, None)
 
         self.server.services.submit.assert_called_once()
-        configure, xy, yaw, preparation = self.server.services.submit.call_args.args
+        configure, xy, yaw = self.server.services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
         self.assertAlmostEqual(xy, 0.16)
         self.assertEqual(self.server.tolerances(task)[0], 0.20)
         self.assertEqual(yaw, 3.15)
-        self.assertFalse(preparation)
 
     def test_explicit_tolerances_for_local_yaw_and_geographic_xy(self):
         local = self.task(mode=NavigateToPointGoal.LOCAL_POSE, verify=False, xy=0.12)
         self.assertEqual(self.server.tolerances(local), (0.12, 0.24))
         geographic = self.task(verify=False, xy=0.12)
         self.assertEqual(self.server.tolerances(geographic), (0.12, 3.15))
-        preparation = self.task(preparation=True, xy=0.12)
-        self.assertEqual(self.server.tolerances(preparation), (0.20, 3.15))
 
     def test_stationary_geographic_gate_checks_xy_even_with_opposite_yaw(self):
         self.server.stop_confirmed = Mock(return_value=True)
@@ -117,8 +114,6 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         server.stop_freshness, server.stop_timeout = 0.5, 3.0
         server.dispatch_lock = Lock()
         server.admitted_goal = server.admitted_handle = server.relative_task = None
-        server.cache_refresh = None
-        server.grid_after = rospy.Time()
         server.scan_stamp = rospy.Time.from_sec(9.9)
         server.base.header.stamp = server.base.velocity.header.stamp = server.scan_stamp
         server.ownership = Mock()

@@ -1,14 +1,12 @@
 """Unicore N4 UNIHEADINGA parser and independent heading-stream ordering."""
 
 import math
-import re
-import zlib
 from dataclasses import dataclass, replace
 
 from .core import finite_number
+from .unicore import UNIHEADING_PREFIX, ascii_fields
 
 
-UNIHEADING_PREFIX = "#UNIHEADINGA,"
 MILLISECONDS_PER_WEEK = 604_800_000
 GNSS_TIME_SYSTEMS = {"GPS", "GPST", "BDS", "BDST"}
 INTEGER_SOLUTIONS = {"L1_INT", "WIDE_INT", "NARROW_INT"}
@@ -29,6 +27,8 @@ class HeadingReport:
     week: int = 0
     milliseconds_of_week: int = 0
     source_session: str = ""
+    gps_utc_leap_seconds: int = -1
+    receiver_output_delay_ms: int = -1
 
     @property
     def has_measurement_time(self):
@@ -40,21 +40,21 @@ def _measurement(field):
     return math.nan if value is None else value
 
 
+def _header_integer(header_fields, index, maximum):
+    if len(header_fields) > index:
+        field = header_fields[index]
+        if field.isdecimal() and int(field) <= maximum:
+            return int(field)
+    return -1
+
+
 def parse_uniheadinga(raw):
     """Decode a framed ASCII log, retaining receiver angles and GNSS epoch."""
-    if not raw.startswith(UNIHEADING_PREFIX) or not raw.isascii():
-        return None
-    packet, _, checksum = raw.partition("*")
-    if not re.fullmatch(r"[0-9a-fA-F]{8}", checksum):
-        return None
-    # N4 uses reflected CRC-32 with initial and final XOR both zero. The ASCII
-    # sync marker '#' and checksum delimiter '*' sit outside the checksum.
-    crc = zlib.crc32(packet[1:].encode("ascii"), 0xFFFFFFFF) ^ 0xFFFFFFFF
-    if crc != int(checksum, 16):
+    record = ascii_fields(raw, UNIHEADING_PREFIX)
+    if record is None:
         return None
 
-    header, _, data = packet.partition(";")
-    header_fields = header.split(",")
+    header_fields, data = record
     fields = data.split(",")
     if len(header_fields) < 6 or len(fields) < 8:
         return None
@@ -71,6 +71,8 @@ def parse_uniheadinga(raw):
         solution_status=status, heading_type=heading_type, heading_deg=heading,
         baseline_m=baseline, heading_std_deg=heading_std, pitch_deg=pitch, pitch_std_deg=pitch_std,
         time_system=time_system, time_status=time_status, week=week, milliseconds_of_week=milliseconds,
+        gps_utc_leap_seconds=_header_integer(header_fields, 8, 0xFF) if time_system in ("GPS", "GPST") else -1,
+        receiver_output_delay_ms=_header_integer(header_fields, 9, 0xFFFF),
     )
     return replace(report, usable=(
         report.has_measurement_time and status == "SOL_COMPUTED" and heading_type in INTEGER_SOLUTIONS

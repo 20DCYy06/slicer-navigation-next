@@ -1,5 +1,7 @@
-# ROS host receipt stamp and configured GNSS frame.
+# GNSS measurement UTC for a trusted live wall-clock sample, otherwise ROS receipt.
 std_msgs/Header header
+time received_stamp
+string stamp_source
 bool usable
 string solution_status
 string heading_type
@@ -15,3 +17,5 @@ string time_status
 uint32 week
 uint32 milliseconds_of_week
 string source_session
+int16 gps_utc_leap_seconds
+int32 receiver_output_delay_ms

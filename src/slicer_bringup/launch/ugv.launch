@@ -8,15 +8,13 @@
   <arg name="start_lio" default="$(arg hardware_enabled)"/>
   <arg name="start_perception" default="$(arg start_lio)"/>
   <arg name="livox_config" default="$(find slicer_localization)/config/MID360.json"/>
-  <arg name="enable_geographic" default="false"/>
-  <arg name="enable_gnss_fusion" default="false"/>
   <arg name="enable_gnss_receiver" default="false"/>
   <arg name="geographic_config" default=""/>
   <arg name="gnss_config" default="$(find slicer_gnss)/config/gnss.yaml"/>
   <arg name="gnss_serial_device" default="/dev/gnss"/>
   <arg name="ntrip" default="false"/>
   <arg name="ntrip_credentials_file" default="/run/secrets/slicer_ntrip.json"/>
-  <arg name="um982_gst" default="false"/>
+  <arg name="um982_field_output" default="false"/>
   <rosparam command="load" ns="/ugv/motion" file="$(arg motion_config)"/>
 
   <include file="$(find slicer_base)/launch/base.launch">
@@ -29,6 +27,7 @@
   <include file="$(find slicer_localization)/launch/localization.launch">
     <arg name="start_lio" value="$(arg start_lio)"/>
     <arg name="livox_config" value="$(arg livox_config)"/>
+    <arg name="geographic_config" value="$(arg geographic_config)"/>
   </include>
   <include if="$(arg start_perception)" file="$(find slicer_perception)/launch/perception.launch"/>
   <include if="$(arg enable_gnss_receiver)" file="$(find slicer_gnss)/launch/gnss.launch">
@@ -36,12 +35,8 @@
     <arg name="serial_device" value="$(arg gnss_serial_device)"/>
     <arg name="ntrip" value="$(arg ntrip)"/>
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
-    <arg name="um982_gst" value="$(arg um982_gst)"/>
+    <arg name="um982_field_output" value="$(arg um982_field_output)"/>
   </include>
-  <include file="$(find slicer_navigation)/launch/navigation.launch">
-    <arg name="enable_geographic" value="$(arg enable_geographic)"/>
-    <arg name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
-    <arg name="geographic_config" value="$(arg geographic_config)"/>
-  </include>
+  <include file="$(find slicer_navigation)/launch/navigation.launch"/>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen"/>
 </launch>

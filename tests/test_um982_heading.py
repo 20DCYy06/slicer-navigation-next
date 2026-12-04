@@ -28,7 +28,7 @@ class HeadingTest(unittest.TestCase):
         gga = b"$GNGGA,130001.2,4500.000,N,12300.000,W,4,18,0.6,32.0,M,0.0,M,0.3,0001*40"
         line = FIXED.encode("ascii")
         self.assertEqual(framer.feed(gga + b"\r\n" + line[:39]), [gga.decode("ascii")])
-        self.assertEqual(framer.feed(line[39:] + b"\r\n#VERSIONA,3\r\n"), [FIXED])
+        self.assertEqual(framer.feed(line[39:] + b"\r\n#VERSIONA,3\r\n"), [FIXED, "#VERSIONA,3"])
 
     def test_vendor_crc_and_invalid_solution(self):
         report = parse_uniheadinga(NO_SOLUTION)

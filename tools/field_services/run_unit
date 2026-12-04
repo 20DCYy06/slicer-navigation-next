@@ -70,19 +70,19 @@ case "$role" in
     localization)
         /usr/bin/python3 "$release/service/wait_lidar_ready.py" \
             "$release/install/share/slicer_localization/config/MID360.json" "$release/release.json"
-        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false
+        exec roslaunch --wait slicer_bringup field_localization.launch outdoor:="$outdoor" start_gnss:=false \
+            geographic_config:="${SLICER_GEOGRAPHIC_CONFIG:-}"
         ;;
     rtk)
         exec roslaunch --wait slicer_gnss gnss.launch \
-            config_file:="${SLICER_GNSS_CONFIG:-$HOME/.config/slicer/gnss.yaml}" \
-            serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00}" \
+            config_file:="${SLICER_GNSS_CONFIG:-$release/install/share/slicer_gnss/config/gnss.yaml}" \
+            serial_device:="${SLICER_GNSS_SERIAL_DEVICE:-/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0}" \
             ntrip:="${SLICER_NTRIP:-$outdoor}" \
             ntrip_credentials_file:="${SLICER_NTRIP_CREDENTIALS_FILE:-$HOME/.config/slicer/ntrip_credentials.json}" \
-            um982_gst:="${SLICER_UM982_GST:-true}"
+            um982_field_output:=true
         ;;
     navigation)
-        exec roslaunch --wait slicer_navigation navigation.launch enable_geographic:="$outdoor" \
-            enable_gnss_fusion:="$outdoor"
+        exec roslaunch --wait slicer_navigation navigation.launch
         ;;
     vision)
         exec roslaunch --wait slicer_visual_grasp visual_grasp.launch

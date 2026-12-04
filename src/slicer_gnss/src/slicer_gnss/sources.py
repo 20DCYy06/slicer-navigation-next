@@ -1,4 +1,4 @@
-"""Live TCP/serial sources; one serial owner handles NMEA, GST setup and validated RTCM.
+"""Live TCP/serial sources; one owner handles output setup, GNSS and validated RTCM.
 
 The serial subclass preserves serial_probe.py's POSIX no-input-flush hook,
 captures original termios before reconfiguration, and restores it on close.
@@ -15,8 +15,17 @@ import time
 import uuid
 
 from slicer_gnss.core import parse_nmea
-from slicer_gnss.heading import UNIHEADING_PREFIX
 from slicer_gnss.ntrip import ForwardingBlocked, FreshGgaTracker
+from slicer_gnss.unicore import UNIHEADING_PREFIX, VERSION_PREFIX
+
+
+# N4 commands apply to the current port. Remove the old redundant position,
+# course and heading logs while preserving other configured receiver output.
+UM982_FIELD_OUTPUT_COMMANDS = (
+    b"UNLOG GPGLL\r\nUNLOG GPVTG\r\nUNLOG GPTHS\r\n"
+    b"GPGGA 0.1\r\nGPGST 0.1\r\nUNIHEADINGA 0.1\r\n"
+    b"GPGSA 1\r\nGPGSV 1\r\nGPRMC 1\r\nVERSIONA\r\n"
+)
 
 
 class SourceProtocolError(Exception):
@@ -39,7 +48,8 @@ class LineFramer:
                         line = self.pending.decode("ascii")
                     except UnicodeDecodeError:
                         line = ""
-                    if line.startswith(("$", "!", UNIHEADING_PREFIX)):
+                    if (line.startswith(("$", "!", UNIHEADING_PREFIX, VERSION_PREFIX))
+                            and not line.lower().startswith("$command,")):
                         lines.append(line)
                 self.pending.clear()
                 self.discarding = False
@@ -177,12 +187,13 @@ class TcpSource(LiveSource):
 
 class SerialSource(LiveSource):
     def __init__(self, events, port, baud=115200, pause_file=None, expected_serial="",
-                 um982_gst=False, **kwargs):
+                 um982_gst=False, um982_field_output=False, **kwargs):
         super().__init__(events, **kwargs)
         self.port, self.baud = port, baud
         self.pause_file = pause_file
         self.expected_serial = expected_serial
         self.um982_gst = um982_gst
+        self.um982_field_output = um982_field_output
         self.write_requests = queue.Queue(maxsize=1)
         self.gga_lock = threading.Lock()
         self.current_gga = None
@@ -313,7 +324,11 @@ class SerialSource(LiveSource):
                     raise SourceProtocolError("serial_exclusive_ioctl_unavailable")
                 fcntl.ioctl(receiver.fileno(), termios.TIOCEXCL)
                 exclusive = True
-            if self.um982_gst:
+            if self.um982_field_output:
+                commands = UM982_FIELD_OUTPUT_COMMANDS
+                if receiver.write(commands) != len(commands):
+                    raise SourceProtocolError("serial_field_output_write_short")
+            elif self.um982_gst:
                 # The field UM982 needs same-epoch GST for the stopped RTK check.
                 # This requests 1 Hz output on the current port without saving it.
                 command = b"GPGST 1\r\n"
@@ -331,6 +346,9 @@ class SerialSource(LiveSource):
                     for raw in framer.feed(chunk):
                         if raw.startswith(UNIHEADING_PREFIX):
                             self.emit({"kind": "heading", "session": session, "raw": raw})
+                            continue
+                        if raw.startswith(VERSION_PREFIX):
+                            self.emit({"kind": "receiver_version", "raw": raw})
                             continue
                         parsed = parse_nmea(raw)
                         if parsed and parsed.get("kind") == "GGA":

@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(slicer_localization)
-find_package(catkin REQUIRED)
+find_package(catkin REQUIRED COMPONENTS geometry_msgs message_generation std_msgs)
 catkin_python_setup()
-catkin_package()
-catkin_install_python(PROGRAMS scripts/lio_projector.py scripts/sensor_geometry.py
+add_message_files(FILES GeographicReference.msg)
+generate_messages(DEPENDENCIES geometry_msgs std_msgs)
+catkin_package(CATKIN_DEPENDS geometry_msgs message_runtime std_msgs)
+catkin_install_python(PROGRAMS scripts/lio_projector.py scripts/sensor_geometry.py scripts/geographic_localization.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 install(DIRECTORY config launch DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

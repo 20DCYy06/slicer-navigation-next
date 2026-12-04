@@ -39,19 +39,16 @@ class DualAntennaAlignmentTest(unittest.TestCase):
         self.session.observe(observation(self.stamp), self.stamp + SECOND // 10)
         return self.stamp + SECOND // 10
 
-    def test_stationary_alignment_uses_measured_stop_and_main_antenna_lever(self):
+    def test_stationary_fix_and_heading_initialize_using_main_antenna_lever(self):
         now = self.sample_at_stop()
-        self.assertTrue(self.session.stationary_candidate_ready(now))
-        self.assertFalse(self.session.commit_stationary(False, now, self.stamp))
-        self.assertFalse(self.session.commit_stationary(True, now, self.stamp + 1))
-        self.assertTrue(self.session.commit_stationary(True, now, self.stamp))
+        self.assertTrue(self.session.initialize(now))
         self.assertEqual(self.session.version, 1)
         self.assertAlmostEqual(self.session.transform.yaw, 0.3 - 1.0)
         antenna_map = self.session.transform.project_xy((0, 0))
         expected_lever = rotate_xy(self.lever, 0.3)
         self.assertAlmostEqual(antenna_map[0] - expected_lever[0], 4.0)
         self.assertAlmostEqual(antenna_map[1] - expected_lever[1], -3.0)
-        self.assertFalse(self.session.commit_stationary(True, now, self.stamp))
+        self.assertFalse(self.session.initialize(now))
 
     def test_stationary_alignment_pairs_fix_with_its_heading_at_mixed_rates(self):
         self.sample_at_stop()
@@ -61,8 +58,7 @@ class DualAntennaAlignmentTest(unittest.TestCase):
             if index % 2 == 0:
                 self.put_heading(stamp, 1.0)
         now = self.stamp + 7 * SECOND // 10
-        self.assertTrue(self.session.stationary_candidate_ready(now))
-        self.assertTrue(self.session.commit_stationary(True, now, self.stamp))
+        self.assertTrue(self.session.initialize(now))
         self.assertAlmostEqual(self.session.transform.yaw, 0.3 - 1.0)
 
     def test_stationary_alignment_uses_latest_bracketed_fix_while_new_fix_is_pending(self):
@@ -70,24 +66,22 @@ class DualAntennaAlignmentTest(unittest.TestCase):
         new_stamp = self.stamp + SECOND // 10 + 1
         now = new_stamp + 30
         self.session.observe(observation(new_stamp), now)
-        self.assertTrue(self.session.stationary_candidate_ready(now))
-        self.assertTrue(self.session.commit_stationary(True, now, self.stamp))
+        self.assertTrue(self.session.initialize(now))
 
     def test_stationary_alignment_requires_matching_fresh_heading(self):
         now = self.sample_at_stop()
         self.put_heading(self.stamp + 1, None)
-        self.assertFalse(self.session.stationary_candidate_ready(now))
+        self.assertFalse(self.session.initialize(now))
         self.put_heading(self.stamp + 2, 1.0, receiver="different")
-        self.assertFalse(self.session.stationary_candidate_ready(now))
+        self.assertFalse(self.session.initialize(now))
 
     def test_in_motion_correction_loss_and_recovery_preserve_projected_target(self):
         now = self.sample_at_stop()
-        self.assertTrue(self.session.commit_stationary(True, now, self.stamp))
+        self.assertTrue(self.session.initialize(now))
         fixed_transform = self.session.transform
         goal = GeoPoint(0.00001, 0.00002)
         projected = self.session.project(goal.latitude, goal.longitude)
         self.assertIsNotNone(self.session.heading_for_fusion(now))
-        self.session.heading_active = True
 
         moving_stamp = self.stamp + SECOND // 4
         self.put_heading(moving_stamp, 1.9)

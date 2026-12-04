@@ -20,6 +20,7 @@ class HeadingObservation:
     receiver_session: str
     yaw_enu_rad: Optional[float]
     variance: float
+    baseline_m: Optional[float] = None
 
     def fresh(self, now_ns, max_age_ns):
         return (self.yaw_enu_rad is not None and 0 < self.stamp_ns <= now_ns
