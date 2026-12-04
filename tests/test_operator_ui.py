@@ -174,11 +174,11 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.events.put(("grasp_status", status))
         self.ui.drain_events()
 
-    def test_sidebar_has_seven_primary_controls_in_requested_order(self):
+    def test_sidebar_has_six_primary_controls_in_requested_order(self):
         layout = self.ui.sidebar.widget().layout()
         labels = [layout.itemAt(i).widget().text() for i in range(layout.count())
                   if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
-        self.assertEqual(labels, ["启动RTK", "启动雷达", "启动底盘", "启动导航", "启动空地通信节点", "配准", "录包"])
+        self.assertEqual(labels, ["启动RTK", "启动雷达", "启动底盘", "启动导航", "启动空地通信节点", "录包"])
 
     def test_navigation_service_control_is_available_when_hold_is_active(self):
         with patch.object(self.ui.services, "executable", "/bin/true"):
@@ -266,108 +266,21 @@ class OperatorTaskTest(unittest.TestCase):
                 self.assertFalse(button.property("running"))
                 self.assertTrue(button.isEnabled())
 
-    def calibration_ready(self):
-        self.ui.calibration_client = Mock()
-        status = GoalStatusArray()
-        status.header.stamp = self.time
-        self.ui.events.put(("calibration_status", status))
-        self.ui.drain_events()
-        buttons = [self.ui.calibration_button]
-        return buttons[0]
-
-    def test_calibration_starts_without_coordinates_and_returns_to_red_after_success(self):
-        button = self.calibration_ready()
-        self.assertIsNone(self.ui.preview)
-        self.assertTrue(button.isEnabled())
-        self.assertEqual(button.objectName(), "FieldToggle")
-        self.assertFalse(button.property("running"))
-        button.click()
-        self.assertTrue(button.property("running"))
-        self.ui.client.send_goal.assert_not_called()
-        args, callbacks = self.ui.calibration_client.send_goal.call_args
-        self.assertEqual(args, (NavigateToPointGoal(),))
-        callbacks["feedback_cb"](NavigateToPointFeedback(phase=NavigateToPointFeedback.NAVIGATING,
-                                                         reason="正在采集配准数据"))
-        self.ui.drain_events()
-        self.assertIn("正在采集配准数据", self.ui.calibration_text.text())
-        callbacks["done_cb"](GoalStatus.SUCCEEDED, NavigateToPointResult(
-            code=NavigateToPointResult.SUCCESS, stop_valid=True, stopped=True))
-        self.ui.drain_events()
-        self.assertIn("已配准", self.ui.calibration_text.text())
-        self.assertIn("已停稳", self.ui.calibration_text.text())
-        self.assertFalse(button.property("running"))
-        self.assertTrue(button.isEnabled())
-
-    def test_return_failure_remains_visible_outside_the_aligned_coordinate_readout(self):
-        button = self.calibration_ready()
-        button.click()
-        self.status(alignment_state=UgvStatus.ALIGNMENT_READY, transform_version=2, wgs84_valid=True)
-        callbacks = self.ui.calibration_client.send_goal.call_args.kwargs
-        callbacks["done_cb"](GoalStatus.ABORTED, NavigateToPointResult(
-            code=NavigateToPointResult.NO_PATH, reason="The reverse swept footprint is not observed clear",
-            stop_valid=True, stopped=True))
-        self.ui.drain_events()
-        self.assertTrue(self.ui.calibration_text.isHidden())
-        self.assertIn("The reverse swept footprint is not observed clear", self.ui.notice.text())
-        self.assertNotIn("footprint", self.ui.rtk_pose.text())
-
-    def test_calibration_cancel_turns_red_and_blocks_other_tasks_until_terminal(self):
-        self.select()
-        self.vision_ready()
-        button = self.calibration_ready()
-        button.click()
-        self.assertFalse(self.ui.grasp.pick_button.isEnabled())
-        self.ui.tabs.setCurrentIndex(0)
-        self.assertFalse(self.ui.navigation_button.isEnabled())
-        self.ui.tabs.setCurrentIndex(1)
-        button.click()
-        self.assertFalse(button.property("running"))
-        self.assertFalse(button.isEnabled())
-        self.ui.calibration_client.cancel_goal.assert_called_once_with()
-        self.assertIn("等待停稳确认", self.ui.calibration_text.text())
-        self.ui.tabs.setCurrentIndex(0)
-        self.assertFalse(self.ui.navigation_button.isEnabled())
-        self.assertFalse(self.ui.grasp.pick_button.isEnabled())
-        callbacks = self.ui.calibration_client.send_goal.call_args.kwargs
-        callbacks["done_cb"](GoalStatus.PREEMPTED, NavigateToPointResult(
-            code=NavigateToPointResult.CANCELED, stop_valid=True, stopped=True))
-        self.ui.drain_events()
-        self.assertIn("已取消", self.ui.calibration_text.text())
-        self.assertTrue(self.ui.navigation_button.isEnabled())
-        self.assertTrue(self.ui.grasp.pick_button.isEnabled())
-
-    def test_older_backend_disables_calibration_and_leaves_navigation_available(self):
-        buttons = [self.ui.calibration_button]
-        self.assertFalse(buttons[0].isEnabled())
-        self.assertIn("接口未就绪", self.ui.calibration_text.text())
-        self.ui.tabs.setCurrentIndex(0)
+    def test_operator_offers_no_calibration_and_can_start_local_navigation(self):
+        buttons = self.ui.sidebar.findChildren(QtWidgets.QPushButton)
+        self.assertNotIn("配准", [button.text() for button in buttons])
         self.select()
         self.ui.navigation_button.click()
         self.ui.client.send_goal.assert_called_once()
 
-    def test_hold_and_window_close_cancel_calibration(self):
-        for stop in (lambda: self.status(hold=True), self.ui.close):
-            with self.subTest(stop=stop):
-                self.status()
-                button = self.calibration_ready()
-                button.click()
-                stop()
-                self.assertFalse(button.property("running"))
-                self.ui.calibration_client.cancel_goal.assert_called_once_with()
-                self.ui.calibration_client.send_goal.call_args.kwargs["done_cb"](GoalStatus.PREEMPTED, None)
-                self.ui.drain_events()
-
-    def test_stop_work_cancels_calibration_before_stopping_units(self):
-        button = self.calibration_ready()
-        button.click()
-        self.ui.services.stop_work = Mock(side_effect=self.ui.calibration_client.cancel_goal.assert_called_once_with)
-        self.ui.services.stop_requested.emit()
-        self.ui.services.stop_work.assert_called_once_with()
-        self.assertFalse(button.property("running"))
-        self.ui.services.navigation_stopped.emit()
-        self.ui.drain_events()
-        self.assertIn("停稳未确认", self.ui.calibration_text.text())
-        self.assertFalse(button.isEnabled())
+    def test_operator_connects_only_current_motion_channels(self):
+        with patch("operator_ui.rospy.init_node"), patch("operator_ui.rospy.ServiceProxy"), \
+                patch("operator_ui.rospy.Subscriber") as subscribe, patch("operator_ui.ActionChannel") as channel:
+            self.ui.connect_ros()
+        self.assertEqual([call.args[0] for call in channel.call_args_list], ["/ugv/navigate", "/ugv/grasp"])
+        topics = [call.args[0] for call in subscribe.call_args_list]
+        self.assertIn("/ugv/status", topics)
+        self.assertNotIn("/ugv/calibrate_rtk/status", topics)
 
     def test_map_nav_goal_starts_directly_without_yaw(self):
         pose = PoseStamped()
@@ -487,7 +400,6 @@ class OperatorTaskTest(unittest.TestCase):
         self.status(alignment_state=UgvStatus.ALIGNMENT_READY, transform_version=2,
                     wgs84_valid=True, wgs84_latitude_deg=22.11, wgs84_longitude_deg=114.22,
                     geographic_reason="Receiver using assumed precision")
-        self.assertTrue(self.ui.calibration_text.isHidden())
         self.assertTrue(self.ui.rtk_receiver.isHidden())
         self.assertEqual(self.ui.rtk_pose.text(),
                          "当前位置 · 22.11000000°, 114.22000000°\n导航目标 · —")
