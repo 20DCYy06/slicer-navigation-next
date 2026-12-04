@@ -102,7 +102,8 @@ def verify_actions(plant, clients, status, grid):
     terminal(turn.send_goal(BaseTurnGoal(angle_deg=20.)), "BUSY")
     terminal(direct.send_goal(direct_goal(2.)), "BUSY")
     terminal(planned.send_goal(planned_goal(2.)), "HELD")
-    terminal(calibration.send_goal(NavigateToPointGoal()), "HELD")
+    retired = terminal(calibration.send_goal(NavigateToPointGoal()), "INVALID_GOAL", GoalStatus.REJECTED)
+    assert not retired.stop_commanded, retired
     assert relative.get_result() is None
     relative.cancel()
     terminal(relative, "CANCELED", GoalStatus.PREEMPTED, stopped=True)
