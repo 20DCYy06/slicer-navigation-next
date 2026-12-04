@@ -91,7 +91,7 @@ def main():
     drive(.22, .8, obstacle=front + braking_distance * .65)
     limited = speeds[at:]
     assert limited and min(limited) < .78, limited
-    assert any(m.reason.startswith(("HARD_STOP", "SOFT_CAP")) and "SENSOR_STALE" not in m.reason
+    assert any(m.reason.startswith("HARD_STOP") and "SENSOR_STALE" not in m.reason
                for m in statuses[start:]), statuses[-1].reason
 
     at = len(speeds)

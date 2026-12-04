@@ -16,7 +16,7 @@ UM982 横向固定，面向车头时左侧为主天线 ANT1，右侧为从天线
 
 ## 下一次户外测试
 
-现场交接底盘、MID360 和 GNSS 后，用候选安装空间直接启动。候选默认串口为 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`。如需复用正式现车的运动参数，在启动命令加 `motion_config:=/绝对路径/现场运动配置副本.yaml`。正式回退现场的角速度上限为 1.0 rad/s，该分支继承的源码配置为 0.45 rad/s。
+现场交接底盘、MID360 和 GNSS 后，用候选安装空间直接启动。候选默认串口为 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`，默认采用正式运动配置，线速度上限 0.80 m/s，角速度上限 1.0 rad/s。
 
 ```bash
 candidate=/绝对路径/候选目录

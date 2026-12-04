@@ -1,13 +1,12 @@
 # V1.10 field cruise speed and Guard braking limits.
 max_linear_mps: 0.80
-max_angular_rps: 0.45
+max_angular_rps: 1.0
 linear_acceleration_mps2: 0.45
 normal_decel_mps2: 0.70
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.45
 guard_reaction_sec: 0.25
-# Used by the existing RTK return route check.
-guard_hard_stop_m: 0.15
+# Shared with the local velocity planner.
 min_navigation_linear_mps: 0.0175
 # Measured chassis and cables, with 5 mm per side in base_link.
 footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]

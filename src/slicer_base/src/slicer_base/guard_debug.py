@@ -40,7 +40,7 @@ class GuardDebug:
             level = DiagnosticStatus.OK
             if reason.startswith("HARD_STOP SENSOR_STALE"):
                 level = DiagnosticStatus.STALE
-            elif reason.startswith(("HARD_STOP", "SOFT_CAP")):
+            elif reason.startswith("HARD_STOP"):
                 level = DiagnosticStatus.WARN
             status = DiagnosticStatus(name="slicer_guard", level=level, message=reason,
                                       values=[KeyValue(key, str(value)) for key, value in values.items()])

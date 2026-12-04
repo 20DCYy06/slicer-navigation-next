@@ -277,8 +277,6 @@ class MuxNode:
                 trace.elapsed_ms = 1000. * (time.perf_counter() - started)
             if reason.startswith("HARD_STOP"):
                 rospy.logwarn_throttle(1., reason)
-            elif reason.startswith("SOFT_CAP"):
-                rospy.loginfo_throttle(1., "%s output=%.3f m/s", reason, abs(output[0]))
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             fresh = self.refresh_driver(now, stamp)

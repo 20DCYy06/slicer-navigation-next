@@ -10,18 +10,24 @@ import subprocess
 import sys
 
 
-TOPICS = (
-    "/ugv/navigate/goal", "/ugv/navigate/cancel", "/ugv/navigate/feedback",
-    "/ugv/navigate/result", "/ugv/navigate/status", "/ugv/status",
-    "/ugv/calibrate_rtk/goal", "/ugv/calibrate_rtk/cancel", "/ugv/calibrate_rtk/feedback",
-    "/ugv/calibrate_rtk/result", "/ugv/calibrate_rtk/status",
+MOVE_BASE = "/ugv/internal/move_base"
+DWA = f"{MOVE_BASE}/DWAPlannerROS"
+ACTION_TOPICS = tuple(
+    f"{action}/{channel}"
+    for action in ("/ugv/navigate", "/ugv/base/go", "/ugv/base/turn", "/ugv/navigate_direct",
+                   "/ugv/calibrate_rtk", MOVE_BASE)
+    for channel in ("goal", "cancel", "status", "feedback", "result")
+)
+TOPICS = ACTION_TOPICS + (
+    "/ugv/status",
     "/ugv/internal/base_status", "/ugv/internal/navigation_status",
     "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom",
     "/odom", "/odometry/global", "/Odometry", "/lio/odom", "/tf", "/tf_static",
     "/gnss/fix", "/gnss/fix_quality", "/gnss/nmea", "/gnss/heading", "/gnss/diagnostics",
     "/ugv/localization/gnss_xy", "/ugv/localization/gnss_yaw",
     "/lio/base_attitude", "/lio/global_motion", "/ugv/internal/geographic_reference",
-    "/ugv/internal/move_base/DWAPlannerROS/command",
+    f"{MOVE_BASE}/GlobalPlanner/plan", f"{DWA}/command", f"{DWA}/global_plan", f"{DWA}/local_plan",
+    f"{DWA}/parameter_updates",
     "/ugv/cmd_vel/mission", "/ugv/internal/nav_velocity", "/ugv/internal/move_base/unrouted_cmd_vel",
     "/ugv/internal/body_velocity", "/ugv/internal/mcu_feedback", "/scan",
     "/ugv/internal/move_base/global_costmap/costmap",
@@ -75,8 +81,7 @@ def main():
             topics.extend(GUARD_TOPICS)
         discovered = subprocess.run(["rostopic", "list"], capture_output=True, text=True, timeout=5)
         topics.extend(topic for topic in discovered.stdout.splitlines()
-                      if topic.startswith("/ugv/internal/move_base/")
-                      and topic.endswith(("/plan", "/smoothing_status")))
+                      if topic.startswith(f"{MOVE_BASE}/") and topic.endswith("/plan"))
     print(run, flush=True)
     os.execvp("rosbag", ["rosbag", "record", "-O", str(run / bag), *flags, *dict.fromkeys(topics)])
 

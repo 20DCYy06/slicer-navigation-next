@@ -1,9 +1,4 @@
 <class_libraries>
-  <library path="lib/libslicer_bspline_global_planner">
-    <class name="slicer_navigation/BSplineGlobalPlanner" type="slicer_navigation::BSplineGlobalPlanner" base_class_type="nav_core::BaseGlobalPlanner">
-      <description>Dijkstra with collision-checked clamped cubic B-spline postprocessing and raw-path fallback.</description>
-    </class>
-  </library>
   <library path="lib/libslicer_global_planner_goal_stamp">
     <class name="slicer_navigation/GlobalPlanner" type="slicer_navigation::GlobalPlannerWithGoalStamp" base_class_type="nav_core::BaseGlobalPlanner">
       <description>ROS GlobalPlanner with the requested goal timestamp preserved for control.</description>
