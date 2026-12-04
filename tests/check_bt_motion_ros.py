@@ -29,7 +29,7 @@ class MotionPlant(Plant):
         self.commands = deque(maxlen=250)
         super().__init__()
         self.publish_scan = False
-        self.blocked = False
+        self.wall_x = None
         self.scanning = True
         self.scan_timer = rospy.Timer(rospy.Duration(.05), self.scan_tick)
 
@@ -44,9 +44,17 @@ class MotionPlant(Plant):
                          range_min=.03, range_max=12.)
         scan.header.stamp = rospy.Time.now() - rospy.Duration(.10)
         scan.header.frame_id = "base_link"
-        scan.ranges = [float("inf")] * 1440
-        if self.blocked:
-            scan.ranges[608:833] = [.42] * 225
+        # Valid distant returns clear the former wall in both costmaps.
+        scan.ranges = [scan.range_max - .1] * 1440
+        with self.lock:
+            wall_x, x, yaw = self.wall_x, self.x, self.yaw
+        if wall_x is not None:
+            for beam in range(len(scan.ranges)):
+                dx = math.cos(yaw + scan.angle_min + beam * scan.angle_increment)
+                if abs(dx) > 1e-8:
+                    distance = (wall_x - x) / dx
+                    if scan.range_min <= distance < scan.range_max:
+                        scan.ranges[beam] = distance
         self.scan.publish(scan)
 
 
@@ -113,11 +121,14 @@ def verify_actions(plant, clients, status, grid):
     navigate = direct.send_goal(direct_goal(plant.x + .60))
     terminal(navigate, "SUCCESS", GoalStatus.SUCCEEDED, stopped=True)
 
-    plant.blocked = True
+    with plant.lock:
+        plant.wall_x = plant.x + .42
     wait_for(lambda: grid and max(grid[-1].data) == 100)
     blocked = direct.send_goal(direct_goal(plant.x + .8))
     terminal(blocked, "BLOCKED", stopped=True)
-    plant.blocked = False
+    with plant.lock:
+        assert plant.x < plant.wall_x
+        plant.wall_x = None
     wait_for(lambda: grid and max(grid[-1].data) < 100)
 
     stale = direct.send_goal(direct_goal(plant.x + 2.))
