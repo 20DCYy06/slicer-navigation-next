@@ -60,6 +60,9 @@ class Task:
     stop_deadline: float = 0.0
     stop_call: object = None
     external_stop: bool = False
+    settling: bool = False
+    settle_guard_reason: str = ""
+    replan_started: float = None
     verify_deadline: float = 0.0
     arrival: object = None
     motion_kind: str = ""
@@ -207,9 +210,15 @@ class NavigationServer:
         with self.dispatch_lock:
             self.base = msg
             task = self.task
-            if task is not None and task.phase == Feedback.STOPPING and not self.observed_stop(task, msg)[1]:
-                task.stop_observed_at = None
-        if task is not None and task.phase != Feedback.STOPPING:
+            if task is not None and task.phase == Feedback.STOPPING:
+                if not self.observed_stop(task, msg)[1]:
+                    task.stop_observed_at = None
+                if ((task.settling or task.stop_code == Result.SUCCESS and task.after_stop is None)
+                        and self.admitted_goal == task.owner and msg.nav_goal_id == task.authority_id
+                        and fresh(msg.header.stamp, .5) and msg.reason.startswith("HARD_STOP")):
+                    task.settle_guard_reason = msg.reason
+                    self.ownership.disarm(task.owner)
+        if task is not None and (task.phase != Feedback.STOPPING or task.settling):
             issue = self.control_failure(msg, task)
             if issue is not None and (issue[0] != Result.BASE_FAULT or task.grant is not None):
                 with self.dispatch_lock:
@@ -472,6 +481,12 @@ class NavigationServer:
 
     def move(self, task, now):
         base = self.base
+        if task.settle_guard_reason and (task.settling or task.stop_code == Result.SUCCESS):
+            self.stop_settling_for_guard(task, task.settle_guard_reason)
+            return
+        if task.settling:
+            self.settle(task, now)
+            return
         if task.phase == Feedback.STOPPING:
             issue = self.control_failure(base, task)
             if task.stop_code == Result.SUCCESS and issue and issue[0] in (
@@ -510,7 +525,7 @@ class NavigationServer:
 
         pose, grid = self.current_pose(), self.current_grid()
         if not pose or grid is None or not fresh(self.scan_stamp, .5):
-            if task.move_sent or now - task.accepted > self.startup_timeout:
+            if task.move_sent or self.planning_ready_expired(task, now):
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
             return
         if task.target is None:
@@ -525,7 +540,7 @@ class NavigationServer:
         if not task.requires_yaw:
             position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
             if position_error <= self.tolerances(task, approaching=task.move_sent)[0]:
-                self.begin_stop(task, Result.SUCCESS, "Target position reached")
+                self.begin_settle(task, now, base)
                 return
         self.drive(task, now, base)
 
@@ -594,7 +609,7 @@ class NavigationServer:
                 self.begin_stop(task, Result.SUCCESS, "Spin recovery reversed, confirming measured stop",
                                 after_stop=self.resume_after_spin_backup)
             else:
-                self.begin_stop(task, Result.SUCCESS, "Target reached, confirming measured stop")
+                self.begin_settle(task, now, base)
             return
         try:
             with self.dispatch_lock:
@@ -639,13 +654,13 @@ class NavigationServer:
                     task.phase = Feedback.NAVIGATING
                     self.watch_tracking(task)
             elif state == GoalStatus.SUCCEEDED:
-                self.begin_stop(task, Result.SUCCESS, reason or "Planner reached the target")
+                self.begin_settle(task, now, base)
             elif state is not None:
                 self.begin_stop(task, Result.NO_PATH, reason or "The private navigation goal failed")
             return
 
         if not self.move_base.ready():
-            if now - task.accepted > self.startup_timeout:
+            if self.planning_ready_expired(task, now):
                 self.begin_stop(task, Result.NO_PATH, "move_base is unavailable or still canceling the old goal")
             return
         if task.config is None:
@@ -660,6 +675,7 @@ class NavigationServer:
             return
         if not self.claim_motion(task, base):
             return
+        task.replan_started = None
         task.target.header.stamp = rospy.Time.now()
         self.move_base.start(task.target)
         task.move_sent = True
@@ -765,6 +781,113 @@ class NavigationServer:
         return (call.done and call.error is None and
                 (call.value.accepted or call.value.reason == "goal has no navigation authority"))
 
+    def planning_ready_expired(self, task, now):
+        started = task.accepted if task.replan_started is None else task.replan_started
+        return now - started > self.startup_timeout
+
+    def begin_settle(self, task, now, base):
+        if not self.claim_motion(task, base):
+            return
+        with self.dispatch_lock:
+            base = self.base
+            if (self.admitted_goal != task.owner or self.control_failure(base, task)
+                    or base.nav_goal_id != task.authority_id):
+                return
+            self.ownership.disarm(task.owner)
+            self.move_base.cancel()
+            if task.motion_kind == TURN:
+                task.controller.pause()
+            if base.reason.startswith("HARD_STOP"):
+                task.settle_guard_reason = base.reason
+            task.settling = True
+            task.phase, task.reason = Feedback.STOPPING, "Verifying the measured stopped pose"
+            task.stop_stamp = rospy.Time.now()
+            task.stop_observed_at = None
+            task.stop_deadline = now + self.stop_timeout
+            self.publish_motion_velocity(task.authority_id, 0., 0.)
+
+    def settle(self, task, now):
+        if self.reference_changed(task):
+            self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "The accepted geographic reference changed")
+            return
+
+        with self.dispatch_lock:
+            if self.admitted_goal != task.owner:
+                return
+            base = self.base
+            issue = self.control_failure(base, task)
+            guard = task.settle_guard_reason
+            stopped = pose_ready = arrived = False
+            if issue is None and base.nav_goal_id != task.authority_id:
+                issue = Result.HELD, "Navigation no longer owns base motion"
+            if issue is None and base.reason.startswith("HARD_STOP"):
+                guard = base.reason
+            if issue is None and not guard:
+                self.publish_motion_velocity(task.authority_id, 0., 0.)
+                stopped = self.observed_stop(task, base)[1]
+                if not stopped:
+                    task.stop_observed_at = None
+                elif task.stop_observed_at is None:
+                    task.stop_observed_at = base.velocity.header.stamp
+                if stopped:
+                    stamp, within_tolerance = self.settled_pose(task)
+                    pose_ready = stamp is not None and stamp >= task.stop_observed_at
+                    if pose_ready:
+                        arrived = within_tolerance
+                        if not arrived and now < min(task.stop_deadline, task.deadline):
+                            self.resume_settling_motion(task, now)
+                            return
+
+        if issue is not None and issue[0] != Result.BASE_FAULT:
+            self.begin_interruption(task, *issue)
+        elif guard:
+            self.stop_settling_for_guard(task, guard)
+        elif now >= task.deadline:
+            self.begin_stop(task, Result.TIMEOUT, f"{task.owner[0]} deadline exceeded")
+        elif arrived:
+            self.begin_stop(task, Result.SUCCESS, "Target reached and measured stop confirmed")
+        elif now >= task.stop_deadline:
+            if pose_ready:
+                self.begin_stop(task, Result.NO_PATH, "Final stopped pose is outside tolerance after the settle window")
+            elif stopped:
+                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh pose at measured stop is unavailable")
+            else:
+                self.begin_stop(task, Result.STOP_NOT_CONFIRMED, "Measured stop unavailable during arrival")
+
+    def stop_settling_for_guard(self, task, reason):
+        code = MotionResult.BLOCKED if task.motion_kind else Result.NO_PATH
+        if reason.startswith("HARD_STOP SENSOR_STALE"):
+            code = Result.LOCALIZATION_UNAVAILABLE
+        self.begin_stop(task, code, reason)
+
+    def settled_pose(self, task):
+        if task.motion_kind:
+            if task.motion_kind == DIRECT:
+                self.update_direct_pose(task)
+            controller = self.motion_measurement(task)
+            if controller is None:
+                return None, False
+            return task.motion_stamp, controller.arrived()
+        pose = self.current_pose()
+        if pose is None:
+            return None, False
+        position, heading = pose_error(pose.pose.pose, task.target.pose, task.requires_yaw)
+        xy, yaw = self.tolerances(task)
+        return pose.header.stamp, position <= xy and (heading is None or heading <= yaw)
+
+    @staticmethod
+    def resume_settling_motion(task, now):
+        if task.motion_kind == GO:
+            task.controller.resume_after_stop()
+        if not task.motion_kind:
+            task.replan_started = now
+            task.spin_samples.clear()
+        task.phase = Feedback.NAVIGATING if task.motion_kind else Feedback.PLANNING
+        task.reason = "Correcting the stopped pose under the same Action"
+        task.settling = False
+        task.stop_stamp = task.stop_observed_at = None
+        task.move_sent = task.velocity_armed = False
+
     def begin_stop(self, task, code, reason, *, after_stop=None):
         if task.external_stop:
             return
@@ -775,12 +898,13 @@ class NavigationServer:
                 if self.admitted_goal == task.owner:
                     self.publish_motion_velocity(task.authority_id, 0., 0.)
         stopping = task.phase == Feedback.STOPPING
+        was_settling, task.settling = task.settling, False
         self.release(task)
         task.stop_code, task.reason, task.phase = code, reason, Feedback.STOPPING
         task.after_stop = after_stop
         task.stop_stamp = rospy.Time.now()
         task.stop_observed_at = None
-        if not stopping or not task.motion_kind:
+        if not stopping or was_settling or not task.motion_kind:
             task.stop_deadline = monotonic() + self.stop_timeout
 
     def begin_interruption(self, task, code, reason):
@@ -890,6 +1014,8 @@ class NavigationServer:
 
     def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False):
         with self.dispatch_lock:
+            if code == Result.SUCCESS and task.settle_guard_reason:
+                return
             base = self.base
             controller = self.motion_measurement(task) if task.motion_kind else None
             confirmed_stop = False

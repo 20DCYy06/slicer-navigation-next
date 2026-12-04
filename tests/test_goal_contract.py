@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 import sys
 from threading import Lock
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 from slicer_interfaces.msg import NavigateToPointFeedback, NavigateToPointGoal
 from slicer_interfaces.msg import NavigateToPointResult, UgvStatus
-from slicer_interfaces.srv import ControlResponse, ServoResponse
+from slicer_interfaces.srv import ControlResponse, NavigationAuthorityResponse, ServoResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
 from navigate_server import NavigationServer, Task, map_pose
@@ -127,6 +128,9 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         server.base.header.stamp = server.base.velocity.header.stamp = server.scan_stamp
         server.ownership = Mock()
         server.move_base = Mock()
+        server.velocity = Mock()
+        server.services = Mock()
+        server.claim = Mock()
         server.move_base.ready.return_value = False
         server.startup_timeout = 3.0
         pose = Odometry()
@@ -140,16 +144,30 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
                                    local_target=map_pose(0.20, 0.0, math.pi))
         task = Task(Mock(), 0.0, 10.0, "nearby", goal)
+        server.task, server.admitted_goal, server.admitted_handle = task, task.owner, task.handle
+        server.base.nav_goal_id = task.authority_id
+        task.grant = SimpleNamespace(done=True, error=None, value=NavigationAuthorityResponse(accepted=True))
+        server.services.submit.return_value = task.grant
 
         with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.0)):
             server.move(task, 1.0)
             self.assertEqual(task.phase, NavigateToPointFeedback.STOPPING)
-            server.confirm_stop(task, task.stop_deadline - 0.1)
+            server.move(task, 1.1)
             task.handle.set_succeeded.assert_not_called()
+            server.services.submit.assert_not_called()
 
         server.base.header.stamp = server.base.velocity.header.stamp = rospy.Time.from_sec(10.1)
+        pose.header.stamp = rospy.Time.from_sec(10.15)
         with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.2)):
-            server.confirm_stop(task, task.stop_deadline - 0.1)
+            server.move(task, 1.2)
+        task.handle.set_succeeded.assert_not_called()
+        server.services.submit.assert_called_once_with(server.claim, task.authority_id, False, task.control_epoch)
+        server.base.nav_goal_id = ""
+        server.base.header.stamp = server.base.velocity.header.stamp = rospy.Time.from_sec(10.25)
+        pose.header.stamp = rospy.Time.from_sec(10.26)
+        with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.3)):
+            server.move(task, task.stop_deadline - 0.1)
+        server.move_base.ready.assert_not_called()
         result, _ = task.handle.set_succeeded.call_args.args
         self.assertTrue(result.stop_valid and result.stopped)
         self.assertFalse(result.yaw_error_valid)

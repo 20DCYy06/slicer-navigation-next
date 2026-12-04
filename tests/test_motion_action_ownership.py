@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import rospy
+from actionlib_msgs.msg import GoalStatus
 from nav_msgs.msg import OccupancyGrid, Odometry
 from slicer_base.motion_guard import MotionLimits
 from slicer_interfaces.msg import (
@@ -101,13 +102,14 @@ class MotionActionOwnership(unittest.TestCase):
         self.server.base.header.stamp = self.server.base.velocity.header.stamp = rospy.Time.from_sec(stamp)
         self.server.base.stopped = stopped
 
-    def odom(self, stamp, x, seq=0):
+    def odom(self, stamp, x, seq=0, yaw=0.):
         sample = Odometry(child_frame_id="base_link")
         sample.header.frame_id = "odom"
         sample.header.stamp = rospy.Time.from_sec(stamp)
         sample.header.seq = seq
         sample.pose.pose.position.x = x
-        sample.pose.pose.orientation.w = 1.
+        sample.pose.pose.orientation.z = math.sin(yaw / 2)
+        sample.pose.pose.orientation.w = math.cos(yaw / 2)
         self.server.on_lio(sample)
 
     @staticmethod
@@ -313,6 +315,169 @@ class MotionActionOwnership(unittest.TestCase):
         self.measure_stop(10.1)
         self.server.confirm_stop(task, task.stop_deadline - .1)
         self.assertEqual(handle.set_aborted.call_args.args[0].code, BaseGoResult.HELD)
+
+    def grant_motion(self, task):
+        self.server.base.nav_goal_id = task.authority_id
+        task.control_epoch = self.server.base.control_epoch
+        task.grant = SimpleNamespace(done=True, error=None, value=NavigationAuthorityResponse(accepted=True))
+
+    def map_sample(self, stamp, x):
+        pose = Odometry()
+        pose.header.stamp = rospy.Time.from_sec(stamp)
+        pose.pose.pose = map_pose(x, 0., 0.).pose
+        self.server.current_pose.return_value = pose
+
+    def test_planned_arrival_correction_keeps_goal_authority_and_deadline(self):
+        server = self.server
+        handle = self.handle(NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
+                                                local_target=map_pose(.30, 0., 0.)))
+        server.on_goal(handle)
+        server.receive_events()
+        task = server.task
+        self.grant_motion(task)
+        task.target = task.goal.local_target
+        target, accepted, deadline, authority = task.target, task.accepted, task.deadline, task.authority_id
+        task.move_sent = True
+        server.move_base.state.return_value = GoalStatus.SUCCEEDED, ''
+        server.drive(task, accepted + 5., server.base)
+        server.services.submit.assert_not_called()
+
+        self.now = rospy.Time.from_sec(10.2)
+        self.measure_stop(10.15)
+        self.map_sample(10.10, .60)
+        server.move(task, accepted + 5.2)
+        self.assertTrue(task.settling)
+        self.map_sample(10.18, .60)
+        server.move(task, accepted + 5.3)
+        self.assertFalse(task.settling)
+        self.assertFalse(task.move_sent)
+        self.assertIs(task.target, target)
+        self.assertIs(task.handle, handle)
+        self.assertEqual((task.accepted, task.deadline, task.authority_id), (accepted, deadline, authority))
+        server.services.submit.assert_not_called()
+        handle.set_aborted.assert_not_called()
+        server.move_base.ready.return_value = False
+        server.drive(task, accepted + 5.4, server.base)
+        self.assertIsNone(task.stop_code)
+
+    def test_base_go_overshoot_corrects_along_original_accepted_line(self):
+        server = self.server
+        task, handle = self.start_go()
+        self.grant_motion(task)
+        self.now = rospy.Time.from_sec(10.40)
+        self.measure_stop(10.39, stopped=False)
+        self.odom(10.38, 2.29)
+        server.drive_motion(task, task.accepted + .4, server.base)
+        self.assertTrue(task.settling)
+
+        self.now = rospy.Time.from_sec(10.56)
+        self.measure_stop(10.51)
+        self.odom(10.55, 2.35)
+        server.move(task, task.accepted + .56)
+        self.assertFalse(task.settling)
+        self.assertEqual(task.controller.start, (2., 0., 0.))
+        self.assertGreater(task.controller.distance, 0.)
+        self.assertLess(task.controller.command()[0], 0.)
+        self.assertIs(task.handle, handle)
+        server.services.submit.assert_not_called()
+
+    def test_base_turn_correction_restarts_from_zero_angular_command(self):
+        server = self.server
+        handle = self.handle(BaseTurnGoal(angle_deg=15.))
+        server.on_goal(handle, motion_kind=TURN)
+        server.receive_events()
+        task = server.task
+        self.grant_motion(task)
+        self.now = rospy.Time.from_sec(10.10)
+        self.odom(10.08, 2., yaw=-.11)
+        self.assertLess(task.controller.command()[1], 0.)
+        self.now = rospy.Time.from_sec(10.30)
+        self.measure_stop(10.28, stopped=False)
+        self.odom(10.29, 2., yaw=-.26)
+        server.drive_motion(task, task.accepted + .3, server.base)
+        self.assertTrue(task.settling)
+
+        self.now = rospy.Time.from_sec(10.46)
+        self.measure_stop(10.41)
+        self.odom(10.45, 2., yaw=-.35)
+        server.move(task, task.accepted + .46)
+        self.assertFalse(task.settling)
+        self.assertAlmostEqual(task.controller.start[2], 0.)
+        self.assertEqual(task.controller.angle, 15.)
+        self.assertGreater(task.controller.command()[1], 0.)
+        server.services.submit.assert_not_called()
+
+    def start_direct_settle(self):
+        server = self.server
+        handle = self.handle(self.direct_goal())
+        server.on_goal(handle, motion_kind=DIRECT)
+        server.receive_events()
+        task = server.task
+        self.grant_motion(task)
+        server.begin_settle(task, task.accepted + .1, server.base)
+        return task, handle
+
+    def test_direct_correction_stops_at_the_original_absolute_deadline(self):
+        server = self.server
+        task, handle = self.start_direct_settle()
+        self.now = rospy.Time.from_sec(10.3)
+        self.measure_stop(10.2)
+        self.map_sample(10.25, .50)
+        server.move(task, task.deadline)
+        self.assertEqual(task.stop_code, BaseGoResult.TIMEOUT)
+        server.services.submit.assert_called_once_with(server.claim, task.authority_id, False, task.control_epoch)
+        self.assertTrue(all(command.args[0].twist.linear.x == 0.
+                            for command in server.velocity.publish.call_args_list))
+        handle.set_succeeded.assert_not_called()
+
+    def test_late_outside_pose_cannot_restart_motion_after_settle_window(self):
+        server = self.server
+        task, _ = self.start_direct_settle()
+        self.assertLess(task.stop_deadline, task.deadline)
+        self.now = rospy.Time.from_sec(13.3)
+        self.measure_stop(13.2)
+        self.map_sample(13.25, .50)
+        server.move(task, task.stop_deadline + .10)
+        self.assertEqual(task.stop_code, BaseGoResult.NO_PATH)
+        self.assertFalse(task.settling)
+        server.services.submit.assert_called_once_with(server.claim, task.authority_id, False, task.control_epoch)
+
+    def test_settle_window_expires_without_a_pose_at_the_measured_stop(self):
+        server = self.server
+        task, _ = self.start_direct_settle()
+        self.now = rospy.Time.from_sec(13.3)
+        self.measure_stop(13.2)
+        self.map_sample(13.1, .30)
+        server.move(task, task.stop_deadline)
+        self.assertEqual(task.stop_code, BaseGoResult.LOCALIZATION_UNAVAILABLE)
+        self.assertIn('Fresh pose at measured stop is unavailable', task.reason)
+        server.services.submit.assert_called_once_with(server.claim, task.authority_id, False, task.control_epoch)
+
+    def test_direct_correction_keeps_position_only_target(self):
+        server = self.server
+        task, handle = self.start_direct_settle()
+        self.now = rospy.Time.from_sec(10.3)
+        self.measure_stop(10.2)
+        self.map_sample(10.25, .5)
+        server.move(task, task.accepted + .3)
+        self.assertFalse(task.settling)
+        self.assertEqual(task.controller.target, (.3, 0.))
+        self.assertGreater(abs(task.controller.command()[1]), 0.)
+        self.assertIs(task.handle, handle)
+        server.services.submit.assert_not_called()
+
+    def test_guard_stop_while_settling_prevents_correction_after_it_clears(self):
+        server = self.server
+        task, _ = self.start_direct_settle()
+        self.now = rospy.Time.from_sec(10.3)
+        self.measure_stop(10.2)
+        self.map_sample(10.25, .55)
+        server.base.reason = 'HARD_STOP close obstacle'
+        server.on_base(server.base)
+        server.base.reason = ''
+        server.move(task, task.accepted + .3)
+        self.assertEqual(task.stop_code, BaseGoResult.BLOCKED)
+        self.assertFalse(task.settling)
 
 
 if __name__ == "__main__":

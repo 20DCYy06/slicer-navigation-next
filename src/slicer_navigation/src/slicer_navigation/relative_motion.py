@@ -85,6 +85,11 @@ class BaseGo(_RelativeMotion):
                 and abs(self.lateral) <= self.lateral_tolerance
                 and abs(self.yaw_error) <= self.yaw_tolerance)
 
+    def resume_after_stop(self):
+        # Adjust the requested direction along the original accepted line.
+        if abs(self.remaining) > self.position_tolerance:
+            self.direction = math.copysign(1., self.remaining)
+
     def command(self):
         if not self.valid:
             raise ValueError("The relative motion odom reference is invalid")
@@ -137,6 +142,10 @@ class BaseTurn(_RelativeMotion):
 
     def arrived(self):
         return self.valid and abs(self.remaining) <= self.tolerance
+
+    def pause(self):
+        self._command_stamp = self.stamp
+        self._angular_command = 0.
 
     def command(self):
         if not self.valid:
