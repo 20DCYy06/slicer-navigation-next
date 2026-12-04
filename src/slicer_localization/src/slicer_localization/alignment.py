@@ -4,6 +4,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 import math
 from statistics import median
+from typing import Optional
 
 from .geographic_transform import MapFromEnu, XY, finite, rotate_xy, wrap_yaw
 
@@ -34,6 +35,7 @@ class PlanarPose:
 class AlignmentPair:
     map_pose: PlanarPose
     antenna_en: XY
+    lever_xy: Optional[XY] = None
 
     def __post_init__(self):
         if len(self.antenna_en) != 2 or not all(finite(value) for value in self.antenna_en):
@@ -87,7 +89,8 @@ def _rigid_fit(pairs, antenna_offset, minimum_baseline):
     if baseline < minimum_baseline:
         raise ValueError("insufficient spatial baseline")
     sources = [pair.antenna_en for pair in pairs]
-    destinations = [pair.map_pose.antenna_xy(antenna_offset) for pair in pairs]
+    destinations = [pair.map_pose.antenna_xy(pair.lever_xy if pair.lever_xy is not None else antenna_offset)
+                    for pair in pairs]
     source_mean = tuple(math.fsum(axis) / len(pairs) for axis in zip(*sources))
     destination_mean = tuple(math.fsum(axis) / len(pairs) for axis in zip(*destinations))
     dot = cross = 0.0

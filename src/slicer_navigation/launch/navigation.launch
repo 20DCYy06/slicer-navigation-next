@@ -1,7 +1,5 @@
 <launch>
   <arg name="start_move_base" default="true"/>
-  <arg name="enable_geographic" default="false"/>
-  <arg name="enable_gnss_fusion" default="false"/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
@@ -16,9 +14,6 @@
       <param name="lazy" value="true"/>
     </node>
     <node pkg="slicer_navigation" type="navigate_server.py" name="slicer_navigate"
-          output="screen" clear_params="true">
-      <param name="enable_geographic_navigation" value="$(arg enable_geographic)"/>
-      <param name="enable_gnss_fusion" value="$(arg enable_gnss_fusion)"/>
-    </node>
+          output="screen" clear_params="true"/>
   </group>
 </launch>

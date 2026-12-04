@@ -51,10 +51,10 @@ class SpinRecoveryTest(unittest.TestCase):
         self.task = task = Task(Mock(), 0., 120., "navigation", NavigateToPointGoal())
         server.admitted_goal = task.owner
         server.dispatch_lock = Lock()
-        server.return_limits = MotionLimits(dict(max_linear_mps=.8, max_angular_rps=1.,
+        server.motion_limits = MotionLimits(dict(max_linear_mps=.8, max_angular_rps=1.,
             linear_acceleration_mps2=.45, angular_acceleration_rps2=1., linear_braking_mps2=.45,
             footprint=[[-.16, -.16], [.12, -.16], [.12, .16], [-.16, .16]]))
-        server.footprint = server.return_limits.footprint
+        server.footprint = server.motion_limits.footprint
         server.finish = Mock()
         server.begin_stop = Mock()
         self.stamp = rospy.Time.from_sec(10.)

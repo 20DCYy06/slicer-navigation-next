@@ -78,7 +78,7 @@ class MotionActionOwnership(unittest.TestCase):
         server.services = Mock()
         server.claim = Mock()
         server.velocity = Mock()
-        server.return_limits = MotionLimits(dict(
+        server.motion_limits = MotionLimits(dict(
             max_linear_mps=.5, max_angular_rps=.6, linear_acceleration_mps2=.5,
             angular_acceleration_rps2=.5, linear_braking_mps2=.5,
             footprint=[[-.3, -.2], [.3, -.2], [.3, .2], [-.3, .2]],
@@ -136,7 +136,7 @@ class MotionActionOwnership(unittest.TestCase):
         self.odom(10., 2.04, seq=1)
         self.server.on_goal(turn, motion_kind=TURN)
         self.server.on_goal(direct, motion_kind=DIRECT)
-        self.server.on_goal(calibrate, calibration=True)
+        self.server.on_calibration_goal(calibrate)
         self.server.receive_events()
         task = self.server.task
         self.assertIs(task.handle, go)
@@ -144,7 +144,7 @@ class MotionActionOwnership(unittest.TestCase):
         self.assertAlmostEqual(task.controller.progress, .04)
         for handle in (turn, direct):
             self.assertEqual(handle.set_rejected.call_args.args[0].code, BaseGoResult.BUSY)
-        self.assertEqual(calibrate.set_rejected.call_args.args[0].code, NavigateToPointResult.HELD)
+        self.assertEqual(calibrate.set_rejected.call_args.args[0].code, NavigateToPointResult.INVALID_GOAL)
         self.server.on_cancel(turn, motion_kind=TURN)
         self.assertEqual(self.server.admitted_goal, task.owner)
 
@@ -179,20 +179,21 @@ class MotionActionOwnership(unittest.TestCase):
         self.assertTrue(math.isnan(result.traveled_m))
 
     def test_replacement_waits_for_revoke_and_old_cancel_cannot_target_new_action(self):
-        calibration = self.handle(NavigateToPointGoal())
+        navigation = self.handle(NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
+                                                     local_target=map_pose(.3, 0., 0.)))
         direct = self.handle(self.direct_goal())
-        self.server.on_goal(calibration, calibration=True)
+        self.server.on_goal(navigation)
         self.server.receive_events()
         old = self.server.task
         old.grant = SimpleNamespace(done=False)
         self.server.on_goal(direct, motion_kind=DIRECT)
-        self.server.on_cancel(calibration, calibration=True)
+        self.server.on_cancel(navigation)
         self.server.receive_events()
         new = self.server.task
         self.assertNotEqual(old.authority_id, new.authority_id)
         self.assertEqual(old.goal_id, new.goal_id)
-        self.assertEqual(calibration.set_canceled.call_args.args[0].code, BaseGoResult.REPLACED)
-        self.assertFalse(calibration.set_canceled.call_args.args[0].stopped)
+        self.assertEqual(navigation.set_canceled.call_args.args[0].code, BaseGoResult.REPLACED)
+        self.assertFalse(navigation.set_canceled.call_args.args[0].stopped)
         self.assertEqual(self.server.admitted_goal, new.owner)
         revoke = self.server.services.submit.return_value
         revoke.done = False

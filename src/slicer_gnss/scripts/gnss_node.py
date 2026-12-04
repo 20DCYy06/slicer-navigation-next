@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ROS1 live GNSS bridge. Uses wall-loop diagnostics even with paused ROS time."""
 from collections import deque
+from dataclasses import asdict
 import math
 import json
 import os
@@ -14,7 +15,11 @@ from sensor_msgs.msg import NavSatFix
 from std_msgs.msg import String
 
 from slicer_gnss.core import GnssModel
+from slicer_gnss.heading import HeadingStream
+from slicer_gnss.msg import Heading
+from slicer_gnss.receiver_time import gga_utc_nanoseconds, gps_utc_nanoseconds, measurement_or_receipt
 from slicer_gnss.sources import SerialSource, TcpSource
+from slicer_gnss.unicore import parse_versiona
 from slicer_gnss.upstream_ntrip import UpstreamNtripClient as NtripClient
 from slicer_gnss.upstream_nmea import NmeaFixAdapter
 from slicer_gnss.quality import apply_rtk_policy
@@ -27,8 +32,7 @@ class ReceiptQueue(queue.Queue):
     Wall-clock ROS time uses that captured wall epoch directly. Under /clock,
     capture the ROS epoch here: a paused, scaled or reset simulation clock
     cannot be reconstructed later by subtracting host monotonic elapsed time.
-    This remains host receipt time; receiver-internal measurement/transport
-    delay is unknown and is not corrected by this mapping.
+    Measurement epochs are evaluated separately from this host receipt.
     """
     def put(self, event, block=True, timeout=None):
         event = dict(event)
@@ -57,7 +61,7 @@ def positive_param(name, default):
 def quality_message(snapshot, stamp, source):
     """Render one combined snapshot in the existing receiver diagnostic format.
 
-    /gnss/fix_quality uses the associated NavSatFix's exact receipt stamp. Raw
+    /gnss/fix_quality uses the associated NavSatFix's exact selected stamp. Raw
     GGA quality, UTC, session, validity and fresh_rtk_usable therefore describe
     that fix, even though standard GBAS_FIX represents both RTK fixed and float.
     The independent /gnss/diagnostics heartbeat retains its existing cadence.
@@ -86,7 +90,9 @@ def main():
         future_tolerance_s=float(rospy.get_param("~future_tolerance_s", 0.5)),
     )
     fix_adapter = NmeaFixAdapter()
+    heading_stream = HeadingStream()
     ntrip_enabled = bool(rospy.get_param("~ntrip_enabled", False))
+    um982_field_output = source_name == "serial" and bool(rospy.get_param("~um982_field_output", False))
     pause_file = str(rospy.get_param("~rtcm_pause_file", ""))
     gst_wait = positive_param("~gst_association_wait_s", 0.15)
     if gst_wait > 0.5 or gst_wait >= model.data_timeout_s:
@@ -106,7 +112,8 @@ def main():
             raise ValueError("baud must be positive")
         worker = SerialSource(events, port=port, baud=baud, pause_file=pause_file,
                               expected_serial=str(rospy.get_param("~expected_usb_serial", "")),
-                              um982_gst=bool(rospy.get_param("~um982_gst", False)))
+                              um982_gst=bool(rospy.get_param("~um982_gst", False)),
+                              um982_field_output=um982_field_output)
         rospy.loginfo("Serial owner: 8N1, no flow control, DTR=RTS=false")
     else:
         raise ValueError("source must be tcp or serial; replay sources are not supported")
@@ -141,21 +148,50 @@ def main():
             mountpoint=str(rospy.get_param("~ntrip_mountpoint", "AUTO")),
             pause_file=pause_file, frame_callback=frame_callback)
 
+    receiver_version = None
+
     def combined_snapshot(now=None):
-        return apply_rtk_policy(
+        snapshot = apply_rtk_policy(
             model.snapshot(now), ntrip.snapshot() if ntrip else None,
             worker.rtcm_write_snapshot() if source_name == "serial" else None,
             max_age=model.max_differential_age_s)
+        if um982_field_output:
+            device_model, firmware = receiver_version or (None, None)
+            snapshot["diagnostics"].update(receiver_model=device_model, receiver_firmware=firmware)
+        return snapshot
 
     frame_id = str(rospy.get_param("~frame_id", "gnss_link"))
     nmea_pub = rospy.Publisher("/gnss/nmea", String, queue_size=100)
     fix_pub = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=10)
     quality_pub = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=10)
     diag_pub = rospy.Publisher("/gnss/diagnostics", DiagnosticArray, queue_size=10)
+    heading_pub = rospy.Publisher("/gnss/heading", Heading, queue_size=10)
 
     pending = deque(maxlen=128)
 
-    def publish_fix(snapshot, stamp, raw=None):
+    def sample_stamp(received, measurement_ns):
+        if not rospy.rostime.is_wallclock():
+            return received, "receipt_ros_time"
+        if not um982_field_output:
+            return received, "receipt"
+        stamp_ns, source = measurement_or_receipt(measurement_ns, received.to_nsec(), model.max_source_age_s)
+        return rospy.Time(*divmod(stamp_ns, 1_000_000_000)), source
+
+    def publish_heading(report, received):
+        if report is not None:
+            message = Heading(**asdict(report))
+            measurement_ns = gps_utc_nanoseconds(report)
+            message.header.stamp, message.stamp_source = sample_stamp(received, measurement_ns)
+            message.received_stamp = received
+            message.header.frame_id = frame_id
+            heading_pub.publish(message)
+
+    def publish_fix(snapshot, received, raw=None):
+        if raw is not None and um982_field_output and rospy.rostime.is_wallclock():
+            measurement_ns = gga_utc_nanoseconds(snapshot["diagnostics"]["gga_utc_time"], received.to_nsec())
+        else:
+            measurement_ns = None
+        stamp, stamp_source = sample_stamp(received, measurement_ns)
         try:
             fix = fix_adapter.to_fix(raw, snapshot, stamp, frame_id)
         except ValueError:
@@ -164,7 +200,13 @@ def main():
             model._reject("upstream_message_adaptation_failed")
             pending.clear()
             snapshot = combined_snapshot()
-            fix = fix_adapter.to_fix(None, snapshot, stamp, frame_id)
+            fix = fix_adapter.to_fix(None, snapshot, received, frame_id)
+            stamp_source = "receipt_invalid_fix"
+        snapshot["diagnostics"].update(
+            fix_stamp_source=stamp_source,
+            fix_received_ros_ns=received.to_nsec(),
+            gga_gst_measurement_utc_ns=measurement_ns,
+        )
         fix_pub.publish(fix)
         quality_pub.publish(quality_message(snapshot, fix.header.stamp, source_name))
 
@@ -201,17 +243,31 @@ def main():
             except queue.Empty:
                 event = None
             if event is not None:
-                result = model.ingest(event)
-                if result["raw"] is not None:
-                    nmea_pub.publish(String(data=result["raw"]))
-                snapshot = combined_snapshot()
-                if result["publish_fix"] or (result["changed"] and not snapshot["fix"]["valid"]):
-                    if snapshot["fix"]["valid"]:
-                        pending.append((snapshot, event["_received_ros"], event["_received_mono"],
-                                        model.latest_gga_raw["raw"]))
-                    else:
-                        pending.clear()
-                        publish_fix(snapshot, event["_received_ros"])
+                stamp = event["_received_ros"]
+                if event["kind"] == "heading":
+                    if time.monotonic() - event["_received_mono"] <= model.max_source_age_s:
+                        report = heading_stream.ingest(event["raw"], event["session"])
+                        publish_heading(report, stamp)
+                elif event["kind"] == "receiver_version":
+                    version = parse_versiona(event["raw"])
+                    if version is not None and version != receiver_version:
+                        receiver_version = version
+                        rospy.loginfo("GNSS receiver model=%s firmware=%s", *version)
+                else:
+                    if event["kind"] == "transport":
+                        receiver_version = None
+                        if not event["connected"]:
+                            publish_heading(heading_stream.disconnect(), stamp)
+                    result = model.ingest(event)
+                    if result["raw"] is not None:
+                        nmea_pub.publish(String(data=result["raw"]))
+                    snapshot = combined_snapshot()
+                    if result["publish_fix"] or (result["changed"] and not snapshot["fix"]["valid"]):
+                        if snapshot["fix"]["valid"]:
+                            pending.append((snapshot, stamp, event["_received_mono"], model.latest_gga_raw["raw"]))
+                        else:
+                            pending.clear()
+                            publish_fix(snapshot, stamp)
             now = time.monotonic()
             publish_pending(now)
             if now >= next_diagnostics:
