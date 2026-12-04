@@ -187,6 +187,27 @@ void checkGlobalBodyClearance(costmap_2d::Costmap2DROS& map) {
           "Global search rejected a start with clear space beyond the body margin");
 }
 
+void checkRollingExit(costmap_2d::Costmap2DROS& map) {
+  pluginlib::ClassLoader<nav_core::BaseGlobalPlanner> plugins("nav_core", "nav_core::BaseGlobalPlanner");
+  auto planner = plugins.createInstance("slicer_navigation/GlobalPlanner");
+  planner->initialize("GlobalPlanner", &map);
+  auto& grid = *map.getCostmap();
+  fill(grid, -20., 20., -20., 20., 0);
+  // The closest exit to the true target is across an unbroken wall.
+  fill(grid, 2., 2.2, -5., 5., 254);
+  const auto start = pose(-.5, 0.);
+  const auto goal = pose(14., 1., ros::Time::now());
+  Plan plan;
+  require(planner->makePlan(start, goal, plan), "Outside goal should plan to a reachable edge");
+  const auto& edge = plan.back();
+  require(edge.header.stamp == goal.header.stamp, "Window-edge route lost the private goal timestamp");
+  require(edge.pose.position.x < 2. && std::abs(edge.pose.position.y) > 4.0,
+          "Window-edge search targeted the unreachable side of a solid wall");
+  fill(grid, -1., 0., -.5, .5, 254);
+  require(!planner->makePlan(start, goal, plan), "Occupied start must still be rejected");
+  std::cout << "Global route: searched the reachable window edge behind a wall\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -196,6 +217,7 @@ int main(int argc, char** argv) {
     nh.setParam("grid/global_frame", "map");
     nh.setParam("grid/robot_base_frame", "base_link");
     nh.setParam("grid/update_frequency", 0.);
+    nh.setParam("grid/rolling_window", true);
     nh.setParam("grid/footprint", "[[-0.145,-0.12],[0.20,-0.12],[0.20,0.12],[-0.145,0.12]]");
     XmlRpc::XmlRpcValue no_layers;
     no_layers.setSize(0);
@@ -215,6 +237,7 @@ int main(int argc, char** argv) {
     checkGlobal(costmap);
     checkStrictSide(costmap);
     checkGlobalBodyClearance(costmap);
+    checkRollingExit(costmap);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

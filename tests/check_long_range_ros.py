@@ -22,12 +22,14 @@ def main():
     wait_for(lambda: rospy.get_param("/slicer_base_driver/mock", False) is True)
     # At 20 m an infinity ray can clear without marking a false ring at its endpoint.
     plant = Plant(scan_range=20.0)
-    grids, plans, dispatches, status = [], [], [], []
+    grids, plans, tracking, dispatches, status = [], [], [], [], []
     prefix = "/ugv/internal/move_base/"
     subscriptions = [
         rospy.Subscriber(prefix + "global_costmap/costmap", OccupancyGrid, lambda m: grids.append(m), queue_size=1),
         rospy.Subscriber(prefix + "GlobalPlanner/plan", Path,
                          lambda m: plans.append((time.monotonic(), m)), queue_size=1),
+        rospy.Subscriber(prefix + "DWAPlannerROS/global_plan", Path,
+                         lambda m: tracking.append(m) if m.poses else None, queue_size=1),
         rospy.Subscriber(prefix + "goal", MoveBaseActionGoal,
                          lambda m: dispatches.append((time.monotonic(), m)), queue_size=5),
         rospy.Subscriber("/ugv/status", UgvStatus, lambda m: status.append(m), queue_size=1),
@@ -38,6 +40,8 @@ def main():
     wait_for(lambda: all(s.get_num_connections() for s in subscriptions))
     rospy.wait_for_service(prefix + "DWAPlannerROS/set_parameters", timeout=8.)
     time.sleep(1.)
+    dwa = prefix + "DWAPlannerROS/"
+    lookahead = 2. * rospy.get_param(dwa + "max_vel_x") * rospy.get_param(dwa + "sim_time")
     for angle in (0., math.pi / 4):
         with plant.lock:
             x, y = plant.x + 60 * math.cos(angle), plant.y + 60 * math.sin(angle)
@@ -45,7 +49,7 @@ def main():
         origin = grid.origin.position
         assert origin.x <= x < origin.x + grid.width * grid.resolution
         assert origin.y <= y < origin.y + grid.height * grid.resolution
-        plan_count, dispatch_count = len(plans), len(dispatches)
+        plan_count, dispatch_count, tracking_count = len(plans), len(dispatches), len(tracking)
         started = time.monotonic()
         feedback = []
         handle = client.send_goal(goal(x, y), feedback_cb=lambda _, value: feedback.append(value))
@@ -68,6 +72,12 @@ def main():
                   f"{len(path.poses)} poses, first plan {elapsed * 1000:.1f} ms from move_base dispatch "
                   f"and {(received - started) * 1000:.1f} ms from public goal", flush=True)
             assert 0. <= elapsed < .200, f"first published path took {elapsed:.3f} s"
+            wait_for(lambda: len(tracking) > tracking_count or handle.get_result(), 5.)
+            assert handle.get_result() is None, handle.get_result()
+            local_poses = tracking[tracking_count].poses
+            local_start, local_end = local_poses[0].pose.position, local_poses[-1].pose.position
+            distance = math.hypot(local_end.x - local_start.x, local_end.y - local_start.y)
+            assert 0. < distance <= lookahead + grid.resolution, (distance, lookahead)
         finally:
             handle.cancel()
             wait_for(handle.get_result, 5.)

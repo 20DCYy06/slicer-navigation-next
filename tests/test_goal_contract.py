@@ -27,6 +27,15 @@ class PublicContract(unittest.TestCase):
             NavigateToPointResult.INVALID_GOAL, NavigateToPointResult.STOP_NOT_CONFIRMED,
         }), 4)
 
+    def test_planned_goal_outside_the_current_window_is_admitted(self):
+        server = NavigationServer.__new__(NavigationServer)
+        grid = OccupancyGrid()
+        grid.info.resolution = .1
+        grid.info.width = grid.info.height = 100
+        server.current_grid = Mock(return_value=grid)
+        goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE, local_target=map_pose(15., 0., 0.))
+        self.assertIsNone(server.validate(goal))
+
     def test_status_and_feedback_publish_validity_separately(self):
         status = UgvStatus()
         feedback = NavigateToPointFeedback()

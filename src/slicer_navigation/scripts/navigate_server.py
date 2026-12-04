@@ -315,16 +315,10 @@ class NavigationServer:
             altitude = goal.altitude_ellipsoid_m if goal.has_altitude else None
             try:
                 self.geo.validate_site(goal.latitude_deg, goal.longitude_deg, altitude)
-                grid = self.current_grid()
-                if grid is None or not self.geo.ready:
-                    return None
-                target = self.geo.project(goal.latitude_deg, goal.longitude_deg, altitude)
             except GeographicUnavailable:
                 return None
             except ValueError as exc:
                 return Result.OUTSIDE_MAP, str(exc)
-            if grid_cell(grid, target.x, target.y) is None:
-                return Result.OUTSIDE_MAP, "The WGS84 target is outside the current global costmap"
             return None
         if goal.mode != Goal.LOCAL_POSE or goal.require_geographic_verification:
             return Result.INVALID_GOAL, "Select LOCAL_POSE without geographic verification or WGS84"
@@ -340,9 +334,6 @@ class NavigationServer:
         norm = math.hypot(q.x, q.y, q.z, q.w)
         if goal.has_yaw and (abs(norm - 1.0) > .002 or abs(q.x) > .001 or abs(q.y) > .001):
             return Result.INVALID_GOAL, "Local yaw requires a unit planar quaternion"
-        grid = self.current_grid()
-        if grid is not None and grid_cell(grid, xyz.x, xyz.y) is None:
-            return Result.OUTSIDE_MAP, "Local target is outside the current global costmap"
         return None
 
     def on_goal(self, handle, calibration=False, motion_kind=""):
@@ -571,8 +562,8 @@ class NavigationServer:
         if task.drive_target is None:
             task.drive_target = task.target
         point = task.drive_target.pose.position
-        if grid_cell(grid, point.x, point.y) is None:
-            self.begin_stop(task, Result.OUTSIDE_MAP, "Navigation target is outside the current global costmap")
+        if task.preparation and grid_cell(grid, point.x, point.y) is None:
+            self.begin_stop(task, Result.OUTSIDE_MAP, "Preparation target is outside the current global costmap")
             return
         if not task.preparation and not task.requires_yaw:
             position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
