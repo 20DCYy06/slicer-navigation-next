@@ -22,6 +22,7 @@ class GeographicNavigation(unittest.TestCase):
     def setUp(self):
         self.server = server = NavigationServer.__new__(NavigationServer)
         server.task = server.relative_task = server.admitted_goal = server.admitted_handle = None
+        server.latest_navigation_at = float("-inf")
         server.inbox = SimpleQueue()
         server.ownership = GoalOwnership()
         server.dispatch_lock = Lock()
@@ -168,6 +169,7 @@ class GeographicNavigation(unittest.TestCase):
         task.handle.set_aborted.assert_not_called()
 
         self.server.move(task, task.verify_deadline)
-        result, _ = task.handle.set_aborted.call_args.args
-        self.assertEqual(result.code, Result.GEOGRAPHIC_VERIFICATION_FAILED)
-        self.assertTrue(result.stop_valid and result.stopped)
+        task.handle.set_aborted.assert_not_called()
+        self.assertEqual(task.retries, 1)
+        self.assertEqual(task.goal.mode, Goal.WGS84)
+        self.assertEqual(task.phase, Feedback.PLANNING)

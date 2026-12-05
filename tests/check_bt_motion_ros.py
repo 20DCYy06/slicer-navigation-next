@@ -144,6 +144,16 @@ def verify_actions(plant, clients, status, grid):
         plant.wall_x = None
     wait_for(lambda: grid and max(grid[-1].data) < 100)
 
+    feedback = deque(maxlen=20)
+    retry = direct.send_goal(direct_goal(plant.x + .8),
+                             feedback_cb=lambda _, value: feedback.append(value))
+    active_motion(plant, retry)
+    plant.scanning = False
+    wait_for(lambda: any(item.phase == item.PLANNING for item in feedback), 9.)
+    assert retry.get_result() is None, retry.get_result()
+    plant.scanning = True
+    terminal(retry, "SUCCESS", GoalStatus.SUCCEEDED, stopped=True)
+
     stale = direct.send_goal(direct_goal(plant.x + 2.))
     active_motion(plant, stale)
     plant.scanning = False

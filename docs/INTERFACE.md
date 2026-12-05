@@ -20,7 +20,8 @@ ROS1 Noetic。导航、视觉与 BT 从同一个导航发布安装加载 `slicer
 - 本地目标 `LOCAL_POSE=1` 使用 `local_target`，参考系为 `map`，单位为米。时间戳可填零或近 5 秒内的 ROS 时间。RViz 2D Nav Goal 按位置停稳。独立 Action 客户端显式设 `has_yaw=true` 时从四元数读航向。
 - 地理目标 `WGS84=2` 使用十进制度经纬度，表示 `base_link` 原点的地面停车点。可选椭球高单位为米。保留 `has_yaw` 和 `yaw_enu_rad` 字段，地理导航按位置停稳。`require_geographic_verification=true` 时用新鲜的停稳 RTK 观测复核位置误差。
 - `xy_tolerance_m`、`yaw_tolerance_rad`、`timeout` 填零时默认分别为 0.20 m、0.30 rad、120 s。反馈含 GoalID、阶段、剩余距离、速度与目标投影。有有效位时才使用对应数据，投影的 `transform_version` 表示其配准版本。`gnss_stamp` 优先使用可匹配到 ROS 时钟的接收机测量时间，时间不可信时使用接收节点的 ROS 收包时间。`gnss_received_stamp` 是定位层收到该观测的 ROS 时间。
-- 合法新导航目标可替换旧目标。用各自 GoalHandle 取消，旧取消不会撤销新目标。格式无效的目标走 `REJECTED`，格式有效但受控制锁阻止的目标走 `ABORTED` 并返回相应原因。客户端断连时从 `/ugv/status` 核对当前任务和停稳。
+- 最新受理的合法导航目标会替换旧目标，车端地图、WGS84 和外部直达命令共用此规则。旧目标排队中的重试也会取消。用各自 GoalHandle 取消，旧取消不会撤销新目标。格式无效的目标走 `REJECTED`，格式有效但受控制锁阻止的目标走 `ABORTED` 并返回相应原因。客户端断连时从 `/ugv/status` 核对当前任务和停稳。
+- 规划失败、定位暂时不可用、RTK 到点复核失败和直达受阻，在确认停稳且运动权已释放后可重试。原 Action 保持活动，最多重试 3 次，间隔 1 秒，受原始 `timeout` 约束。若收到取消、急停、驻车或人工接管，任务结束。
 - `stop_commanded=true` 表示导航自身发起的目标停止请求已收到确认。外部 Hold、急停、人工或任务速度源接管通过错误码报告，停车有效位使用事件后的实测反馈。`stop_valid=true` 后再看 `stopped`，接管者仍在行驶时可报告有效但未停稳。`REPLACED` 表示目标已交接。误差仅在对应有效位为真时使用。
 
 ## 当前地理状态

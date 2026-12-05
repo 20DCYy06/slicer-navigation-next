@@ -557,7 +557,7 @@ class Operator(QtWidgets.QWidget):
         form.addWidget(self.details, 7, 0, 1, 2)
         self.navigation_button = button("导航", self.toggle_navigation, form, 8, 0, 2)
         self.navigation_button.setObjectName("TaskAction")
-        self.navigation_button.setToolTip("导航到已选目标，再次点击取消")
+        self.navigation_button.setToolTip("发送选中的目标，目标未改时再次点击可取消")
         form.setRowStretch(9, 1)
         self.mode.currentIndexChanged.connect(self.mode_changed)
 
@@ -630,8 +630,9 @@ class Operator(QtWidgets.QWidget):
         else:
             nav_block = drive_block
         running = self.active and not self.cancel_pending
-        ready = self.tabs.currentIndex() == 0 and not self.active and self.preview is not None and not nav_block
+        ready = self.navigation_draft_ready(nav_block)
         task_running(self.navigation_button, running)
+        caption(self.navigation_button, "替换导航目标" if running and ready else "导航")
         self.navigation_button.setEnabled(running or ready)
         caption(self.drive_hint, nav_block if not self.active else "")
         self.navigation_block = nav_block
@@ -728,17 +729,16 @@ class Operator(QtWidgets.QWidget):
         if not fresh(pose.header.stamp, 1.0):
             caption(self.notice, "目标已过期，请重新选点")
             return
-        if self.active:
-            caption(self.notice, "等待当前导航结束后再选点")
-            self.map.select_move()
-            return
         self.tabs.setCurrentIndex(0)
         self.mode.setCurrentIndex(0)
         self.fields[0].setText(f"{x:.4f}")
         self.fields[1].setText(f"{y:.4f}")
         self.preview_goal()
         self.map.select_move()
-        self.toggle_navigation()
+        if self.navigation_block:
+            caption(self.notice, self.navigation_block)
+        elif self.preview is not None:
+            self.send_navigation(self.preview)
 
     def waypoint_point(self, pose):
         try:
@@ -811,8 +811,6 @@ class Operator(QtWidgets.QWidget):
             return request.error
         if request.goal is None:
             return "正在读取此点的 WGS84 经纬度…"
-        if self.active or (self.base and (self.base.goal_id or self.base.nav_goal_id)):
-            return "等待当前导航结束后再选点"
         if self.navigation_block:
             return self.navigation_block
         if (not self.base.wgs84_valid or self.base.alignment_state != UgvStatus.ALIGNMENT_READY):
@@ -929,16 +927,19 @@ class Operator(QtWidgets.QWidget):
             self.publish_preview(pose)
             self.marker_feedback = message
 
+    def navigation_draft_ready(self, block):
+        return (self.tabs.currentIndex() == 0 and self.preview is not None
+                and self.preview is not self.navigation_goal and not block)
+
     def toggle_navigation(self):
-        if self.active:
-            self.cancel()
-            return
         self.update_buttons()
-        if not self.navigation_button.isEnabled():
-            return
-        self.send_navigation(self.preview)
+        if self.navigation_draft_ready(self.navigation_block):
+            self.send_navigation(self.preview)
+        elif self.active:
+            self.cancel()
 
     def send_navigation(self, goal):
+        previous = self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates
         self.active, self.cancel_pending = True, False
         self.local_result = False
         self.navigation_goal = goal
@@ -956,8 +957,7 @@ class Operator(QtWidgets.QWidget):
                 done_cb=lambda state, result: self.events.put(("result", (goal, state, result))),
             )
         except UgvClientError as error:
-            self.active = False
-            self.navigation_goal = None
+            self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates = previous
             caption(self.details, str(error))
             self.update_buttons()
             return

@@ -294,7 +294,7 @@ class OperatorTaskTest(unittest.TestCase):
         self.assertFalse(goal.has_yaw)
         self.assertEqual(goal.local_target.pose.position.x, 1.5)
 
-    def test_map_click_does_not_replace_an_active_ui_goal(self):
+    def test_map_click_replaces_an_active_ui_goal(self):
         self.select()
         self.ui.navigation_button.click()
         target = self.ui.preview
@@ -303,8 +303,9 @@ class OperatorTaskTest(unittest.TestCase):
         pose.header.stamp = self.time
         pose.pose.position.x = 9.0
         self.ui.map_point(pose)
-        self.ui.client.send_goal.assert_called_once()
-        self.assertIs(self.ui.preview, target)
+        self.assertEqual(self.ui.client.send_goal.call_count, 2)
+        self.assertIsNot(self.ui.preview, target)
+        self.assertEqual(self.ui.navigation_goal.local_target.pose.position.x, 9.0)
 
     def test_stale_map_goal_does_not_dispatch(self):
         pose = PoseStamped()
@@ -510,11 +511,9 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.map_to_wgs84.assert_not_called()
         self.ui.client.send_goal.assert_not_called()
 
-    def test_waypoint_disables_yes_if_alignment_changes_or_vehicle_is_busy(self):
+    def test_waypoint_disables_yes_if_alignment_changes(self):
         for fields in (dict(alignment_state=UgvStatus.ALIGNMENT_READY, transform_version=3, wgs84_valid=True),
-                       dict(alignment_state=UgvStatus.ALIGNMENT_DEGRADED, transform_version=2),
-                       dict(alignment_state=UgvStatus.ALIGNMENT_READY, transform_version=2, wgs84_valid=True,
-                            goal_id="external")):
+                       dict(alignment_state=UgvStatus.ALIGNMENT_DEGRADED, transform_version=2)):
             with self.subTest(fields=fields):
                 self.waypoint_ready()
                 _, worker = self.click_waypoint()
@@ -527,6 +526,31 @@ class OperatorTaskTest(unittest.TestCase):
                 yes.click()
                 self.ui.client.send_goal.assert_not_called()
                 dialog.button(QtWidgets.QMessageBox.No).click()
+
+    def test_waypoint_replaces_an_external_goal(self):
+        self.waypoint_ready()
+        _, worker = self.click_waypoint()
+        self.complete_conversion(worker)
+        self.status(alignment_state=UgvStatus.ALIGNMENT_READY, transform_version=2,
+                    wgs84_valid=True, goal_id="external")
+        yes = self.ui.waypoint.dialog.button(QtWidgets.QMessageBox.Yes)
+        self.assertTrue(yes.isEnabled())
+        yes.click()
+        self.ui.client.send_goal.assert_called_once()
+        self.assertEqual(self.ui.client.send_goal.call_args.args[0].mode, NavigateToPointGoal.WGS84)
+
+    def test_edited_coordinates_replace_an_active_ui_goal(self):
+        self.select()
+        self.ui.navigation_button.click()
+        previous = self.ui.client.send_goal.call_args
+        self.ui.fields[0].setText("3.0")
+        self.ui.navigation_button.click()
+        self.assertEqual(self.ui.client.send_goal.call_count, 2)
+        self.ui.client.cancel_goal.assert_not_called()
+        previous.kwargs["done_cb"](GoalStatus.PREEMPTED, None)
+        self.ui.drain_events()
+        self.assertTrue(self.ui.active)
+        self.assertEqual(self.ui.navigation_goal.local_target.pose.position.x, 3.0)
 
     def test_superseded_waypoint_response_cannot_be_confirmed_for_new_click(self):
         self.waypoint_ready()

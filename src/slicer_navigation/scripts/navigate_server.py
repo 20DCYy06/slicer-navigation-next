@@ -38,6 +38,10 @@ from slicer_navigation.observed_space import grid_cell, grid_occupancy
 from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError
 
 
+NAVIGATION_RETRY_LIMIT = 3
+NAVIGATION_RETRY_DELAY = 1.
+
+
 @dataclass
 class Task:
     handle: object
@@ -70,6 +74,9 @@ class Task:
     motion_stamp: object = None
     motion_issue: str = ""
     spin_samples: deque = field(default_factory=deque)
+    loop_samples: deque = field(default_factory=deque)
+    retries: int = 0
+    retry_at: float = 0.
     spin_attempted: bool = False
     spin_backup_deadline: float = 0.
     after_stop: object = None
@@ -122,6 +129,31 @@ def observe_spin(samples, stamp, pose):
     return turn > math.radians(120.)
 
 
+def observe_loop(samples, stamp, pose):
+    if samples:
+        gap = stamp - samples[-1][0]
+        if gap == 0.:
+            return False
+        if not 0. < gap <= .5:
+            samples.clear()
+    samples.append((stamp, pose))
+    while stamp - samples[0][0] > 12.:
+        samples.popleft()
+
+    last = pose
+    distance = turn = 0.
+    for older_stamp, older in islice(reversed(samples), 1, None):
+        distance += math.dist(last[:2], older[:2])
+        turn += math.remainder(last[2] - older[2], math.tau)
+        last = older
+        if stamp - older_stamp < 4. or abs(turn) <= math.radians(250):
+            continue
+        # Check for a tight arc curling back toward its own start.
+        if .65 < distance < .95 * abs(turn) and math.dist(pose[:2], older[:2]) < .50 * distance:
+            return True
+    return False
+
+
 def map_pose(x, y, yaw):
     pose = PoseStamped()
     pose.header.frame_id = "map"
@@ -151,6 +183,7 @@ class NavigationServer:
         self.dispatch_lock = Lock()
         self.admitted_goal = None
         self.admitted_handle = None
+        self.latest_navigation_at = float("-inf")
         self.relative_task = None
         self.inbox = SimpleQueue()
         self.services = SerialServiceCalls()
@@ -365,6 +398,7 @@ class NavigationServer:
         return None
 
     def on_goal(self, handle, motion_kind=""):
+        received = monotonic()
         goal_id, goal = handle.get_goal_id().id, handle.get_goal()
         if motion_kind:
             reason = validate_motion(motion_kind, goal)
@@ -378,7 +412,9 @@ class NavigationServer:
             return
         with self.dispatch_lock:
             relative = motion_kind in (GO, TURN)
-            if self.relative_task is not None or (
+            if not relative and received < self.latest_navigation_at:
+                issue = Result.REPLACED, "A newer navigation goal arrived during validation"
+            elif self.relative_task is not None or (
                     relative and (self.admitted_goal is not None or self.task is not None)):
                 issue = (MotionResult.BUSY if motion_kind else Result.HELD,
                          "Motion is busy with an active or pending Action")
@@ -394,6 +430,8 @@ class NavigationServer:
                     p = goal.local_target.pose.position
                     task.controller = NavigateDirect(p.x, p.y, self.motion_limits, **self.direct_settings)
             if issue is None:
+                if not relative:
+                    self.latest_navigation_at = received
                 self.ownership.accept(task.owner, valid=True)
                 self.admitted_goal, self.admitted_handle = task.owner, handle
                 handle.set_accepted()
@@ -553,6 +591,8 @@ class NavigationServer:
                 return
             self.begin_interruption(task, *issue)
             return
+        if now < task.retry_at:
+            return
         if self.reference_changed(task):
             self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "The accepted geographic reference changed")
             return
@@ -617,7 +657,7 @@ class NavigationServer:
         guard_ready = task.guard_disabled or (
             grid is not None and fresh(grid.header.stamp, 1.5) and fresh(self.scan_stamp, .5))
         if not guard_ready or not base.velocity_valid or not fresh(base.velocity.header.stamp, self.stop_freshness):
-            if task.grant is not None or now - task.accepted >= self.startup_timeout:
+            if task.grant is not None or self.planning_ready_expired(task, now):
                 reason = ("Fresh measured velocity is required" if task.guard_disabled
                           else "Fresh local costmap, lidar and measured velocity are required")
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, reason)
@@ -625,7 +665,7 @@ class NavigationServer:
         if task.motion_kind == DIRECT:
             self.update_direct_pose(task)
             if self.current_grid() is None:
-                if task.grant is not None or now - task.accepted >= self.startup_timeout:
+                if task.grant is not None or self.planning_ready_expired(task, now):
                     self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh global costmap is required")
                 return
             if self.direct_outside_map(task.goal):
@@ -640,7 +680,7 @@ class NavigationServer:
             else:
                 arrived = controller.arrived()
         if controller is None:
-            if task.motion_kind != DIRECT or task.grant is not None or now - task.accepted >= self.startup_timeout:
+            if task.motion_kind != DIRECT or task.grant is not None or self.planning_ready_expired(task, now):
                 self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
                                 task.motion_issue or "Fresh pose for motion is unavailable")
             return
@@ -683,7 +723,7 @@ class NavigationServer:
                 task.phase, task.reason = Feedback.PLANNING, ""
                 return True
         task.reason = "Waiting for the geographic reference"
-        if now - task.accepted > self.startup_timeout:
+        if self.planning_ready_expired(task, now):
             self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Geographic reference unavailable")
         return False
 
@@ -728,16 +768,23 @@ class NavigationServer:
         odom = self.odom
         if odom is None or not fresh(odom[0].stamp, .5):
             task.spin_samples.clear()
+            task.loop_samples.clear()
             return
-        if not observe_spin(task.spin_samples, odom[0].stamp.to_sec(), odom[1]):
+        stamp = odom[0].stamp.to_sec()
+        spinning = observe_spin(task.spin_samples, stamp, odom[1])
+        looping = observe_loop(task.loop_samples, stamp, odom[1])
+        if not spinning and not looping:
             return
-        if task.spin_attempted:
-            self.begin_stop(task, Result.NO_PATH, "Navigation spun again after backing out")
-            return
-        task.spin_attempted = True
         task.spin_samples.clear()
-        self.begin_stop(task, Result.SUCCESS, "Navigation spin detected, confirming measured stop",
-                        after_stop=self.start_spin_backup)
+        task.loop_samples.clear()
+        if looping:
+            self.begin_stop(task, Result.NO_PATH, "Navigation circled while tracking, stopping to replan")
+        elif task.spin_attempted:
+            self.begin_stop(task, Result.NO_PATH, "Navigation spun again after backing out")
+        else:
+            task.spin_attempted = True
+            self.begin_stop(task, Result.SUCCESS, "Navigation spin detected, confirming measured stop",
+                            after_stop=self.start_spin_backup)
 
     def start_spin_backup(self, task, now):
         odom, grid = self.odom, self.local_grid
@@ -927,6 +974,7 @@ class NavigationServer:
         if not task.motion_kind:
             task.replan_started = now
             task.spin_samples.clear()
+            task.loop_samples.clear()
         task.phase = Feedback.NAVIGATING if task.motion_kind else Feedback.PLANNING
         task.reason = "Correcting the stopped pose under the same Action"
         task.settling = False
@@ -1057,6 +1105,39 @@ class NavigationServer:
             result.altitude_ellipsoid_m = goal.altitude_ellipsoid_m
         return result
 
+    def retry_navigation(self, task, code, reason, base):
+        if (task.motion_kind not in ("", DIRECT) or task.external_stop or self.admitted_goal != task.owner
+                or code not in (Result.NO_PATH, Result.LOCALIZATION_UNAVAILABLE,
+                                Result.GEOGRAPHIC_VERIFICATION_FAILED, MotionResult.BLOCKED)):
+            return False
+        now = monotonic()
+        retry_at = now + NAVIGATION_RETRY_DELAY
+        if (task.retries >= NAVIGATION_RETRY_LIMIT or retry_at >= task.deadline
+                or self.control_failure(base, task) or not self.stop_confirmed(task, base)
+                or base.nav_goal_id or base.active_velocity_source != "zero"):
+            return False
+        self.reset_private_motion(task)
+        task.retries += 1
+        task.retry_at = task.replan_started = retry_at
+        task.phase = Feedback.PLANNING
+        task.reason = f"Retrying navigation ({task.retries}/{NAVIGATION_RETRY_LIMIT}): {reason}"
+        task.settling = False
+        task.settle_guard_reason = ""
+        task.arrival = None
+        task.spin_samples.clear()
+        task.loop_samples.clear()
+        task.motion_stamp = None
+        task.motion_issue = ""
+        self.last_velocity_goal = ""
+        if task.motion_kind == DIRECT:
+            p = task.goal.local_target.pose.position
+            task.controller = NavigateDirect(p.x, p.y, self.motion_limits, **self.direct_settings)
+        else:
+            task.controller = None
+            if self.reference_changed(task):
+                task.projected = task.target = None
+        return True
+
     def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False):
         with self.dispatch_lock:
             if code == Result.SUCCESS and task.settle_guard_reason:
@@ -1086,6 +1167,8 @@ class NavigationServer:
                 if not self.stop_confirmed(task, base):
                     return
                 confirmed_stop = True
+            if self.retry_navigation(task, code, reason, base):
+                return
             result = (motion_result(task.motion_kind, code, reason, controller) if task.motion_kind
                       else self.result_for(task.goal, code, reason))
             if code != Result.REPLACED:

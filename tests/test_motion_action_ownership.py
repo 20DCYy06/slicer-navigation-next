@@ -68,6 +68,7 @@ class MotionActionOwnership(unittest.TestCase):
     def setUp(self):
         self.server = server = NavigationServer.__new__(NavigationServer)
         server.task = server.relative_task = server.admitted_goal = server.admitted_handle = None
+        server.latest_navigation_at = float("-inf")
         server.odom = server.relative_odom = server.pose = None
         server.inbox = SimpleQueue()
         server.ownership = GoalOwnership()
@@ -313,10 +314,62 @@ class MotionActionOwnership(unittest.TestCase):
         self.now = rospy.Time.from_sec(10.35)
         self.measure_stop(10.32)
         self.server.confirm_stop(task, task.stop_deadline - .1)
-        result = handle.set_aborted.call_args.args[0]
-        self.assertEqual(result.code, BaseGoResult.NO_PATH)
-        self.assertTrue(result.stop_valid and result.stopped)
-        self.assertAlmostEqual(result.position_error_m, .2)
+        handle.set_aborted.assert_not_called()
+        self.assertEqual(task.retries, 1)
+        self.assertEqual(task.goal.local_target.pose.position.x, .3)
+        self.assertFalse(task.move_sent)
+        self.assertIs(task, self.server.task)
+
+    def test_retry_requires_measured_stop_and_is_bounded(self):
+        server = self.server
+        handle = self.handle(self.direct_goal())
+        server.on_goal(handle, motion_kind=DIRECT)
+        server.receive_events()
+        task = server.task
+        for attempt in range(4):
+            server.begin_stop(task, BaseGoResult.NO_PATH, "temporary planner failure")
+            server.confirm_stop(task, task.stop_deadline - .1)
+            self.assertEqual(task.retries, attempt)
+            self.now += rospy.Duration(.1)
+            self.measure_stop(self.now.to_sec() - .01)
+            server.confirm_stop(task, task.stop_deadline - .1)
+            if attempt < 3:
+                handle.set_aborted.assert_not_called()
+                self.assertEqual(task.retries, attempt + 1)
+        self.assertEqual(handle.set_aborted.call_args.args[0].code, BaseGoResult.NO_PATH)
+        self.assertIsNone(server.task)
+
+    def test_new_wgs84_goal_supersedes_direct_retry(self):
+        server = self.server
+        server.geo = Mock()
+        old = self.handle(self.direct_goal())
+        server.on_goal(old, motion_kind=DIRECT)
+        server.receive_events()
+        task = server.task
+        server.begin_stop(task, BaseGoResult.NO_PATH, "temporary obstacle")
+        self.now += rospy.Duration(.1)
+        self.measure_stop(self.now.to_sec() - .01)
+        server.confirm_stop(task, task.stop_deadline - .1)
+        self.assertEqual(task.retries, 1)
+        new = self.handle(NavigateToPointGoal(mode=NavigateToPointGoal.WGS84, latitude_deg=31.9))
+        server.on_goal(new)
+        server.receive_events()
+        self.assertEqual(old.set_canceled.call_args.args[0].code, NavigateToPointResult.REPLACED)
+        self.assertIs(server.task.handle, new)
+        self.assertEqual(server.task.retries, 0)
+        server.on_cancel(old, motion_kind=DIRECT)
+        self.assertEqual(server.admitted_goal, server.task.owner)
+
+    def test_slow_wgs84_validation_cannot_supersede_newer_received_direct_goal(self):
+        server = self.server
+        older = self.handle(NavigateToPointGoal(mode=NavigateToPointGoal.WGS84, latitude_deg=31.9))
+        newer = self.handle(self.direct_goal())
+        server.geo = Mock()
+        server.geo.validate_site.side_effect = lambda *_args: server.on_goal(newer, motion_kind=DIRECT)
+        server.on_goal(older)
+        server.receive_events()
+        self.assertIs(server.task.handle, newer)
+        self.assertEqual(older.set_rejected.call_args.args[0].code, NavigateToPointResult.REPLACED)
 
     def test_cancel_target_stops_and_never_calls_hold(self):
         task, handle = self.start_go()

@@ -15,7 +15,7 @@ from slicer_interfaces.msg import NavigateToPointFeedback as Feedback
 from slicer_interfaces.msg import NavigateToPointGoal, NavigateToPointResult as Result, UgvStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
-from navigate_server import NavigationServer, Task, observe_spin
+from navigate_server import NavigationServer, Task, observe_loop, observe_spin
 from slicer_navigation.relative_motion import BaseGo
 
 
@@ -36,6 +36,26 @@ class SpinWatchTest(unittest.TestCase):
     def test_no_trigger_while_advancing_or_turning_slowly(self):
         self.assertFalse(any(self.rotation(degrees_per_sample=2.6, distance=.40)))
         self.assertFalse(any(self.rotation(degrees_per_sample=1.2)))
+
+    def test_moving_circle_is_detected_before_one_full_turn(self):
+        samples = deque()
+        for i in range(96):
+            angle = i * .055
+            pose = (.65 * math.cos(angle), .65 * math.sin(angle), angle)
+            if observe_loop(samples, 10. + i / 10, pose):
+                self.assertGreater(angle, math.radians(250))
+                self.assertLess(angle, math.tau)
+                break
+        else:
+            self.fail("The car circled without triggering replanning")
+
+    def test_a_normal_hairpin_does_not_trigger_a_retry(self):
+        samples = deque()
+        for i in range(105):
+            angle = min(math.pi, i * .045)
+            pose = (.65 * math.cos(angle) - max(0, i - 70) * .04,
+                    .65 * math.sin(angle), angle)
+            self.assertFalse(observe_loop(samples, 10. + i / 10, pose))
 
     def test_gap_discards_preceding_turn(self):
         samples = deque()
@@ -87,6 +107,21 @@ class SpinRecoveryTest(unittest.TestCase):
             with patch("navigate_server.rospy.Time.now", return_value=stamp):
                 self.server.watch_tracking(self.task)
         self.assertEqual(self.server.begin_stop.call_args.args[1], Result.NO_PATH)
+
+    def test_moving_circle_disarms_private_goal_to_replan_without_reverse(self):
+        for i in range(96):
+            angle = i * .055
+            stamp = rospy.Time.from_sec(10. + i / 10)
+            pose = (.65 * math.cos(angle), .65 * math.sin(angle), angle)
+            self.server.odom = (SimpleNamespace(stamp=stamp), pose)
+            with patch("navigate_server.rospy.Time.now", return_value=stamp):
+                self.server.watch_tracking(self.task)
+            if self.server.begin_stop.called:
+                break
+        args = self.server.begin_stop.call_args
+        self.assertEqual(args.args[1], Result.NO_PATH)
+        self.assertIn("circled", args.args[2])
+        self.assertNotIn("after_stop", args.kwargs)
 
     def test_clear_rear_uses_bounded_reverse_and_preserves_public_goal(self):
         self.server.start_spin_backup(self.task, 20.)
