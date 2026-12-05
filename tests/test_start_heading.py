@@ -6,6 +6,8 @@ from slicer_navigation.relative_motion import OpenLoopTurn, initial_path_yaw
 
 
 class NavigationStartHeadingTest(unittest.TestCase):
+    limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1., angular_acceleration_rps2=1.)
+
     def test_initial_tangent_uses_the_first_nontrivial_part_of_the_path(self):
         path = [(0., 0.), (0., 0.), (.01, 0.), (.25, 0.), (.25, 2.)]
         self.assertAlmostEqual(initial_path_yaw(path), 0.)
@@ -14,8 +16,7 @@ class NavigationStartHeadingTest(unittest.TestCase):
         self.assertIsNone(initial_path_yaw([(0., 0.), (0., math.nan)]))
 
     def test_fixed_rate_turn_accumulates_yaw_across_pi(self):
-        limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1.)
-        turn = OpenLoopTurn(1., (0., 0., math.radians(178)), math.radians(12), limits,
+        turn = OpenLoopTurn(1., (0., 0., math.radians(178)), math.radians(12), self.limits,
                             rate=.30, tolerance=math.radians(6))
         self.assertEqual(turn.command(), .30)
         turn.observe(1.3, (0., 0., math.radians(-177)))
@@ -25,11 +26,21 @@ class NavigationStartHeadingTest(unittest.TestCase):
         self.assertTrue(turn.aligned())
 
     def test_overshoot_stops_without_reversing(self):
-        limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1.)
-        turn = OpenLoopTurn(1., (0., 0., 0.), -.30, limits, rate=.30, tolerance=.08)
+        turn = OpenLoopTurn(1., (0., 0., 0.), -.30, self.limits, rate=.30, tolerance=.08)
         self.assertEqual(turn.command(), -.30)
-        turn.observe(1.25, (0., 0., -.24))
+        turn.observe(1.25, (0., 0., -.10))
         self.assertEqual(turn.command(), -.30)
         turn.observe(1.55, (0., 0., -.40))
         self.assertEqual(turn.command(), 0.)
         self.assertFalse(turn.aligned())
+
+    def test_fast_turn_starts_braking_from_the_measured_angular_speed(self):
+        turn = OpenLoopTurn(1., (0., 0., 0.), .40, self.limits, rate=.60, tolerance=.10)
+        self.assertEqual(turn.command(), .60)
+        turn.observe(1.25, (0., 0., .15))
+        self.assertEqual(turn.command(), .60)
+        turn.observe(1.40, (0., 0., .24))
+        self.assertEqual(turn.command(), 0.)
+        self.assertFalse(turn.aligned())
+        turn.observe(1.90, (0., 0., .41))
+        self.assertTrue(turn.aligned())

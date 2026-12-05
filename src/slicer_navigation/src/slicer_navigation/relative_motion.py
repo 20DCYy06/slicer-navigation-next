@@ -80,17 +80,25 @@ class OpenLoopTurn(_RelativeMotion):
         self.rate = min(rate, limits.max_angular_rps)
         self.direction = math.copysign(1., angle)
         self.turned = 0.
+        self.speed = 0.
         self.stopping = False
 
-    def _update(self, _pose, dyaw, _gap):
+    def _update(self, _pose, dyaw, gap):
         self.turned += dyaw
+        self.speed = dyaw / gap
 
     def aligned(self):
         return self.valid and abs(self.angle - self.turned) <= self.tolerance
 
     def command(self):
-        if not self.valid or self.direction * (self.angle - self.turned) <= self.tolerance / 2:
+        if not self.valid:
             self.stopping = True
+        elif not self.stopping:
+            # Allow for the angular slew limit between the zero request and rest.
+            forward_speed = max(0., self.direction * self.speed)
+            brake_angle = forward_speed ** 2 / (2. * self.limits.angular_acceleration_rps2)
+            remaining = self.direction * (self.angle - self.turned)
+            self.stopping = remaining <= max(self.tolerance / 2., brake_angle)
         return 0. if self.stopping else self.direction * self.rate
 
 

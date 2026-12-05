@@ -48,6 +48,8 @@ def check_start_heading(plant):
     assert abs(math.remainder(yaw - math.pi / 2, math.tau)) < math.radians(8.), yaw
     preturn = [item.twist for item in commands if item.header.stamp < msg.header.stamp]
     assert preturn and all(abs(twist.linear.x) < 1e-6 for twist in preturn)
+    peak = max(abs(twist.angular.z) for twist in preturn)
+    assert math.isclose(peak, .60, abs_tol=1e-6), peak
     assert any(item.phase == NavigateToPointFeedback.PREPARING for item in feedback)
     wait_for(lambda: any(cmd.header.stamp > msg.header.stamp and cmd.twist.linear.x > .02 for cmd in commands))
     handle.cancel()
@@ -55,7 +57,7 @@ def check_start_heading(plant):
     assert handle.get_result().stopped
     for sub in subs:
         sub.unregister()
-    print(f"Initial turn stopped at {math.degrees(yaw):.1f} degrees before DWA took over")
+    print(f"Initial turn requested {peak:.2f} rad/s and stopped at {math.degrees(yaw):.1f}° before DWA")
 
 
 def main():

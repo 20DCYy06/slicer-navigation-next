@@ -35,7 +35,7 @@ from slicer_navigation.motion_actions import ACTIONS, DIRECT, GO, TURN, motion_f
 from slicer_navigation.move_base_adapter import MOVE_BASE, MoveBaseAdapter, SerialServiceCalls
 from slicer_navigation.msg import PlannerVelocity
 from slicer_navigation.observed_space import grid_cell, grid_occupancy
-from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError, OpenLoopTurn, initial_path_yaw
+from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError, OpenLoopTurn, initial_path_yaw, positive
 
 
 NAVIGATION_RETRY_LIMIT = 3
@@ -221,6 +221,7 @@ class NavigationServer:
             raise ValueError("Motion action limits and tolerances must be finite and positive")
         self.startup_timeout = rospy.get_param("~startup_timeout_s", 3.0)
         self.start_heading_tolerance = math.radians(6.)
+        self.start_turn_rate = positive(rospy.get_param("~start_turn_rate_rps", .60), "start_turn_rate_rps")
         self.geo = RosGeographicClient()
         self.move_base = MoveBaseAdapter()
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
@@ -814,7 +815,7 @@ class NavigationServer:
                 if sample is not None and fresh(sample[0].stamp, .5) and self.relative_inputs_fresh():
                     header, relative_pose = sample
                     task.start_turn = OpenLoopTurn(header.stamp.to_sec(), relative_pose, delta, self.motion_limits,
-                                                   rate=self.turn_settings["max_speed_rps"],
+                                                   rate=self.start_turn_rate,
                                                    tolerance=self.start_heading_tolerance)
                     task.motion_stamp = header.stamp
                     task.start_turn_deadline = now + abs(delta) / task.start_turn.rate + self.stop_timeout + 2.
