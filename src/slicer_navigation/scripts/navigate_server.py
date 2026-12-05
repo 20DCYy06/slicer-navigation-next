@@ -35,7 +35,7 @@ from slicer_navigation.motion_actions import ACTIONS, DIRECT, GO, TURN, motion_f
 from slicer_navigation.move_base_adapter import MOVE_BASE, MoveBaseAdapter, SerialServiceCalls
 from slicer_navigation.msg import PlannerVelocity
 from slicer_navigation.observed_space import grid_cell, grid_occupancy
-from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError
+from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError, OpenLoopTurn, initial_path_yaw
 
 
 NAVIGATION_RETRY_LIMIT = 3
@@ -58,6 +58,11 @@ class Task:
     config: object = None
     move_sent: bool = False
     velocity_armed: bool = False
+    start_plan: object = None
+    start_heading_done: bool = False
+    start_turn: object = None
+    start_turn_deadline: float = 0.
+    start_turn_stop_stamp: object = None
     stop_code: int = None
     stop_stamp: object = None
     stop_observed_at: object = None
@@ -215,6 +220,7 @@ class NavigationServer:
                    for value in settings.values()):
             raise ValueError("Motion action limits and tolerances must be finite and positive")
         self.startup_timeout = rospy.get_param("~startup_timeout_s", 3.0)
+        self.start_heading_tolerance = math.radians(6.)
         self.geo = RosGeographicClient()
         self.move_base = MoveBaseAdapter()
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
@@ -295,6 +301,8 @@ class NavigationServer:
             self.relative_odom = self.odometry_sample(msg)
             if self.relative_task is not None:
                 self.observe_relative(self.relative_task, previous, self.relative_odom)
+            elif self.task is not None and self.task.start_turn is not None:
+                self.observe_relative(self.task, previous, self.relative_odom, self.task.start_turn)
 
     def on_relative_imu(self, msg):
         gyro = msg.angular_velocity
@@ -322,7 +330,7 @@ class NavigationServer:
         return None
 
     @staticmethod
-    def observe_relative(task, previous, sample):
+    def observe_relative(task, previous, sample, controller=None):
         if task.motion_issue:
             return
         try:
@@ -331,7 +339,7 @@ class NavigationServer:
             header, pose = sample
             if previous is not None and header.seq < previous[0].seq:
                 raise ValueError("Odom publisher sequence restarted")
-            task.controller.observe(header.stamp.to_sec(), pose)
+            (controller if controller is not None else task.controller).observe(header.stamp.to_sec(), pose)
             task.motion_stamp = header.stamp
         except ValueError as exc:
             task.motion_issue = str(exc)
@@ -494,7 +502,8 @@ class NavigationServer:
             if not self.ownership.cancel(owner):
                 return
             self.admitted_goal = self.admitted_handle = None
-            if motion_kind:
+            if motion_kind or (self.task is not None and self.task.owner == owner
+                               and self.task.start_turn is not None):
                 self.publish_motion_velocity(owner[2], 0., 0.)
             self.inbox.put(("cancel", owner))
 
@@ -747,6 +756,8 @@ class NavigationServer:
             if self.planning_ready_expired(task, now):
                 self.begin_stop(task, Result.NO_PATH, "move_base is unavailable or still canceling the old goal")
             return
+        if not task.start_heading_done and not self.align_start_heading(task, now, base):
+            return
         if task.config is None:
             if self.last_config is not None and not self.last_config.done:
                 return
@@ -763,6 +774,96 @@ class NavigationServer:
         task.target.header.stamp = rospy.Time.now()
         self.move_base.start(task.target)
         task.move_sent = True
+
+    def align_start_heading(self, task, now, base):
+        if task.start_turn is None:
+            pose = self.current_pose()
+            if pose is None:
+                return False
+            position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
+            if position_error <= self.tolerances(task, approaching=True)[0]:
+                # A goal at the current position has no departure tangent.
+                task.start_heading_done = True
+                return True
+            if (not base.stop_valid or not base.stopped or not base.velocity_valid
+                    or not fresh(base.velocity.header.stamp, self.stop_freshness)):
+                task.reason = "Waiting for measured stop before initial alignment"
+                if self.planning_ready_expired(task, now):
+                    self.begin_stop(task, Result.STOP_NOT_CONFIRMED, task.reason)
+                return False
+            if task.start_plan is None:
+                start = PoseStamped(header=pose.header, pose=pose.pose.pose)
+                task.start_plan = self.services.submit(self.move_base.plan, start, task.target, 0.)
+                task.reason = "Planning the initial path tangent"
+            if not task.start_plan.done:
+                return False
+            plan = None if task.start_plan.error else task.start_plan.value.plan
+            points = ((p.pose.position.x, p.pose.position.y) for p in plan.poses) if plan else ()
+            tangent = initial_path_yaw(points)
+            if tangent is None:
+                self.begin_stop(task, Result.NO_PATH, "No initial global path tangent is available")
+                return False
+            delta = math.remainder(tangent - yaw_of(pose.pose.pose.orientation), math.tau)
+            if abs(delta) <= self.start_heading_tolerance:
+                task.start_heading_done = True
+                return True
+            with self.dispatch_lock:
+                if self.admitted_goal != task.owner:
+                    return False
+                sample = self.relative_odom
+                if sample is not None and fresh(sample[0].stamp, .5) and self.relative_inputs_fresh():
+                    header, relative_pose = sample
+                    task.start_turn = OpenLoopTurn(header.stamp.to_sec(), relative_pose, delta, self.motion_limits,
+                                                   rate=self.turn_settings["max_speed_rps"],
+                                                   tolerance=self.start_heading_tolerance)
+                    task.motion_stamp = header.stamp
+                    task.start_turn_deadline = now + abs(delta) / task.start_turn.rate + self.stop_timeout + 2.
+            if task.start_turn is None:
+                task.reason = "Waiting for fresh MID360 IMU and wheel odometry before initial alignment"
+                if self.planning_ready_expired(task, now):
+                    self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, task.reason)
+                return False
+        return self.drive_start_turn(task, now, base)
+
+    def drive_start_turn(self, task, now, base):
+        if now >= task.start_turn_deadline:
+            code = Result.STOP_NOT_CONFIRMED if task.start_turn_stop_stamp is not None else Result.NO_PATH
+            self.begin_stop(task, code, "Initial heading turn did not complete in time")
+            return False
+        if not self.claim_motion(task, base):
+            return False
+        issue = None
+        with self.dispatch_lock:
+            base = self.base
+            if self.admitted_goal != task.owner or base.nav_goal_id != task.authority_id:
+                return False
+            if base.reason.startswith("HARD_STOP"):
+                stale = base.reason.startswith("HARD_STOP SENSOR_STALE")
+                code = Result.LOCALIZATION_UNAVAILABLE if stale else Result.NO_PATH
+                issue = code, base.reason
+            elif task.motion_issue or not fresh(task.motion_stamp, .5) or not self.relative_inputs_fresh():
+                issue = Result.LOCALIZATION_UNAVAILABLE, task.motion_issue or "Initial turn lost fresh MID360 IMU or odometry"
+            else:
+                rate = task.start_turn.command()
+                self.publish_motion_velocity(task.authority_id, 0., rate)
+                task.phase = Feedback.PREPARING
+                task.reason = "Turning to the first path segment"
+                if rate == 0.:
+                    if task.start_turn_stop_stamp is None:
+                        task.start_turn_stop_stamp = rospy.Time.now()
+                    task.reason = "Confirming measured stop after initial turn"
+                    if (base.stop_valid and base.stopped and base.velocity_valid
+                            and fresh(base.velocity.header.stamp, self.stop_freshness)
+                            and min(base.velocity.header.stamp, task.motion_stamp) > task.start_turn_stop_stamp):
+                        if task.start_turn.aligned():
+                            task.start_heading_done = True
+                            task.start_turn = None
+                            task.phase, task.reason = Feedback.PLANNING, ""
+                            return True
+                        issue = Result.NO_PATH, "Stopped outside initial heading tolerance"
+        if issue is not None:
+            self.begin_stop(task, *issue)
+        return False
 
     def watch_tracking(self, task):
         odom = self.odom
@@ -986,7 +1087,7 @@ class NavigationServer:
             return
         if task.stop_code == code and task.phase == Feedback.STOPPING:
             return
-        if task.motion_kind or task.controller is not None:
+        if task.motion_kind or task.controller is not None or task.start_turn is not None:
             with self.dispatch_lock:
                 if self.admitted_goal == task.owner:
                     self.publish_motion_velocity(task.authority_id, 0., 0.)
@@ -1128,6 +1229,7 @@ class NavigationServer:
         task.loop_samples.clear()
         task.motion_stamp = None
         task.motion_issue = ""
+        task.start_plan = task.start_turn = task.start_turn_stop_stamp = None
         self.last_velocity_goal = ""
         if task.motion_kind == DIRECT:
             p = task.goal.local_target.pose.position
@@ -1136,6 +1238,7 @@ class NavigationServer:
             task.controller = None
             if self.reference_changed(task):
                 task.projected = task.target = None
+                task.start_heading_done = False
         return True
 
     def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False):

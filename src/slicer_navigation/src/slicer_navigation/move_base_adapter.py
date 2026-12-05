@@ -8,6 +8,7 @@ from actionlib_msgs.msg import GoalStatus
 from dynamic_reconfigure.msg import Config, DoubleParameter
 from dynamic_reconfigure.srv import Reconfigure
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+from nav_msgs.srv import GetPlan
 
 
 MOVE_BASE = "/ugv/internal/move_base"
@@ -52,6 +53,7 @@ class MoveBaseAdapter:
         self.retiring = None
         self.sent_at = None
         self.tolerances = rospy.ServiceProxy(MOVE_BASE + "/DWAPlannerROS/set_parameters", Reconfigure)
+        self.plan = rospy.ServiceProxy(MOVE_BASE + "/make_plan", GetPlan)
 
     def ready(self):
         if self.retiring:

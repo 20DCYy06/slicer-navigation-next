@@ -60,6 +60,7 @@ class VerifiedArrivalContract(unittest.TestCase):
 
     def test_verified_geographic_goal_configures_an_approach_margin_without_yaw(self):
         task = self.task()
+        task.start_heading_done = True
         self.server.last_config = None
         self.server.move_base = Mock()
         self.server.services = Mock()

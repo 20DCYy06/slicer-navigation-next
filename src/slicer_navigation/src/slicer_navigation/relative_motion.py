@@ -14,6 +14,25 @@ def positive(value, name):
     return value
 
 
+def initial_path_yaw(points):
+    """Use the first 15 cm of the path to avoid near-coincident grid points."""
+    points = iter(points)
+    start = next(points, None)
+    if start is None or not all(math.isfinite(value) for value in start):
+        return None
+    yaw = None
+    for x, y in points:
+        if not math.isfinite(x) or not math.isfinite(y):
+            return None
+        dx, dy = x - start[0], y - start[1]
+        distance = math.hypot(dx, dy)
+        if distance >= .02:
+            yaw = math.atan2(dy, dx)
+        if distance >= .15:
+            break
+    return yaw
+
+
 class _RelativeMotion:
     def __init__(self, stamp, pose, limits):
         if not math.isfinite(stamp) or not all(math.isfinite(value) for value in pose):
@@ -49,6 +68,30 @@ class _RelativeMotion:
         self.valid = False
         self.speed = math.nan
         raise ValueError(reason)
+
+
+class OpenLoopTurn(_RelativeMotion):
+    """Fixed direction and rate, with the fused yaw deciding when to stop."""
+
+    def __init__(self, stamp, pose, angle, limits, *, rate, tolerance):
+        super().__init__(stamp, pose, limits)
+        self.angle = angle
+        self.tolerance = tolerance
+        self.rate = min(rate, limits.max_angular_rps)
+        self.direction = math.copysign(1., angle)
+        self.turned = 0.
+        self.stopping = False
+
+    def _update(self, _pose, dyaw, _gap):
+        self.turned += dyaw
+
+    def aligned(self):
+        return self.valid and abs(self.angle - self.turned) <= self.tolerance
+
+    def command(self):
+        if not self.valid or self.direction * (self.angle - self.turned) <= self.tolerance / 2:
+            self.stopping = True
+        return 0. if self.stopping else self.direction * self.rate
 
 
 class BaseGo(_RelativeMotion):
