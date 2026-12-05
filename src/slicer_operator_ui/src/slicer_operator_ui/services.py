@@ -76,7 +76,7 @@ class ServicePanel(QtWidgets.QWidget):
         self._launch_buttons = {}
         self._state_labels = {}
         for row, (role, label, detail) in enumerate((
-            ("localization", "启动定位", "启动雷达、LIO 和感知。室外配置同时启动 RTK，配准由 WGS84 任务执行。"),
+            ("localization", "启动定位", "启动雷达、LIO 和感知。室外配置启动 RTK，由定位节点自动建立地理参考。"),
             ("base", "启动底盘", "启动底盘服务。"),
             ("navigation", "启动导航", "先启动定位，再启动导航。"),
             ("vision", "启动视觉", "启动视觉服务，然后在视觉操作区选择抓取或释放。"),

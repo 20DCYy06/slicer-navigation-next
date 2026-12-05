@@ -1,18 +1,20 @@
 <launch>
   <arg name="outdoor" default="true"/>
-  <arg name="start_gnss" default="$(arg outdoor)"/>
-  <arg name="gnss_config" default="$(env HOME)/.config/slicer/gnss.yaml"/>
-  <arg name="gnss_serial_device" default="/dev/serial/by-id/usb-1a86_USB_Single_Serial_5185028488-if00"/>
+  <arg name="start_gnss" default="true"/>
+  <arg name="geographic_config" default=""/>
+  <arg name="gnss_config" default="$(find slicer_gnss)/config/gnss.yaml"/>
+  <arg name="gnss_serial_device" default="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"/>
   <arg name="ntrip" default="$(arg outdoor)"/>
   <arg name="ntrip_credentials_file" default="$(env HOME)/.config/slicer/ntrip_credentials.json"/>
-  <arg name="um982_gst" default="true"/>
-  <include file="$(find slicer_localization)/launch/localization.launch"/>
+  <include file="$(find slicer_localization)/launch/localization.launch">
+    <arg name="geographic_config" value="$(arg geographic_config)"/>
+  </include>
   <include file="$(find slicer_perception)/launch/perception.launch"/>
   <include if="$(arg start_gnss)" file="$(find slicer_gnss)/launch/gnss.launch">
     <arg name="config_file" value="$(arg gnss_config)"/>
     <arg name="serial_device" value="$(arg gnss_serial_device)"/>
     <arg name="ntrip" value="$(arg ntrip)"/>
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
-    <arg name="um982_gst" value="$(arg um982_gst)"/>
+    <arg name="um982_field_output" value="true"/>
   </include>
 </launch>

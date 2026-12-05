@@ -1,0 +1,9 @@
+<launch>
+  <group ns="ugv/internal">
+    <node pkg="slicer_navigation" type="run_guard_costmap.py" name="guard_costmap"
+          output="screen" clear_params="true" required="true">
+      <rosparam command="load" param="costmaps" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <remap from="~costmap/costmap" to="/ugv/internal/move_base/local_costmap/costmap"/>
+    </node>
+  </group>
+</launch>

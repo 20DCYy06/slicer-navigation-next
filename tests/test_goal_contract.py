@@ -2,6 +2,8 @@
 import math
 from pathlib import Path
 import sys
+from threading import Lock
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -11,7 +13,7 @@ from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 from slicer_interfaces.msg import NavigateToPointFeedback, NavigateToPointGoal
 from slicer_interfaces.msg import NavigateToPointResult, UgvStatus
-from slicer_interfaces.srv import ControlResponse, ServoResponse
+from slicer_interfaces.srv import ControlResponse, NavigationAuthorityResponse, ServoResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
 from navigate_server import NavigationServer, Task, map_pose
@@ -25,6 +27,15 @@ class PublicContract(unittest.TestCase):
             NavigateToPointResult.CANCELED, NavigateToPointResult.REPLACED,
             NavigateToPointResult.INVALID_GOAL, NavigateToPointResult.STOP_NOT_CONFIRMED,
         }), 4)
+
+    def test_planned_goal_outside_the_current_window_is_admitted(self):
+        server = NavigationServer.__new__(NavigationServer)
+        grid = OccupancyGrid()
+        grid.info.resolution = .1
+        grid.info.width = grid.info.height = 100
+        server.current_grid = Mock(return_value=grid)
+        goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE, local_target=map_pose(15., 0., 0.))
+        self.assertIsNone(server.validate(goal))
 
     def test_status_and_feedback_publish_validity_separately(self):
         status = UgvStatus()
@@ -42,12 +53,12 @@ class VerifiedArrivalContract(unittest.TestCase):
     def setUp(self):
         self.server = NavigationServer.__new__(NavigationServer)
 
-    def task(self, mode=NavigateToPointGoal.WGS84, verify=True, xy=0.0, preparation=False):
+    def task(self, mode=NavigateToPointGoal.WGS84, verify=True, xy=0.0):
         goal = NavigateToPointGoal(mode=mode, require_geographic_verification=verify,
                                    xy_tolerance_m=xy, has_yaw=True, yaw_tolerance_rad=0.24)
-        return Task(None, 0.0, 10.0, "arrival", goal, preparation=preparation)
+        return Task(None, 0.0, 10.0, "arrival", goal)
 
-    def test_verified_geographic_goal_configures_full_xy_tolerance_without_yaw(self):
+    def test_verified_geographic_goal_configures_an_approach_margin_without_yaw(self):
         task = self.task()
         self.server.last_config = None
         self.server.move_base = Mock()
@@ -56,19 +67,17 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.server.drive(task, 1.0, None)
 
         self.server.services.submit.assert_called_once()
-        configure, xy, yaw, preparation = self.server.services.submit.call_args.args
+        configure, xy, yaw = self.server.services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
-        self.assertEqual(xy, 0.20)
+        self.assertAlmostEqual(xy, 0.16)
+        self.assertEqual(self.server.tolerances(task)[0], 0.20)
         self.assertEqual(yaw, 3.15)
-        self.assertFalse(preparation)
 
     def test_explicit_tolerances_for_local_yaw_and_geographic_xy(self):
         local = self.task(mode=NavigateToPointGoal.LOCAL_POSE, verify=False, xy=0.12)
         self.assertEqual(self.server.tolerances(local), (0.12, 0.24))
         geographic = self.task(verify=False, xy=0.12)
         self.assertEqual(self.server.tolerances(geographic), (0.12, 3.15))
-        preparation = self.task(preparation=True, xy=0.12)
-        self.assertEqual(self.server.tolerances(preparation), (0.20, 3.15))
 
     def test_stationary_geographic_gate_checks_xy_even_with_opposite_yaw(self):
         self.server.stop_confirmed = Mock(return_value=True)
@@ -113,12 +122,15 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         server = NavigationServer.__new__(NavigationServer)
         server.base = UgvStatus(base_online=True, stop_valid=True, stopped=True, velocity_valid=True)
         server.stop_freshness, server.stop_timeout = 0.5, 3.0
-        server.cache_refresh = None
-        server.grid_after = rospy.Time()
+        server.dispatch_lock = Lock()
+        server.admitted_goal = server.admitted_handle = server.relative_task = None
         server.scan_stamp = rospy.Time.from_sec(9.9)
         server.base.header.stamp = server.base.velocity.header.stamp = server.scan_stamp
         server.ownership = Mock()
         server.move_base = Mock()
+        server.velocity = Mock()
+        server.services = Mock()
+        server.claim = Mock()
         server.move_base.ready.return_value = False
         server.startup_timeout = 3.0
         pose = Odometry()
@@ -132,16 +144,30 @@ class PositionOnlyArrivalContract(unittest.TestCase):
         goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
                                    local_target=map_pose(0.20, 0.0, math.pi))
         task = Task(Mock(), 0.0, 10.0, "nearby", goal)
+        server.task, server.admitted_goal, server.admitted_handle = task, task.owner, task.handle
+        server.base.nav_goal_id = task.authority_id
+        task.grant = SimpleNamespace(done=True, error=None, value=NavigationAuthorityResponse(accepted=True))
+        server.services.submit.return_value = task.grant
 
         with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.0)):
             server.move(task, 1.0)
             self.assertEqual(task.phase, NavigateToPointFeedback.STOPPING)
-            server.confirm_stop(task, task.stop_deadline - 0.1)
+            server.move(task, 1.1)
             task.handle.set_succeeded.assert_not_called()
+            server.services.submit.assert_not_called()
 
         server.base.header.stamp = server.base.velocity.header.stamp = rospy.Time.from_sec(10.1)
+        pose.header.stamp = rospy.Time.from_sec(10.15)
         with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.2)):
-            server.confirm_stop(task, task.stop_deadline - 0.1)
+            server.move(task, 1.2)
+        task.handle.set_succeeded.assert_not_called()
+        server.services.submit.assert_called_once_with(server.claim, task.authority_id, False, task.control_epoch)
+        server.base.nav_goal_id = ""
+        server.base.header.stamp = server.base.velocity.header.stamp = rospy.Time.from_sec(10.25)
+        pose.header.stamp = rospy.Time.from_sec(10.26)
+        with patch("navigate_server.rospy.Time.now", return_value=rospy.Time.from_sec(10.3)):
+            server.move(task, task.stop_deadline - 0.1)
+        server.move_base.ready.assert_not_called()
         result, _ = task.handle.set_succeeded.call_args.args
         self.assertTrue(result.stop_valid and result.stopped)
         self.assertFalse(result.yaw_error_valid)
@@ -153,6 +179,8 @@ class InterruptedActionContract(unittest.TestCase):
         self.server = NavigationServer.__new__(NavigationServer)
         self.server.stop_freshness = .5
         self.server.stop_timeout = 3.
+        self.server.dispatch_lock = Lock()
+        self.server.admitted_goal = self.server.admitted_handle = self.server.relative_task = None
         self.server.current_pose = Mock(return_value=None)
         self.server.release = Mock()
         self.server.ownership = Mock()

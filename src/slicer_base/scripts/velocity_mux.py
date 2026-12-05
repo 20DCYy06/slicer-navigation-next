@@ -16,6 +16,7 @@ import yaml
 
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import Control, ControlResponse, NavigationAuthority, NavigationAuthorityResponse
+from slicer_base.guard_debug import GuardDebug
 from slicer_base.motion_guard import MotionGuard, MotionLimits, body_twist_between
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
@@ -90,7 +91,7 @@ class Guard:
                         observed = None
             self.lio = received, stamp, message.header.frame_id, xy_yaw, observed
 
-    def command(self, requested, previous, dt, now, ros_now):
+    def command(self, requested, previous, dt, now, ros_now, trace=None):
         with self.lock:
             grid_sample, lio_sample = self.grid, self.lio
         if (lio_sample is None or lio_sample[-1] is None
@@ -109,7 +110,9 @@ class Guard:
                 raise ValueError("invalid TF")
         except (tf2_ros.TransformException, ValueError):
             return self.motion.sensor_stale("Guard requires base TF in the local costmap frame")
-        return self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp)
+        if trace is not None:
+            trace.frame, trace.grid_stamp = frame, grid_stamp
+        return self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp, trace)
 
 
 class MuxNode:
@@ -124,8 +127,9 @@ class MuxNode:
             # A past e-stop requires an explicit Release after restart.
             self.policy.hold(time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
+        self.unguarded_authority = None
         self.guard = Guard(self.limits)
-        self.guard_owner = None
+        self.guard_debug = GuardDebug()
         self.lock = Lock()
         self.driver = None
         self.output = ZERO
@@ -144,6 +148,7 @@ class MuxNode:
             rospy.Service("/ugv/control/hold", Control, self.hold),
             rospy.Service("/ugv/control/release", Control, self.release),
             rospy.Service("/ugv/internal/nav_authority", NavigationAuthority, self.authority),
+            rospy.Service("/ugv/internal/relative_motion_authority", NavigationAuthority, self.authority_relative),
         ]
 
     def set_output(self, velocity, now, stamp):
@@ -233,14 +238,20 @@ class MuxNode:
                     return ControlResponse(False, "could not clear restart Hold marker")
             return ControlResponse(accepted, reason)
 
-    def authority(self, request):
+    def authority_relative(self, request):
+        return self.authority(request, unguarded=True)
+
+    def authority(self, request, unguarded=False):
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             self.refresh_driver(now, stamp)
             previous = self.policy.goal_id
             result = self.policy.authorize(request.goal_id, request.enable, request.control_epoch, now, stamp.to_sec())
-            if result[0] and previous != self.policy.goal_id and previous:
-                self.set_output(ZERO, now, stamp)
+            if result[0]:
+                self.unguarded_authority = ((self.policy.epoch, self.policy.goal_id)
+                                           if unguarded and request.enable else None)
+                if previous and previous != self.policy.goal_id:
+                    self.set_output(ZERO, now, stamp)
             return NavigationAuthorityResponse(*result)
 
     def refresh_driver(self, now, stamp):
@@ -257,33 +268,39 @@ class MuxNode:
             source, requested = self.policy.select(now)
             expires = self.policy.slots[source][0] if source != "zero" else now
             epoch, goal_id = self.policy.epoch, self.policy.goal_id
+            unguarded = source == "nav" and self.unguarded_authority == (epoch, goal_id)
             previous = self.output
             dt = min(self.period, max(0., now - self.output_time))
         reason = ""
-        owner = None
-        if source in ("nav", "mission") and (requested != ZERO or previous != ZERO):
-            owner = (epoch, goal_id, source)
-        if self.guard_owner != owner:
-            self.guard.motion.reset()
-            self.guard_owner = owner
+        trace = self.guard_debug.new_trace()
+        selected_source = source
         if source == "zero" or requested == previous == ZERO or (source == "teleop" and requested == ZERO):
             output = ZERO
-        elif source == "teleop":
+        elif source == "teleop" or unguarded:
             output = self.limits.output(requested, previous, dt)
         else:
-            output, reason = self.guard.command(requested, previous, dt, now, stamp)
+            started = time.perf_counter() if trace is not None else None
+            output, reason = self.guard.command(requested, previous, dt, now, stamp, trace)
+            if trace is not None:
+                trace.phase = "evaluated"
+                trace.elapsed_ms = 1000. * (time.perf_counter() - started)
             if reason.startswith("HARD_STOP"):
                 rospy.logwarn_throttle(1., reason)
-            elif reason.startswith("SOFT_CAP"):
-                rospy.loginfo_throttle(1., "%s output=%.3f m/s", reason, abs(output[0]))
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             fresh = self.refresh_driver(now, stamp)
             # A fresh sample from the same owner can wait one tick. Only publish
             # the output checked using the original, still-fresh command.
-            if ((epoch, goal_id) != (self.policy.epoch, self.policy.goal_id)
-                    or source != self.policy.select(now)[0] or now >= expires):
+            latest_source = self.policy.select(now)[0]
+            same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest_source)
+            if unguarded and self.unguarded_authority != (epoch, goal_id):
+                same_owner = False
+            if not same_owner or now >= expires:
+                if trace is not None and trace.phase == "evaluated":
+                    trace.phase = "discarded"
                 source, output = "zero", ZERO
+                if not same_owner or not reason.startswith("HARD_STOP"):
+                    reason = ""
             self.set_output(output, now, stamp)
             status = UgvStatus()
             status.header.stamp = stamp
@@ -313,6 +330,9 @@ class MuxNode:
             else:
                 status.reason = reason or ("awaiting a fresh command" if source == "zero" else "")
             self.status_pub.publish(status)
+        if trace is not None:
+            self.guard_debug.publish(stamp, trace, selected_source, requested, output, status.reason,
+                                     self.limits.footprint)
 
     def run(self):
         try:

@@ -1,0 +1,33 @@
+# Signed distance along the heading at acceptance. Forward is positive.
+float64 distance_m
+float64 max_speed_mps
+duration timeout
+# False enables obstacle Guard. True skips obstacle checks for this goal.
+bool disable_guard
+---
+uint16 SUCCESS=0
+uint16 CANCELED=1
+uint16 REPLACED=2
+uint16 INVALID_GOAL=3
+uint16 LOCALIZATION_UNAVAILABLE=4
+uint16 OUTSIDE_MAP=6
+uint16 NO_PATH=7
+uint16 MANUAL_OVERRIDE=8
+uint16 ESTOP=9
+uint16 BASE_FAULT=10
+uint16 TIMEOUT=11
+uint16 STOP_NOT_CONFIRMED=13
+uint16 HELD=14
+uint16 BLOCKED=15
+uint16 BUSY=16
+
+uint16 code
+string reason
+bool stop_valid
+bool stopped
+float64 traveled_m
+float64 error_m
+---
+float64 traveled_m
+float64 remaining_m
+float64 speed_mps

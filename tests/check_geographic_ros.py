@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Exercise preparation, cancellation, aligned WGS84, and stopped GNSS verification."""
+"""Exercise passive single-antenna alignment and stopped WGS84 verification.
+
+Run ugv.launch with the simulated driver, lidar/perception off, and a geographic
+config overriding antenna_baseline_m to 0.40 on a private ROS Master.
+"""
 
 from collections import deque
 import math
-import sys
 
 import actionlib
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseWithCovarianceStamped
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import OccupancyGrid
 import rospy
 from sensor_msgs.msg import NavSatFix, NavSatStatus
 from slicer_interfaces.msg import NavigateToPointAction, NavigateToPointGoal, NavigateToPointResult, UgvStatus
 from slicer_interfaces.srv import Control
-from slicer_navigation.observed_space import preparation_candidate
+from slicer_localization.msg import GeographicReference
 
-from check_local_ros import Plant, wait_for
+from check_local_ros import Plant, goal as local_goal, wait_for
 
 
 HEIGHT_M = 30.0
@@ -24,8 +27,11 @@ EARTH_NORTH_M = 6378137.0 * (1.0 - 0.0066943799901413165) + HEIGHT_M
 
 
 class GeographicPlant(Plant):
+    antenna_offset = (.06, .20)
+
     def __init__(self):
         self.reverse_count = 0
+        self.rtk_fixed = True
         super().__init__()
         self.fix = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=2)
         self.quality = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=2)
@@ -41,16 +47,21 @@ class GeographicPlant(Plant):
     def publish_fix(self, _event):
         stamp = rospy.Time.now()
         with self.lock:
-            east = self.x + 0.065 * math.cos(self.yaw)
-            north = self.y + 0.065 * math.sin(self.yaw)
+            antenna_x, antenna_y = self.antenna_offset
+            cosine, sine = math.cos(self.yaw), math.sin(self.yaw)
+            east = self.x + antenna_x * cosine - antenna_y * sine
+            north = self.y + antenna_x * sine + antenna_y * cosine
+        fixed = self.rtk_fixed
         message = NavSatFix(latitude=math.degrees(north / EARTH_NORTH_M),
                             longitude=math.degrees(east / EARTH_EAST_M), altitude=HEIGHT_M,
-                            status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX))
+                            status=NavSatStatus(status=NavSatStatus.STATUS_GBAS_FIX if fixed
+                                                else NavSatStatus.STATUS_FIX))
         message.header.stamp, message.header.frame_id = stamp, "gnss_link"
         epoch = f"010000.{stamp.nsecs:09d}"
         self.fix_count += 1
-        values = {"session": "isolated-synthetic", "gga_quality": "4", "fix_valid": "true",
-                  "fresh_rtk_usable": "true", "gga_utc_time": epoch, "receiver_gst_gga_match": "false"}
+        values = {"session": "isolated-synthetic", "gga_quality": "4" if fixed else "1", "fix_valid": "true",
+                  "fresh_rtk_usable": "true" if fixed else "false", "gga_utc_time": epoch,
+                  "receiver_gst_gga_match": "false"}
         if self.fix_count % 20 == 0:
             values.update(receiver_gst_utc_time=epoch, receiver_gst_gga_match="true",
                           receiver_gst_lat_std_m="0.03", receiver_gst_lon_std_m="0.03")
@@ -70,124 +81,99 @@ def geographic_goal(east_m):
                                timeout=rospy.Duration(40), require_geographic_verification=True)
 
 
-def check(plant, standalone=False):
-    snapshots = []
+def check(plant):
+    status = deque(maxlen=600)
+    references = deque(maxlen=600)
     grids = deque(maxlen=1)
-    local_poses = deque(maxlen=1)
-    fused_inputs = deque(maxlen=8)
-    rospy.Subscriber("/ugv/status", UgvStatus, lambda value: snapshots.append(value), queue_size=1)
-    rospy.Subscriber("/ugv/internal/move_base/local_costmap/costmap", OccupancyGrid,
-                     lambda grid: grids.append(grid), queue_size=1)
-    rospy.Subscriber("/odom", Odometry, lambda pose: local_poses.append(pose), queue_size=1)
-    rospy.Subscriber("/ugv/localization/gnss_xy", PoseWithCovarianceStamped,
-                     lambda pose: fused_inputs.append(pose), queue_size=5)
-    action = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
-    assert action.wait_for_server(rospy.Duration(12)), "public action not online"
-    preparation = action
-    if standalone:
-        preparation = actionlib.ActionClient("/ugv/calibrate_rtk", NavigateToPointAction)
-        assert preparation.wait_for_server(rospy.Duration(5)), "standalone RTK calibration action not online"
-    wait_for(lambda: snapshots and snapshots[-1].gnss_valid and snapshots[-1].pose_valid
-             and snapshots[-1].base_online and snapshots[-1].stopped, timeout=12)
-    assert not snapshots[-1].wgs84_valid and not snapshots[-1].yaw_enu_valid, snapshots[-1]
+    fused_positions = deque(maxlen=100)
+    fused_headings = deque(maxlen=20)
+    rospy.Subscriber("/ugv/status", UgvStatus, status.append, queue_size=5)
+    rospy.Subscriber("/ugv/internal/geographic_reference", GeographicReference, references.append, queue_size=5)
+    rospy.Subscriber("/ugv/internal/move_base/local_costmap/costmap", OccupancyGrid, grids.append, queue_size=1)
+    rospy.Subscriber("/ugv/localization/gnss_xy", PoseWithCovarianceStamped, fused_positions.append, queue_size=5)
+    rospy.Subscriber("/ugv/localization/gnss_yaw", PoseWithCovarianceStamped, fused_headings.append, queue_size=5)
+    navigation = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
+    assert navigation.wait_for_server(rospy.Duration(12)), "public action not online"
+    wait_for(lambda: grids and references and status and status[-1].gnss_valid and status[-1].pose_valid
+             and status[-1].base_online and status[-1].stopped, timeout=15)
+    assert references[-1].version == status[-1].transform_version == 0
+    assert not status[-1].wgs84_valid and not status[-1].yaw_enu_valid, status[-1]
     assert plant.motion_count == 0, "startup moved before a goal"
-    release = rospy.ServiceProxy("/ugv/control/release", Control)
-    assert release().accepted, "simulated release rejected"
-    wait_for(lambda: not snapshots[-1].hold)
-    footprint = rospy.get_param("/ugv/motion/footprint")
-    def preparation_observed():
-        return grids and local_poses and preparation_candidate(
-            grids[-1], local_poses[-1].pose.pose, footprint, 2.0
-        )
+    assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted, "simulated release rejected"
+    wait_for(lambda: not status[-1].hold)
 
-    wait_for(preparation_observed, timeout=12)
+    # A geographic goal cannot request movement to acquire its own reference.
+    unaligned = navigation.send_goal(geographic_goal(2.65))
+    wait_for(unaligned.get_result, timeout=10)
+    result = unaligned.get_result()
+    assert result.code == NavigateToPointResult.LOCALIZATION_UNAVAILABLE, result
+    assert result.stop_valid and result.stopped, result
+    assert not fused_positions and not fused_headings
+    assert plant.motion_count == 0 and references[-1].version == 0, "unaligned NavGeo commanded motion"
 
-    feedback = []
-    preparation_goal = NavigateToPointGoal() if standalone else geographic_goal(2.65)
-    canceled = preparation.send_goal(preparation_goal,
-                                feedback_cb=lambda _handle, value: feedback.append(value))
-    wait_for(lambda: (any(value.phase == value.PREPARING for value in feedback)
-                      and plant.motion_count > 0) or canceled.get_result(), timeout=18)
-    assert canceled.get_result() is None, canceled.get_result()
-    canceled.cancel()
-    wait_for(canceled.get_result)
-    result = canceled.get_result()
-    assert result.code == NavigateToPointResult.CANCELED and result.stop_valid and result.stopped, result
-    wait_for(lambda: snapshots[-1].transform_version == 0)
-    wait_for(preparation_observed, timeout=12)
+    # Ordinary local navigation supplies enough paired RTK and LIO travel for the
+    # passive single-antenna fit. The short early segment must not qualify.
+    local = navigation.send_goal(local_goal(1.9))
+    wait_for(lambda: plant.x >= .65 or local.get_result(), timeout=16)
+    assert local.get_result() is None and plant.motion_count > 0, local.get_result()
+    assert references[-1].version == 0, "alignment qualified with less than its configured travel"
+    wait_for(local.get_result, timeout=25)
+    result = local.get_result()
+    assert result.code == NavigateToPointResult.SUCCESS and result.stop_valid and result.stopped, result
+    wait_for(lambda: references[-1].ready and status[-1].alignment_state == UgvStatus.ALIGNMENT_READY
+             and status[-1].transform_version > 0 and status[-1].wgs84_valid, timeout=8)
+    reference = references[-1]
+    version = reference.version
+    assert version > 0 and plant.x > 1.2 and plant.reverse_count == 0
+    frozen = (reference.origin_latitude_deg, reference.origin_longitude_deg,
+              reference.origin_ellipsoid_height_m, reference.map_from_enu)
+    print(f"Passive fallback aligned during ordinary local travel ({plant.x:.3f} m), with zero prior motion.")
 
-    start = plant.x, plant.y
-    reverse_before = plant.reverse_count
-    if standalone:
-        feedback.clear()
-        calibration = preparation.send_goal(NavigateToPointGoal(),
-                                            feedback_cb=lambda _handle, value: feedback.append(value))
-        wait_for(calibration.get_result, timeout=43)
-        result = calibration.get_result()
-        assert result.code == NavigateToPointResult.SUCCESS and result.stop_valid and result.stopped, result
-        assert any(value.phase == value.PREPARING for value in feedback), feedback
-        wait_for(lambda: snapshots[-1].alignment_state == UgvStatus.ALIGNMENT_READY
-                 and snapshots[-1].transform_version == 1 and snapshots[-1].stopped)
-        assert plant.reverse_count > reverse_before, "No guarded reverse motion during calibration return"
-        assert math.dist((plant.x, plant.y), start) <= .10, (start, plant.x, plant.y)
-        assert snapshots[-1].active_velocity_source == "zero", snapshots[-1]
-        print(f"Standalone RTK calibration returned within {math.dist((plant.x, plant.y), start):.3f} m of start")
-    feedback.clear()
-    projection_started_at = []
-    def on_navigation_feedback(_handle, value):
-        feedback.append(value)
-        if value.projected_target_valid and not projection_started_at:
-            projection_started_at.append((plant.x, plant.y, plant.reverse_count))
-
-    final = action.send_goal(geographic_goal(2.65), feedback_cb=on_navigation_feedback)
+    feedback = deque(maxlen=600)
+    target = geographic_goal(2.65)
+    final = navigation.send_goal(target, feedback_cb=lambda _, value: feedback.append(value))
     wait_for(final.get_result, timeout=43)
     result = final.get_result()
     assert result.code == NavigateToPointResult.SUCCESS, result
     assert result.stop_valid and result.stopped and result.position_error_valid, result
-    assert result.error_source == "gnss_xy", result
-    assert not result.yaw_error_valid, result
-    assert any(value.projected_target_valid and value.transform_version == 1 for value in feedback)
-    assert any(value.phase == value.PREPARING for value in feedback) is not standalone, feedback
-    if not standalone:
-        assert projection_started_at[0][2] > reverse_before, "WGS84 navigation skipped the calibration return"
-        assert math.dist(projection_started_at[0][:2], start) <= .15, (start, projection_started_at[0])
-    assert math.hypot(plant.x - 2.65, plant.y) < 0.30, (plant.x, plant.y)
-    assert abs(plant.yaw) < 0.30, plant.yaw
-    wait_for(lambda: snapshots[-1].wgs84_valid and snapshots[-1].yaw_enu_valid)
-    geographic = snapshots[-1]
+    assert result.error_source == "gnss_xy" and not result.yaw_error_valid, result
+    assert result.longitude_deg == target.longitude_deg and result.latitude_deg == target.latitude_deg, result
+    projected = [value for value in feedback if value.projected_target_valid]
+    assert projected and all(value.transform_version == version for value in projected), projected
+    coordinates = {(value.projected_target.pose.position.x, value.projected_target.pose.position.y)
+                   for value in projected}
+    assert len(coordinates) == 1, coordinates
+    assert all((sample.origin_latitude_deg, sample.origin_longitude_deg,
+                sample.origin_ellipsoid_height_m, sample.map_from_enu) == frozen
+               and sample.version == version for sample in references if sample.version), references
+    assert math.hypot(plant.x - 2.65, plant.y) < .30, (plant.x, plant.y)
+    assert plant.reverse_count == 0 and not fused_headings, "single-antenna route used heading or reverse"
+    wait_for(lambda: status[-1].wgs84_valid and status[-1].yaw_enu_valid and fused_positions)
+    geographic = status[-1]
     assert geographic.wgs84_stamp in tuple(plant.source_stamps), geographic
-    assert 0.0 <= (geographic.header.stamp - geographic.yaw_enu_stamp).to_sec() < 0.5, geographic
     east = math.radians(geographic.wgs84_longitude_deg) * EARTH_EAST_M
     north = math.radians(geographic.wgs84_latitude_deg) * EARTH_NORTH_M
-    assert math.hypot(east - plant.x, north - plant.y) < 0.04, geographic
-    assert abs(geographic.yaw_enu_rad - plant.yaw) < 0.08, geographic
-    if rospy.get_param("/ugv/internal/slicer_navigate/enable_gnss_fusion", False):
-        wait_for(lambda: fused_inputs)
-        observation = fused_inputs[-1]
-        assert observation.header.frame_id == "map"
-        assert observation.header.stamp in tuple(plant.source_stamps), observation.header
-        assert observation.pose.covariance[0] > 0 and observation.pose.covariance[7] > 0
-    else:
-        assert not fused_inputs
-    timing = "reused standalone alignment" if standalone else "automatic alignment fallback"
-    print(f"Simulated WGS84 {timing} and verified arrival passed ({plant.x:.3f} m final)")
+    assert math.hypot(east - plant.x, north - plant.y) < .05, geographic
+    observation = fused_positions[-1]
+    assert observation.header.frame_id == "map" and observation.header.stamp in tuple(plant.source_stamps)
+    assert observation.pose.covariance[0] > 0 and observation.pose.covariance[7] > 0
+    print(f"WGS84 reused reference {version} and verified stopped GNSS arrival ({plant.x:.3f} m final).")
 
 
 def main():
     rospy.init_node("slicer_geographic_loop_check")
-    wait_for(lambda: rospy.has_param("/slicer_lio_projector/base_to_laser")
-             and rospy.has_param("/slicer_lio_projector/fast_lio/mapping"))
+    wait_for(lambda: rospy.has_param("/slicer_lio_projector/fast_lio/mapping"))
     if rospy.get_param("/slicer_base_driver/mock", False) is not True:
         raise RuntimeError("The test requires the simulated driver on an isolated ROS Master")
+    mount = rospy.get_param("/slicer_geographic_localization/geographic")
+    assert mount["antenna_baseline_m"] == .40 and mount["heading_baseline_yaw_deg"] == -90., mount
     plant = GeographicPlant()
     try:
-        check(plant, standalone="--standalone" in rospy.myargv(argv=sys.argv))
+        check(plant)
     finally:
-        timers = (plant.fix_timer, plant.timer)
-        for timer in timers:
-            timer.shutdown()
-        for timer in timers:
-            timer.join(timeout=1.0)
+        plant.fix_timer.shutdown()
+        plant.fix_timer.join(timeout=1.0)
+        plant.stop()
 
 
 if __name__ == "__main__":

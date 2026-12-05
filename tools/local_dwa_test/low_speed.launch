@@ -1,0 +1,10 @@
+<launch>
+  <arg name="candidate_launch"/>
+  <arg name="motion_config"/>
+  <arg name="estop_marker"/>
+  <include file="$(arg candidate_launch)">
+    <arg name="motion_config" value="$(arg motion_config)"/>
+    <arg name="estop_marker" value="$(arg estop_marker)"/>
+  </include>
+  <param name="/ugv/motion/max_linear_mps" value="0.20"/>
+</launch>

@@ -8,8 +8,6 @@ from actionlib_msgs.msg import GoalStatus
 from dynamic_reconfigure.msg import Config, DoubleParameter
 from dynamic_reconfigure.srv import Reconfigure
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
-from std_msgs.msg import UInt64
-from std_srvs.srv import Empty
 
 
 MOVE_BASE = "/ugv/internal/move_base"
@@ -54,8 +52,6 @@ class MoveBaseAdapter:
         self.retiring = None
         self.sent_at = None
         self.tolerances = rospy.ServiceProxy(MOVE_BASE + "/DWAPlannerROS/set_parameters", Reconfigure)
-        self.clear_costmaps = rospy.ServiceProxy(MOVE_BASE + "/clear_costmaps", Empty)
-        self.cache_epoch = rospy.Publisher(MOVE_BASE + "/map_cache_epoch", UInt64, queue_size=1)
 
     def ready(self):
         if self.retiring:
@@ -68,25 +64,18 @@ class MoveBaseAdapter:
         age = (rospy.Time.now() - status.header.stamp).to_sec()
         return 0 <= age <= 2.0 and bool(self.client.pub_goal.get_num_connections())
 
-    def configure(self, xy, yaw, preparation=False):
-        linear = min(self.max_linear, 0.35) if preparation else self.max_linear
-        angular = min(self.max_angular, 0.50) if preparation else self.max_angular
+    def configure(self, xy, yaw):
         parameters = Config(doubles=[
             DoubleParameter("xy_goal_tolerance", xy),
             DoubleParameter("yaw_goal_tolerance", yaw),
-            DoubleParameter("max_vel_x", linear),
-            DoubleParameter("max_vel_trans", linear),
-            DoubleParameter("max_vel_theta", angular),
+            DoubleParameter("max_vel_x", self.max_linear),
+            DoubleParameter("max_vel_trans", self.max_linear),
+            DoubleParameter("max_vel_theta", self.max_angular),
         ])
         response = self.tolerances(parameters)
         applied = {entry.name: entry.value for entry in response.config.doubles}
         if any(applied.get(parameter.name) != parameter.value for parameter in parameters.doubles):
             raise ValueError("DWA rejected the goal tolerance or speed cap")
-
-    def refresh_costmaps(self, version):
-        self.clear_costmaps()
-        self.cache_epoch.publish(UInt64(version))
-        return rospy.Time.now()
 
     def start(self, target):
         self.sent_at = rospy.Time.now()

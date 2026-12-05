@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Direct field client for the public navigation and visual ROS interfaces."""
 
+from collections import deque
 from dataclasses import dataclass
 import math
 import os
@@ -22,12 +23,14 @@ import rospy
 from sensor_msgs.msg import LaserScan, NavSatFix, NavSatStatus
 
 from slicer_interfaces.msg import (
-    NavigateToPointActionFeedback, NavigateToPointActionGoal, NavigateToPointFeedback as Feedback,
+    NavigateToPointAction, NavigateToPointActionFeedback, NavigateToPointActionGoal, NavigateToPointActionResult,
+    NavigateToPointFeedback as Feedback,
     NavigateToPointGoal as Goal, NavigateToPointResult as Result, UgvStatus,
 )
 from slicer_interfaces.srv import MapToWgs84
 from slicer_air_ground_msgs.msg import V2State
-from slicer_client import UgvClient, UgvClientError
+from slicer_client import UgvClientError
+from slicer_client.client import ActionChannel
 from slicer_operator_ui.air_ground_control import AirGroundControl
 from slicer_operator_ui.map_panel import MapPanel
 from slicer_operator_ui.services import ServicePanel, VERBS, indicate_running
@@ -44,10 +47,6 @@ FIELD_SERVICE_NAMES = {"rtk": "RTK", "localization": "雷达", "base": "底盘",
 PHASES = {
     Feedback.IDLE: "待命", Feedback.PREPARING: "准备定位", Feedback.PLANNING: "规划路线",
     Feedback.NAVIGATING: "行驶中", Feedback.VERIFYING: "确认到点", Feedback.STOPPING: "正在停车",
-}
-CALIBRATION_PHASES = {
-    Feedback.IDLE: "待命", Feedback.PREPARING: "准备配准", Feedback.PLANNING: "规划配准路径",
-    Feedback.NAVIGATING: "正在配准", Feedback.VERIFYING: "确认配准", Feedback.STOPPING: "正在停车",
 }
 FIX = {0: "未知", 1: "单点", 2: "Float", 3: "Fixed"}
 RECEIVER_FIX = {"single": "单点", "differential": "差分", "PPS": "PPS", "RTK float": "Float", "RTK fixed": "Fixed"}
@@ -73,18 +72,6 @@ def result_text(_action_status, result):
     if result.position_error_valid:
         parts.append(f"位置误差 {result.position_error_m:.2f} m ({result.error_source})")
     return " · ".join(parts)
-
-
-def calibration_result_text(state, result):
-    if result is None:
-        return "未收到配准结果 · 停稳未确认"
-    if state == GoalStatus.SUCCEEDED and result.code == Result.SUCCESS:
-        outcome = "已配准"
-    elif result.code == Result.SUCCESS:
-        outcome = "配准失败"
-    else:
-        outcome = RESULT_NAMES.get(result.code, "配准失败")
-    return " · ".join(filter(None, (outcome, result.reason, stop_label(result.stop_valid, result.stopped))))
 
 
 def grasp_result_text(state, result):
@@ -246,8 +233,8 @@ def map_coordinates(pose):
     return x, y
 
 
-def progress_text(feedback, phases=PHASES):
-    phase = phases.get(feedback.phase, "未知")
+def progress_text(feedback):
+    phase = PHASES.get(feedback.phase, "未知")
     distance = f" · 剩余 {feedback.remaining_distance_m:.2f} m" if feedback.remaining_distance_valid else ""
     return " · ".join(filter(None, (phase + distance, feedback.reason)))
 
@@ -379,14 +366,17 @@ class Operator(QtWidgets.QWidget):
         self.nav_server_stamp = rospy.Time()
         self.nav_stopped_at = rospy.Time()
         self.active = self.cancel_pending = self.closed = False
-        self.calibration_client = self.calibration_status = self.calibration_goal = None
-        self.calibration_cancel_pending = self.calibration_finished = False
         self.map_to_wgs84 = self.waypoint = None
         self.navigation_goal = self.navigation_coordinates = None
         self.observed_goal = None
+        self.recent_navigation_goals = deque(maxlen=16)
+        self.navigation_terminals = deque(maxlen=16)
+        self.navigation_feedback = {}
+        self.marker_feedback = None
+        self.marker_tracks_navigation = False
         self.navigation_block = ""
         self.preview = None
-        self.preview_mode = None
+        self.draft_description = ""
         self.preview_pub = None
         self.recorder = None
         self.saving_recording = False
@@ -433,11 +423,9 @@ class Operator(QtWidgets.QWidget):
 
         rtk = QtWidgets.QWidget()
         readout = QtWidgets.QVBoxLayout(rtk)
-        self.calibration_text = message("RTK 配准接口未就绪")
         readout.addWidget(self.rtk_freshness)
         self.rtk_receiver = message("等待读取接收机")
         readout.addWidget(self.rtk_receiver)
-        readout.addWidget(self.calibration_text)
         readout.addStretch()
         self.tabs.addTab(self.scroll_panel(rtk), "RTK")
         self.grasp = GraspPanel(self.events, lambda: self.services.ensure_vision())
@@ -466,7 +454,6 @@ class Operator(QtWidgets.QWidget):
             self.service_menus[role] = menu
         air_ground_button = self.field_button(side, "启动空地通信节点", lambda: self.air_ground.toggle())
         self.air_ground = AirGroundControl(air_ground_button, self.events)
-        self.calibration_button = self.field_button(side, "配准", self.toggle_calibration)
         self.record_button = self.field_button(side, "录包", self.record)
         side.addWidget(self.notice)
         side.addWidget(self.record_text)
@@ -570,7 +557,7 @@ class Operator(QtWidgets.QWidget):
         form.addWidget(self.details, 7, 0, 1, 2)
         self.navigation_button = button("导航", self.toggle_navigation, form, 8, 0, 2)
         self.navigation_button.setObjectName("TaskAction")
-        self.navigation_button.setToolTip("导航到已选目标，再次点击取消")
+        self.navigation_button.setToolTip("发送选中的目标，目标未改时再次点击可取消")
         form.setRowStretch(9, 1)
         self.mode.currentIndexChanged.connect(self.mode_changed)
 
@@ -578,16 +565,17 @@ class Operator(QtWidgets.QWidget):
         try:
             # The service panel remains available while the ROS Master is down.
             rospy.init_node("slicer_operator_ui", disable_signals=True)
-            sdk = UgvClient(server_timeout=0., status_cb=lambda value: self.events.put(("status", value)))
-            nav, calibration, grasp = sdk.navigation, sdk.calibration, sdk.grasp
+            nav = ActionChannel("/ugv/navigate", NavigateToPointAction, server_timeout=0.)
+            grasp = ActionChannel("/ugv/grasp", GraspAction, server_timeout=0.) if GraspAction else None
             map_to_wgs84 = rospy.ServiceProxy("/ugv/map_to_wgs84", MapToWgs84)
-            self.events.put(("ros", (nav, grasp, calibration, map_to_wgs84)))
+            self.events.put(("ros", (nav, grasp, map_to_wgs84)))
             self.subscribers = []
             topics = [
+                ("/ugv/status", UgvStatus, "status"),
                 ("/air_ground/v2/state", V2State, "air_ground_state"),
                 ("/ugv/navigate/status", GoalStatusArray, "navigation_status"),
                 ("/ugv/navigate/goal", NavigateToPointActionGoal, "navigation_goal"),
-                ("/ugv/calibrate_rtk/status", GoalStatusArray, "calibration_status"),
+                ("/ugv/navigate/result", NavigateToPointActionResult, "navigation_terminal"),
                 ("/ugv/navigate/feedback", NavigateToPointActionFeedback, "other_feedback"),
                 ("/gnss/diagnostics", DiagnosticArray, "gnss"),
                 ("/gnss/fix_quality", DiagnosticArray, "sigma"),
@@ -614,7 +602,8 @@ class Operator(QtWidgets.QWidget):
         try:
             self.map.connect_rviz(rospy.resolve_name("~map_point"), self.preview_pub.resolved_name,
                                   rospy.resolve_name("~waypoint_point"))
-            if self.preview is not None and self.preview.mode == Goal.LOCAL_POSE:
+            if (self.preview is not None and self.preview.mode == Goal.LOCAL_POSE
+                    and not self.active and not self.active_navigation_id()):
                 self.publish_preview(self.preview.local_target)
         except (ImportError, OSError, RuntimeError) as error:
             caption(self.map.canvas, f"RViz 无法加载 · {error}")
@@ -625,19 +614,8 @@ class Operator(QtWidgets.QWidget):
     def update_buttons(self, *_args):
         drive_block = self.drive_blocked()
         stopping = self.services.stopping_work
-        if self.base is not None and fresh(self.base.header.stamp) and self.base.hold:
-            self.cancel_calibration()
         nav_change = self.services.pending_change("navigation")
-        calibration_available = (not nav_change and self.calibration_status is not None
-                                 and fresh(self.calibration_status.header.stamp, 1.0)
-                                 and action_transport_ready(self.calibration_client))
-        calibration_busy = calibration_available and any(
-            item.status in GraspPanel.busy_states for item in self.calibration_status.status_list
-        )
-        calibrating = self.calibration_goal is not None
-        stationary = self.stationary()
-        self.grasp.update_actions(not (self.active or calibrating or calibration_busy or drive_block or stopping)
-                                  and stationary)
+        self.grasp.update_actions(not (self.active or drive_block or stopping) and self.stationary())
         nav_available = not nav_change and fresh(self.nav_server_stamp, 1.0) and action_transport_ready(self.client)
         self.services.set_navigation_ready(nav_available)
         if nav_change:
@@ -647,38 +625,20 @@ class Operator(QtWidgets.QWidget):
                          else "请先点「启动导航」")
         elif stopping:
             nav_block = "正在停止作业"
-        elif calibrating or calibration_busy:
-            nav_block = "正在执行 RTK 配准"
         elif self.grasp.occupied() or (self.base and self.base.active_velocity_source == "mission"):
             nav_block = "视觉或其他任务正在用车"
         else:
             nav_block = drive_block
         running = self.active and not self.cancel_pending
-        ready = self.tabs.currentIndex() == 0 and not self.active and self.preview is not None and not nav_block
+        ready = self.navigation_draft_ready(nav_block)
         task_running(self.navigation_button, running)
+        caption(self.navigation_button, "替换导航目标" if running and ready else "导航")
         self.navigation_button.setEnabled(running or ready)
         caption(self.drive_hint, nav_block if not self.active else "")
         self.navigation_block = nav_block
         self.update_waypoint_dialog()
 
-        if not calibration_available:
-            calibration_block = "RTK 配准接口未就绪"
-        elif stopping:
-            calibration_block = "正在停止作业"
-        elif calibration_busy:
-            calibration_block = "正在执行 RTK 配准"
-        elif self.active or self.grasp.occupied():
-            calibration_block = "导航或视觉任务正在用车"
-        else:
-            calibration_block = drive_block or ("" if stationary else "等待车辆停稳")
-        running = calibrating and not self.calibration_cancel_pending
-        task_running(self.calibration_button, running)
-        self.calibration_button.setEnabled(running or (not calibrating and not calibration_block))
-        self.calibration_button.setToolTip("再次点击取消配准" if running else calibration_block)
-        if not calibrating and not self.calibration_finished:
-            caption(self.calibration_text, calibration_block or "等待开始配准")
         self.record_button.setEnabled(bool(self.record_executable and self.ros_ready and not self.saving_recording))
-        indicate_running(self.calibration_button, calibrating)
         indicate_running(self.record_button, self.recording_active)
         base_ready = bool(self.base and fresh(self.base.header.stamp) and self.base.base_online)
         lidar_ready = fresh(self.scan_stamp, 1.0) and fresh(self.lio_stamp, 1.0)
@@ -741,19 +701,23 @@ class Operator(QtWidgets.QWidget):
 
     def preview_goal(self, *_args):
         self.preview = None
-        self.map.show_marker(False)
+        show_draft = not (self.active or self.active_navigation_id() or self.marker_tracks_navigation)
+        if show_draft:
+            self.map.show_marker(False)
         values = [field.text() for field in self.fields]
         if all(value.strip() for value in values[:2]):
             try:
                 self.preview, description = target(self.mode.currentData(), *values, self.verify.isChecked())
-                if self.preview.mode == Goal.LOCAL_POSE:
+                if show_draft and self.preview.mode == Goal.LOCAL_POSE:
                     self.publish_preview(self.preview.local_target)
-                caption(self.preview_text, description)
             except ValueError as error:
-                caption(self.preview_text, str(error))
+                description = str(error)
         else:
-            caption(self.preview_text, "用 2D Nav Goal 选点，或直接输入坐标" if self.mode.currentIndex() == 0
-                    else "输入目标的纬度和经度")
+            description = ("用 2D Nav Goal 选点，或直接输入坐标" if self.mode.currentIndex() == 0
+                           else "输入目标的纬度和经度")
+        self.draft_description = description
+        if show_draft:
+            caption(self.preview_text, description)
         self.update_buttons()
 
     def map_point(self, pose):
@@ -765,17 +729,16 @@ class Operator(QtWidgets.QWidget):
         if not fresh(pose.header.stamp, 1.0):
             caption(self.notice, "目标已过期，请重新选点")
             return
-        if self.active or self.calibration_goal is not None:
-            caption(self.notice, "等待当前导航结束后再选点" if self.active else "等待 RTK 配准结束后再选点")
-            self.map.select_move()
-            return
         self.tabs.setCurrentIndex(0)
         self.mode.setCurrentIndex(0)
         self.fields[0].setText(f"{x:.4f}")
         self.fields[1].setText(f"{y:.4f}")
         self.preview_goal()
         self.map.select_move()
-        self.toggle_navigation()
+        if self.navigation_block:
+            caption(self.notice, self.navigation_block)
+        elif self.preview is not None:
+            self.send_navigation(self.preview)
 
     def waypoint_point(self, pose):
         try:
@@ -848,14 +811,12 @@ class Operator(QtWidgets.QWidget):
             return request.error
         if request.goal is None:
             return "正在读取此点的 WGS84 经纬度…"
-        if self.active or (self.base and (self.base.goal_id or self.base.nav_goal_id)):
-            return "等待当前导航结束后再选点"
         if self.navigation_block:
             return self.navigation_block
         if (not self.base.wgs84_valid or self.base.alignment_state != UgvStatus.ALIGNMENT_READY):
-            return "等待新鲜 RTK 数据及有效配准"
+            return "等待新鲜 RTK 数据及有效地理参考"
         if self.base.transform_version != request.transform_version:
-            return "RTK 配准版本已变化，请重新选点"
+            return "地理参考版本已变化，请重新选点"
         return ""
 
     def update_waypoint_dialog(self):
@@ -890,19 +851,97 @@ class Operator(QtWidgets.QWidget):
             self.preview_pub.publish(marker)
             self.map.show_marker(True)
 
+    def active_navigation_id(self):
+        status = self.base
+        if (status is None or not fresh(status.header.stamp) or status.header.stamp <= self.nav_stopped_at
+                or status.phase == UgvStatus.IDLE
+                or status.goal_id in self.navigation_terminals
+                or (status.last_result_valid and status.last_goal_id == status.goal_id)):
+            return ""
+        return status.goal_id
+
+    def observe_navigation_feedback(self, message):
+        goal_id = message.status.goal_id.id
+        feedback = message.feedback
+        if (not goal_id or feedback.goal_id != goal_id or not fresh(message.header.stamp)
+                or message.header.stamp <= self.nav_stopped_at
+                or message.status.status not in (GoalStatus.ACTIVE, GoalStatus.PREEMPTING)):
+            return
+        # Keep versions separately so an old projection cannot displace a current one.
+        key = goal_id, feedback.transform_version
+        previous = self.navigation_feedback.get(key)
+        if previous is None or message.header.stamp >= previous.header.stamp:
+            self.navigation_feedback[key] = message
+
+    def update_navigation_display(self):
+        goal_id = self.active_navigation_id()
+        if self.observed_goal is not None and self.observed_goal.goal_id.id != goal_id:
+            self.observed_goal = None
+        if goal_id and self.observed_goal is None:
+            self.observed_goal = next((goal for goal in reversed(self.recent_navigation_goals)
+                                       if goal.goal_id.id == goal_id), None)
+        self.navigation_feedback = {key: message for key, message in self.navigation_feedback.items()
+                                    if fresh(message.header.stamp) and message.header.stamp > self.nav_stopped_at}
+        if not (goal_id or self.active or self.marker_tracks_navigation):
+            return
+        self.marker_tracks_navigation = bool(goal_id or self.active)
+
+        # A zero version is the server's local-map projection. A degraded GNSS fix
+        # can leave the committed geographic transform available at the same version.
+        status = self.base
+        version = (status.transform_version if goal_id and status.alignment_state != UgvStatus.ALIGNMENT_UNAVAILABLE
+                   else 0)
+        mode = self.observed_goal.goal.mode if self.observed_goal is not None else None
+        goal_messages = [message for (observed_id, _), message in self.navigation_feedback.items()
+                         if observed_id == goal_id]
+        latest = max(goal_messages, key=lambda value: value.header.stamp, default=None)
+        if latest is not None:
+            if not self.active:
+                self.local_result = False
+            caption(self.details, progress_text(latest.feedback))
+        candidates = (message for message in goal_messages if message.feedback.transform_version in (0, version))
+        message = max(candidates, key=lambda value: (value.header.stamp, not value.feedback.projected_target_valid),
+                      default=None)
+        pose = None
+        if message is not None:
+            feedback = message.feedback
+            if (feedback.projected_target_valid
+                    and (mode != Goal.WGS84 or feedback.transform_version != 0)
+                    and (mode != Goal.LOCAL_POSE or feedback.transform_version == 0)):
+                try:
+                    x, y = map_coordinates(feedback.projected_target)
+                    pose = feedback.projected_target
+                    caption(self.preview_text, f"活动目标 · map ({x:.3f}, {y:.3f}) m · 变换 {feedback.transform_version}")
+                except ValueError:
+                    pass
+        if pose is None:
+            self.marker_feedback = None
+            self.map.show_marker(False)
+            if goal_id:
+                caption(self.preview_text, "活动目标投影暂不可用")
+            elif self.active:
+                caption(self.preview_text, "等待导航反馈")
+            else:
+                caption(self.preview_text, self.draft_description)
+        elif message is not self.marker_feedback and self.preview_pub is not None:
+            self.publish_preview(pose)
+            self.marker_feedback = message
+
+    def navigation_draft_ready(self, block):
+        return (self.tabs.currentIndex() == 0 and self.preview is not None
+                and self.preview is not self.navigation_goal and not block)
+
     def toggle_navigation(self):
-        if self.active:
-            self.cancel()
-            return
         self.update_buttons()
-        if not self.navigation_button.isEnabled():
-            return
-        self.send_navigation(self.preview)
+        if self.navigation_draft_ready(self.navigation_block):
+            self.send_navigation(self.preview)
+        elif self.active:
+            self.cancel()
 
     def send_navigation(self, goal):
+        previous = self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates
         self.active, self.cancel_pending = True, False
         self.local_result = False
-        self.preview_mode = goal.mode
         self.navigation_goal = goal
         self.navigation_coordinates = None
         if goal.mode == Goal.WGS84:
@@ -915,12 +954,10 @@ class Operator(QtWidgets.QWidget):
         try:
             self.client.send_goal(
                 goal,
-                done_cb=lambda state, result: self.events.put(("result", (state, result))),
-                feedback_cb=lambda value: self.events.put(("feedback", value)),
+                done_cb=lambda state, result: self.events.put(("result", (goal, state, result))),
             )
         except UgvClientError as error:
-            self.active = False
-            self.navigation_goal = None
+            self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates = previous
             caption(self.details, str(error))
             self.update_buttons()
             return
@@ -934,48 +971,10 @@ class Operator(QtWidgets.QWidget):
             caption(self.details, "已请求取消，等待导航终态")
             self.update_buttons()
 
-    def toggle_calibration(self):
-        if self.calibration_goal is not None:
-            self.cancel_calibration()
-            self.update_buttons()
-            return
-        self.update_buttons()
-        if not self.calibration_button.isEnabled():
-            return
-        goal = self.calibration_goal = Goal()
-        self.calibration_finished = False
-        try:
-            self.calibration_client.send_goal(
-                goal,
-                done_cb=lambda state, result: self.events.put(("calibration_result", (goal, state, result))),
-                feedback_cb=lambda value: self.events.put(("calibration_feedback", (goal, value))),
-            )
-        except UgvClientError as error:
-            self.finish_calibration(str(error))
-            self.update_buttons()
-            return
-        caption(self.calibration_text, "已请求开始配准")
-        self.update_buttons()
-
-    def cancel_calibration(self):
-        if self.calibration_goal is not None and not self.calibration_cancel_pending:
-            self.calibration_cancel_pending = True
-            self.calibration_client.cancel_goal()
-            task_running(self.calibration_button, False)
-            self.calibration_button.setEnabled(False)
-            caption(self.calibration_text, "已请求取消配准，等待停稳确认")
-
-    def finish_calibration(self, description):
-        self.calibration_goal = None
-        self.calibration_cancel_pending = False
-        self.calibration_finished = True
-        caption(self.calibration_text, description)
-
     def stop_services(self):
         if self.waypoint is not None:
             self.waypoint.dialog.reject()
         self.cancel()
-        self.cancel_calibration()
         self.grasp.cancel()
         self.services.stop_work()
         self.update_buttons()
@@ -986,9 +985,6 @@ class Operator(QtWidgets.QWidget):
         if self.ros_ready:
             self.nav_stopped_at = rospy.Time.now()
         self.nav_server_stamp = rospy.Time()
-        self.calibration_status = None
-        if self.calibration_goal is not None:
-            self.events.put(("calibration_service_stopped", self.calibration_goal))
         self.update_buttons()
 
     def record(self):
@@ -1027,7 +1023,6 @@ class Operator(QtWidgets.QWidget):
     def show_rtk_positions(self, status):
         aligned = status is not None and bool(status.transform_version)
         self.rtk_receiver.setVisible(not aligned)
-        self.calibration_text.setVisible(not aligned or self.calibration_goal is not None)
         current = target = "—"
         valid = status is not None and fresh(status.header.stamp)
         if valid and status.wgs84_valid:
@@ -1036,14 +1031,14 @@ class Operator(QtWidgets.QWidget):
               and self.fix.status.status != NavSatStatus.STATUS_NO_FIX
               and all(map(math.isfinite, (self.fix.latitude, self.fix.longitude)))):
             current = f"{self.fix.latitude:.8f}°, {self.fix.longitude:.8f}°"
-        if self.navigation_coordinates is not None:
+        goal = self.observed_goal.goal if self.observed_goal is not None else None
+        if (self.navigation_coordinates is not None
+                and (not self.active_navigation_id() or goal == self.navigation_goal)):
             latitude, longitude, version = self.navigation_coordinates
             if version is None or (valid and version == status.transform_version):
                 target = f"{latitude:.8f}°, {longitude:.8f}°"
-        if valid and self.observed_goal and status.goal_id == self.observed_goal.goal_id.id:
-            goal = self.observed_goal.goal
-            if goal.mode == Goal.WGS84:
-                target = f"{goal.latitude_deg:.8f}°, {goal.longitude_deg:.8f}°"
+        if valid and goal is not None and goal.mode == Goal.WGS84:
+            target = f"{goal.latitude_deg:.8f}°, {goal.longitude_deg:.8f}°"
         caption(self.rtk_pose, f"当前位置 · {current}\n导航目标 · {target}")
 
     def show_status(self):
@@ -1073,7 +1068,7 @@ class Operator(QtWidgets.QWidget):
         if not status.base_online and status.reason:
             details += f" · {status.reason}"
         caption(self.base_text, details, tone)
-        phase = ("配准" if self.calibration_goal is not None else PHASES.get(status.phase, "未知"))
+        phase = PHASES.get(status.phase, "未知")
         caption(self.mission_text, f"任务 · {phase}")
         if (not self.active and not self.local_result and status.last_result_valid and status.navigation_reason
                 and status.last_goal_id != self.last_displayed_result):
@@ -1126,7 +1121,7 @@ class Operator(QtWidgets.QWidget):
             except Empty:
                 break
             if event == "ros":
-                self.client, self.grasp.client, self.calibration_client, self.map_to_wgs84 = value
+                self.client, self.grasp.client, self.map_to_wgs84 = value
                 self.ros_ready = True
                 caption(self.notice, "已连接车端")
                 self.connect_map()
@@ -1135,13 +1130,13 @@ class Operator(QtWidgets.QWidget):
             elif event == "status":
                 self.base = value
             elif event == "navigation_goal":
-                self.observed_goal = value
+                self.recent_navigation_goals.append(value)
+            elif event == "navigation_terminal":
+                if fresh(value.header.stamp, 1.0) and value.header.stamp > self.nav_stopped_at:
+                    self.navigation_terminals.append(value.status.goal_id.id)
             elif event == "navigation_status":
                 if value.header.stamp > self.nav_stopped_at:
                     self.nav_server_stamp = value.header.stamp
-            elif event == "calibration_status":
-                if value.header.stamp > self.nav_stopped_at:
-                    self.calibration_status = value
             elif event in ("gnss", "sigma", "fix", "scan_stamp", "lio_stamp"):
                 setattr(self, event, value)
             elif event == "map_point":
@@ -1155,44 +1150,19 @@ class Operator(QtWidgets.QWidget):
                 if goal is self.navigation_goal:
                     self.navigation_coordinates = (response.latitude_deg, response.longitude_deg,
                                                    response.transform_version)
-            elif event == "feedback":
-                caption(self.details, progress_text(value))
-                if value.projected_target_valid:
-                    point = value.projected_target.pose.position
-                    self.publish_preview(value.projected_target)
-                    caption(self.preview_text, f"map ({point.x:.3f}, {point.y:.3f}) m · 变换 {value.transform_version}")
-                elif self.preview_mode == Goal.WGS84:
-                    caption(self.preview_text, "投影位置待配准确定")
             elif event == "other_feedback":
-                if (not self.active and self.base and self.base.goal_id
-                        and value.status.goal_id.id == self.base.goal_id and fresh(value.header.stamp)):
-                    self.local_result = False
-                    caption(self.details, progress_text(value.feedback))
+                self.observe_navigation_feedback(value)
             elif event == "result":
+                goal, state, result = value
+                if goal is not self.navigation_goal:
+                    continue
                 self.active = self.cancel_pending = False
                 self.navigation_goal = self.navigation_coordinates = None
                 self.local_result = True
-                caption(self.details, result_text(*value))
-                caption(self.notice, result_text(*value))
+                caption(self.details, result_text(state, result))
+                caption(self.notice, result_text(state, result))
                 if self.base is not None:
                     self.last_displayed_result = self.base.last_goal_id
-            elif event == "calibration_feedback":
-                goal, feedback = value
-                if goal is self.calibration_goal and not self.calibration_cancel_pending:
-                    if feedback.phase == Feedback.PREPARING and feedback.remaining_distance_valid:
-                        caption(self.calibration_text,
-                                f"正在原路倒车 · 剩余 {feedback.remaining_distance_m:.2f} m")
-                    else:
-                        caption(self.calibration_text, progress_text(feedback, CALIBRATION_PHASES))
-            elif event == "calibration_result":
-                goal, state, result = value
-                if goal is self.calibration_goal:
-                    description = calibration_result_text(state, result)
-                    self.finish_calibration(description)
-                    caption(self.notice, f"配准 · {description}")
-            elif event == "calibration_service_stopped":
-                if value is self.calibration_goal:
-                    self.finish_calibration("导航服务已停止 · 停稳未确认")
             elif event == "grasp_status":
                 self.grasp.server_status = value
             elif event == "grasp_result":
@@ -1220,8 +1190,10 @@ class Operator(QtWidgets.QWidget):
             self.recording_active = True
             caption(self.record_text, f"正在录包 · {self.record_path}")
         self.record_text.setVisible(bool(self.record_text.text()))
+        self.update_navigation_display()
         self.show_status()
         self.show_receiver()
+        self.map.update_satellite(self.base, self.map_to_wgs84)
         self.air_ground.refresh()
         self.update_buttons()
         if rospy.is_shutdown():
@@ -1236,7 +1208,6 @@ class Operator(QtWidgets.QWidget):
         if self.waypoint is not None:
             self.waypoint.dialog.reject()
         self.cancel()
-        self.cancel_calibration()
         self.grasp.cancel()
         self.stop_record()
         self.map.close_map()

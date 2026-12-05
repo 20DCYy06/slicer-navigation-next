@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.0.2)
 project(slicer_gnss)
-find_package(catkin REQUIRED)
+find_package(catkin REQUIRED COMPONENTS message_generation std_msgs)
 catkin_python_setup()
-catkin_package()
+add_message_files(FILES Heading.msg)
+generate_messages(DEPENDENCIES std_msgs)
+catkin_package(CATKIN_DEPENDS message_runtime std_msgs)
 catkin_install_python(PROGRAMS scripts/gnss_node.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
 install(DIRECTORY config launch LICENSES DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

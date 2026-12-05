@@ -1,18 +1,15 @@
 # V1.10 field cruise speed and Guard braking limits.
-max_linear_mps: 0.80
-max_angular_rps: 0.45
+max_linear_mps: 0.55
+max_angular_rps: 1.0
 linear_acceleration_mps2: 0.45
 normal_decel_mps2: 0.70
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.45
-soft_decel_mps2: 0.30
 guard_reaction_sec: 0.25
-guard_hard_stop_m: 0.40
-guard_soft_stop_m: 0.55
-# Confirm on three distinct local costmap frames. Hard stops bypass this count.
-guard_soft_frames: 3
+# Shared with the local velocity planner.
 min_navigation_linear_mps: 0.0175
-footprint: [[-0.145, -0.14], [0.2, -0.14], [0.2, 0.14], [-0.145, 0.14]]
+# Measured chassis and cables, with 5 mm per side in base_link.
+footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]
 stop_linear_mps: 0.01
 stop_angular_rps: 0.05
 stop_window_s: 1.0

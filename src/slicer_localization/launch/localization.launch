@@ -1,6 +1,7 @@
 <launch>
   <arg name="start_lio" default="true"/>
   <arg name="livox_config" default="$(find slicer_localization)/config/MID360.json"/>
+  <arg name="geographic_config" default=""/>
   <!-- FAST-LIO and the Livox driver read their acquisition parameters globally. -->
   <group if="$(arg start_lio)">
     <rosparam command="load" file="$(find slicer_localization)/config/lio.yaml"/>
@@ -47,5 +48,18 @@
     <rosparam command="load" file="$(find slicer_localization)/config/ekf_velocity_response.yaml"/>
     <remap from="odometry/filtered" to="/odometry/global"/>
     <remap from="set_pose" to="/ugv/internal/global_ekf/set_pose"/>
+  </node>
+  <node pkg="slicer_localization" type="geographic_localization.py" name="slicer_geographic_localization"
+        output="screen" clear_params="true">
+    <rosparam command="load" file="$(find slicer_localization)/config/sensor_geometry.yaml"/>
+    <rosparam command="load" ns="geographic" file="$(find slicer_localization)/config/um982_mount.yaml"/>
+    <rosparam if="$(eval arg('geographic_config') != '')" command="load" ns="geographic"
+              file="$(arg geographic_config)"/>
+  </node>
+  <node pkg="robot_localization" type="ekf_localization_node" name="slicer_relative_motion_ekf"
+        output="screen" clear_params="true">
+    <rosparam command="load" file="$(find slicer_localization)/config/relative_motion_ekf.yaml"/>
+    <remap from="odometry/filtered" to="/ugv/internal/relative_odom"/>
+    <remap from="set_pose" to="/ugv/internal/relative_motion_ekf/set_pose"/>
   </node>
 </launch>

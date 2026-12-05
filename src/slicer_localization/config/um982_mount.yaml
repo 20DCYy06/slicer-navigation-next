@@ -1,0 +1,5 @@
+# The installed dual antenna's midpoint is above the MID360 origin.
+antenna_center_above_laser_m: 0.25
+# ANT1 (left) to ANT2 (right), counterclockwise from base_link +X.
+heading_baseline_yaw_deg: -90.0
+# At startup ANT1 and ANT2 offsets use the first valid receiver baseline.
