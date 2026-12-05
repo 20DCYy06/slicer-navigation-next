@@ -1,6 +1,8 @@
 # Clockwise is positive, including in feedback and result.
 float64 angle_deg
 duration timeout
+# False enables obstacle Guard. True skips obstacle checks for this goal.
+bool disable_guard
 ---
 uint16 SUCCESS=0
 uint16 CANCELED=1

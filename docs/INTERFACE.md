@@ -99,8 +99,8 @@ goal = client.navigate_map(x, y, yaw=None)  # 已确认的现场目标，单位 
 
 | API | 用途 |
 | --- | --- |
-| `base_go(distance_m, max_speed_mps, wait=False, *, timeout=None)` | 有符号直行，单位 m、m/s。 |
-| `base_turn(angle_deg, wait=False, *, timeout=None)` | 有符号原地转向，单位度，顺时针为正。 |
+| `base_go(distance_m, max_speed_mps, wait=False, *, timeout=None, guard=1)` | 有符号直行，单位 m、m/s。 |
+| `base_turn(angle_deg, wait=False, *, timeout=None, guard=1)` | 有符号原地转向，单位度，顺时针为正。 |
 | `navigate_direct(x, y, wait=False, *, timeout=None)` | `map` 绝对位置直达。 |
 | `navigate_map(x, y, yaw=None, wait=False)` | 本地地图导航。 |
 | `navigate_wgs84(lat, lon, wait=False, verify=False)` | 经纬度导航。配送目标显式传 `verify=True`。 |

@@ -56,4 +56,10 @@
     <rosparam if="$(eval arg('geographic_config') != '')" command="load" ns="geographic"
               file="$(arg geographic_config)"/>
   </node>
+  <node pkg="robot_localization" type="ekf_localization_node" name="slicer_relative_motion_ekf"
+        output="screen" clear_params="true">
+    <rosparam command="load" file="$(find slicer_localization)/config/relative_motion_ekf.yaml"/>
+    <remap from="odometry/filtered" to="/ugv/internal/relative_odom"/>
+    <remap from="set_pose" to="/ugv/internal/relative_motion_ekf/set_pose"/>
+  </node>
 </launch>

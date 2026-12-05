@@ -2,6 +2,8 @@
 float64 distance_m
 float64 max_speed_mps
 duration timeout
+# False enables obstacle Guard. True skips obstacle checks for this goal.
+bool disable_guard
 ---
 uint16 SUCCESS=0
 uint16 CANCELED=1

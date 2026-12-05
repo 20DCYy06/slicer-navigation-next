@@ -27,6 +27,9 @@ def main():
     go.add_argument("max_speed_mps", type=finite)
     turn = modes.add_parser("turn", help="relative angle in degrees, clockwise positive")
     turn.add_argument("angle_deg", type=finite)
+    for relative in (go, turn):
+        relative.add_argument("--guard", type=int, choices=(0, 1), default=1,
+                              help="1 checks obstacles; 0 skips obstacle checks for this goal")
     direct = modes.add_parser("direct", help="absolute x and y in map, in metres")
     direct.add_argument("x_m", type=finite)
     direct.add_argument("y_m", type=finite)
@@ -47,9 +50,9 @@ def main():
     canceled = False
     try:
         if args.mode == "go":
-            call = client.base_go(args.distance_m, args.max_speed_mps, **options)
+            call = client.base_go(args.distance_m, args.max_speed_mps, guard=args.guard, **options)
         elif args.mode == "turn":
-            call = client.base_turn(args.angle_deg, **options)
+            call = client.base_turn(args.angle_deg, guard=args.guard, **options)
         elif args.mode == "direct":
             call = client.navigate_direct(args.x_m, args.y_m, **options)
         else:

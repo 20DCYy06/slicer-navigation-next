@@ -115,6 +115,12 @@ def _finite(*values):
         raise ValueError("Coordinates and angles must be finite")
 
 
+def _disable_guard(guard):
+    if guard not in (0, 1):
+        raise ValueError("guard must be 0 or 1")
+    return guard == 0
+
+
 def _action_timeout(timeout):
     if timeout is None:
         return rospy.Duration()
@@ -194,19 +200,20 @@ class UgvClient:
                                    require_geographic_verification=verify)
         return self.navigate_goal(goal, wait, **callbacks)
 
-    def base_go(self, distance_m, max_speed_mps, wait=False, *, timeout=None, **callbacks):
+    def base_go(self, distance_m, max_speed_mps, wait=False, *, timeout=None, guard=1, **callbacks):
         """Drive a signed distance in metres, with positive distance forward."""
         _finite(distance_m)
         if not isfinite(max_speed_mps) or max_speed_mps <= 0.:
             raise ValueError("Maximum speed must be finite and positive")
         goal = BaseGoGoal(distance_m=distance_m, max_speed_mps=max_speed_mps,
-                          timeout=_action_timeout(timeout))
+                          timeout=_action_timeout(timeout), disable_guard=_disable_guard(guard))
         return self._send(self.base_go_channel, goal, wait, **callbacks)
 
-    def base_turn(self, angle_deg, wait=False, *, timeout=None, **callbacks):
+    def base_turn(self, angle_deg, wait=False, *, timeout=None, guard=1, **callbacks):
         """Turn a relative angle in degrees, with positive angle clockwise."""
         _finite(angle_deg)
-        goal = BaseTurnGoal(angle_deg=angle_deg, timeout=_action_timeout(timeout))
+        goal = BaseTurnGoal(angle_deg=angle_deg, timeout=_action_timeout(timeout),
+                            disable_guard=_disable_guard(guard))
         return self._send(self.base_turn_channel, goal, wait, **callbacks)
 
     def navigate_direct(self, x, y, wait=False, *, timeout=None, **callbacks):

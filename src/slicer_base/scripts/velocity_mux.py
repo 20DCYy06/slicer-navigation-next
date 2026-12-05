@@ -127,6 +127,7 @@ class MuxNode:
             # A past e-stop requires an explicit Release after restart.
             self.policy.hold(time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
+        self.unguarded_authority = None
         self.guard = Guard(self.limits)
         self.guard_debug = GuardDebug()
         self.lock = Lock()
@@ -147,6 +148,7 @@ class MuxNode:
             rospy.Service("/ugv/control/hold", Control, self.hold),
             rospy.Service("/ugv/control/release", Control, self.release),
             rospy.Service("/ugv/internal/nav_authority", NavigationAuthority, self.authority),
+            rospy.Service("/ugv/internal/relative_motion_authority", NavigationAuthority, self.authority_relative),
         ]
 
     def set_output(self, velocity, now, stamp):
@@ -236,14 +238,20 @@ class MuxNode:
                     return ControlResponse(False, "could not clear restart Hold marker")
             return ControlResponse(accepted, reason)
 
-    def authority(self, request):
+    def authority_relative(self, request):
+        return self.authority(request, unguarded=True)
+
+    def authority(self, request, unguarded=False):
         with self.lock:
             now, stamp = time.monotonic(), rospy.Time.now()
             self.refresh_driver(now, stamp)
             previous = self.policy.goal_id
             result = self.policy.authorize(request.goal_id, request.enable, request.control_epoch, now, stamp.to_sec())
-            if result[0] and previous != self.policy.goal_id and previous:
-                self.set_output(ZERO, now, stamp)
+            if result[0]:
+                self.unguarded_authority = ((self.policy.epoch, self.policy.goal_id)
+                                           if unguarded and request.enable else None)
+                if previous and previous != self.policy.goal_id:
+                    self.set_output(ZERO, now, stamp)
             return NavigationAuthorityResponse(*result)
 
     def refresh_driver(self, now, stamp):
@@ -260,6 +268,7 @@ class MuxNode:
             source, requested = self.policy.select(now)
             expires = self.policy.slots[source][0] if source != "zero" else now
             epoch, goal_id = self.policy.epoch, self.policy.goal_id
+            unguarded = source == "nav" and self.unguarded_authority == (epoch, goal_id)
             previous = self.output
             dt = min(self.period, max(0., now - self.output_time))
         reason = ""
@@ -267,7 +276,7 @@ class MuxNode:
         selected_source = source
         if source == "zero" or requested == previous == ZERO or (source == "teleop" and requested == ZERO):
             output = ZERO
-        elif source == "teleop":
+        elif source == "teleop" or unguarded:
             output = self.limits.output(requested, previous, dt)
         else:
             started = time.perf_counter() if trace is not None else None
@@ -284,6 +293,8 @@ class MuxNode:
             # the output checked using the original, still-fresh command.
             latest_source = self.policy.select(now)[0]
             same_owner = (epoch, goal_id, source) == (self.policy.epoch, self.policy.goal_id, latest_source)
+            if unguarded and self.unguarded_authority != (epoch, goal_id):
+                same_owner = False
             if not same_owner or now >= expires:
                 if trace is not None and trace.phase == "evaluated":
                     trace.phase = "discarded"

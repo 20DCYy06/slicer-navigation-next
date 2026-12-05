@@ -16,7 +16,7 @@ import rospy
 from actionlib_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import Imu, LaserScan
 from tf.transformations import quaternion_from_euler
 
 from slicer_interfaces.msg import NavigateToPointAction, NavigateToPointFeedback as Feedback
@@ -80,6 +80,10 @@ class Task:
         return self.motion_kind or "Navigate", self.goal_id, self.authority_id
 
     @property
+    def guard_disabled(self):
+        return self.motion_kind in (GO, TURN) and self.goal.disable_guard
+
+    @property
     def requires_yaw(self):
         return not self.motion_kind and self.goal.mode == Goal.LOCAL_POSE and self.goal.has_yaw
 
@@ -133,6 +137,9 @@ class NavigationServer:
         self.pose = None
         self.lio_stamp = rospy.Time()
         self.odom = None
+        self.relative_odom = None
+        self.relative_imu_stamp = rospy.Time()
+        self.relative_wheel_stamp = rospy.Time()
         self.grid = None
         self.local_grid = None
         self.scan_stamp = rospy.Time()
@@ -178,12 +185,16 @@ class NavigationServer:
         self.geo = RosGeographicClient()
         self.move_base = MoveBaseAdapter()
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
+        self.claim_relative = rospy.ServiceProxy("/ugv/internal/relative_motion_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)
         self.status = rospy.Publisher("/ugv/internal/navigation_status", UgvStatus, queue_size=1)
         self.subscribers = [
             rospy.Subscriber("/ugv/internal/base_status", UgvStatus, self.on_base, queue_size=1),
             rospy.Subscriber("/odometry/global", Odometry, self.on_pose, queue_size=1),
             rospy.Subscriber("/lio/odom", Odometry, self.on_lio, queue_size=5),
+            rospy.Subscriber("/ugv/internal/relative_odom", Odometry, self.on_relative_odom, queue_size=1),
+            rospy.Subscriber("/ugv/internal/wheel_odom", Odometry, self.on_relative_wheel, queue_size=1),
+            rospy.Subscriber("/livox/imu", Imu, self.on_relative_imu, queue_size=1),
             rospy.Subscriber("/scan", LaserScan, self.on_scan, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", OccupancyGrid, self.on_grid, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", OccupancyGrid, self.on_local_grid, queue_size=1),
@@ -214,7 +225,8 @@ class NavigationServer:
                 if not self.observed_stop(task, msg)[1]:
                     task.stop_observed_at = None
                 if ((task.settling or task.stop_code == Result.SUCCESS and task.after_stop is None)
-                        and self.admitted_goal == task.owner and msg.nav_goal_id == task.authority_id
+                        and not task.guard_disabled and self.admitted_goal == task.owner
+                        and msg.nav_goal_id == task.authority_id
                         and fresh(msg.header.stamp, .5) and msg.reason.startswith("HARD_STOP")):
                     task.settle_guard_reason = msg.reason
                     self.ownership.disarm(task.owner)
@@ -235,34 +247,61 @@ class NavigationServer:
                 self.pose = msg
 
     def on_lio(self, msg):
-        if msg.header.frame_id != "odom" or msg.child_frame_id != "base_link":
-            with self.dispatch_lock:
-                self.odom = None
-                task = self.relative_task or self.task
-                if task is not None and isinstance(task.controller, (BaseGo, BaseTurn)):
-                    task.motion_issue = "Odom reference frame changed"
-            return
-        header = msg.header
-        self.lio_stamp = header.stamp
-        p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        valid = (all(math.isfinite(v) for v in (p.x, p.y))
-                 and abs(math.hypot(q.x, q.y, q.z, q.w) - 1.0) <= .02
-                 and fresh(header.stamp, .5))
         with self.dispatch_lock:
             previous = self.odom
-            self.odom = (header, (p.x, p.y, yaw_of(q))) if valid else None
-            task = self.relative_task or self.task
-            if task is None or task.motion_issue or not isinstance(task.controller, (BaseGo, BaseTurn)):
-                return
-            try:
-                if self.odom is None:
-                    raise ValueError("Fresh continuous odom is required")
-                if previous is not None and header.seq < previous[0].seq:
-                    raise ValueError("Odom publisher sequence restarted")
-                task.controller.observe(header.stamp.to_sec(), self.odom[1])
-                task.motion_stamp = header.stamp
-            except ValueError as exc:
-                task.motion_issue = str(exc)
+            self.odom = self.odometry_sample(msg)
+            if msg.header.frame_id == "odom" and msg.child_frame_id == "base_link":
+                self.lio_stamp = msg.header.stamp
+            task = self.task
+            if task is not None and not task.motion_kind and isinstance(task.controller, BaseGo):
+                self.observe_relative(task, previous, self.odom)
+
+    def on_relative_odom(self, msg):
+        with self.dispatch_lock:
+            previous = self.relative_odom
+            self.relative_odom = self.odometry_sample(msg)
+            if self.relative_task is not None:
+                self.observe_relative(self.relative_task, previous, self.relative_odom)
+
+    def on_relative_imu(self, msg):
+        gyro = msg.angular_velocity
+        if (msg.header.frame_id == "livox_frame" and all(math.isfinite(v) for v in (gyro.x, gyro.y, gyro.z))
+                and fresh(msg.header.stamp, .5)):
+            self.relative_imu_stamp = msg.header.stamp
+
+    def on_relative_wheel(self, msg):
+        if (msg.child_frame_id == "base_link" and math.isfinite(msg.twist.twist.linear.x)
+                and fresh(msg.header.stamp, .5)):
+            self.relative_wheel_stamp = msg.header.stamp
+
+    def relative_inputs_fresh(self):
+        return fresh(self.relative_imu_stamp, .5) and fresh(self.relative_wheel_stamp, .5)
+
+    @staticmethod
+    def odometry_sample(msg):
+        if msg.header.frame_id != "odom" or msg.child_frame_id != "base_link":
+            return None
+        header = msg.header
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        if (all(math.isfinite(v) for v in (p.x, p.y))
+                and abs(math.hypot(q.x, q.y, q.z, q.w) - 1.0) <= .02 and fresh(header.stamp, .5)):
+            return header, (p.x, p.y, yaw_of(q))
+        return None
+
+    @staticmethod
+    def observe_relative(task, previous, sample):
+        if task.motion_issue:
+            return
+        try:
+            if sample is None:
+                raise ValueError("Fresh continuous odom is required")
+            header, pose = sample
+            if previous is not None and header.seq < previous[0].seq:
+                raise ValueError("Odom publisher sequence restarted")
+            task.controller.observe(header.stamp.to_sec(), pose)
+            task.motion_stamp = header.stamp
+        except ValueError as exc:
+            task.motion_issue = str(exc)
 
     def on_grid(self, msg):
         if msg.header.frame_id == "map":
@@ -382,9 +421,10 @@ class NavigationServer:
         if (not base.stop_valid or not base.stopped or not base.velocity_valid
                 or not fresh(base.velocity.header.stamp, self.stop_freshness)):
             return Result.STOP_NOT_CONFIRMED, "Fresh measured stop is required at acceptance"
-        if self.odom is None or not fresh(self.odom[0].stamp, .5):
-            return Result.LOCALIZATION_UNAVAILABLE, "Fresh continuous odom is required at acceptance"
-        header, pose = self.odom
+        if (self.relative_odom is None or not fresh(self.relative_odom[0].stamp, .5)
+                or not self.relative_inputs_fresh()):
+            return Result.LOCALIZATION_UNAVAILABLE, "Fresh MID360 IMU and wheel odometry are required at acceptance"
+        header, pose = self.relative_odom
         stamp = header.stamp.to_sec()
         if task.motion_kind == GO:
             task.controller = BaseGo(stamp, pose, task.goal.distance_m, task.goal.max_speed_mps,
@@ -554,7 +594,8 @@ class NavigationServer:
         task.motion_stamp = sample.header.stamp
 
     def motion_measurement(self, task):
-        if task.motion_issue or task.motion_stamp is None or not fresh(task.motion_stamp, .5):
+        if (task.motion_issue or task.motion_stamp is None or not fresh(task.motion_stamp, .5)
+                or (task.motion_kind in (GO, TURN) and not self.relative_inputs_fresh())):
             return None
         return task.controller
 
@@ -566,17 +607,20 @@ class NavigationServer:
         if task.motion_issue:
             self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, task.motion_issue)
             return
-        if base.nav_goal_id == task.authority_id and base.reason.startswith("HARD_STOP"):
+        if (not task.guard_disabled and base.nav_goal_id == task.authority_id
+                and base.reason.startswith("HARD_STOP")):
             stale = base.reason.startswith("HARD_STOP SENSOR_STALE")
             blocked = Result.NO_PATH if backing_out else MotionResult.BLOCKED
             self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE if stale else blocked, base.reason)
             return
         grid = self.local_grid
-        if (grid is None or not fresh(grid.header.stamp, 1.5) or not fresh(self.scan_stamp, .5)
-                or not base.velocity_valid or not fresh(base.velocity.header.stamp, self.stop_freshness)):
+        guard_ready = task.guard_disabled or (
+            grid is not None and fresh(grid.header.stamp, 1.5) and fresh(self.scan_stamp, .5))
+        if not guard_ready or not base.velocity_valid or not fresh(base.velocity.header.stamp, self.stop_freshness):
             if task.grant is not None or now - task.accepted >= self.startup_timeout:
-                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE,
-                                "Fresh local costmap, lidar and measured velocity are required")
+                reason = ("Fresh measured velocity is required" if task.guard_disabled
+                          else "Fresh local costmap, lidar and measured velocity are required")
+                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, reason)
             return
         if task.motion_kind == DIRECT:
             self.update_direct_pose(task)
@@ -740,7 +784,8 @@ class NavigationServer:
                         self.last_disable = self.services.submit(self.claim, *self.last_disable_args)
                         return False
                 task.control_epoch = base.control_epoch
-                task.grant = self.services.submit(self.claim, task.authority_id, True, task.control_epoch)
+                claim = self.claim_relative if task.guard_disabled else self.claim
+                task.grant = self.services.submit(claim, task.authority_id, True, task.control_epoch)
             return False
         if not task.grant.done:
             return False
@@ -797,7 +842,7 @@ class NavigationServer:
             self.move_base.cancel()
             if task.motion_kind == TURN:
                 task.controller.pause()
-            if base.reason.startswith("HARD_STOP"):
+            if not task.guard_disabled and base.reason.startswith("HARD_STOP"):
                 task.settle_guard_reason = base.reason
             task.settling = True
             task.phase, task.reason = Feedback.STOPPING, "Verifying the measured stopped pose"
@@ -820,7 +865,7 @@ class NavigationServer:
             stopped = pose_ready = arrived = False
             if issue is None and base.nav_goal_id != task.authority_id:
                 issue = Result.HELD, "Navigation no longer owns base motion"
-            if issue is None and base.reason.startswith("HARD_STOP"):
+            if issue is None and not task.guard_disabled and base.reason.startswith("HARD_STOP"):
                 guard = base.reason
             if issue is None and not guard:
                 self.publish_motion_velocity(task.authority_id, 0., 0.)

@@ -54,6 +54,7 @@ class MuxGuardOwnership(unittest.TestCase):
                         node.policy.goal_id = "new"
                     return (0., 0.), "HARD_STOP obstacle"
 
+                node.unguarded_authority = None
                 node.guard = SimpleNamespace(motion=Mock(), command=guard_command)
                 with patch.object(module.rospy.Time, "now", return_value=rospy.Time.from_sec(10.)), \
                         patch.object(module.time, "monotonic", side_effect=(9.98, 10.)):
@@ -67,7 +68,7 @@ class MotionActionOwnership(unittest.TestCase):
     def setUp(self):
         self.server = server = NavigationServer.__new__(NavigationServer)
         server.task = server.relative_task = server.admitted_goal = server.admitted_handle = None
-        server.odom = server.pose = None
+        server.odom = server.relative_odom = server.pose = None
         server.inbox = SimpleQueue()
         server.ownership = GoalOwnership()
         server.dispatch_lock = Lock()
@@ -110,7 +111,9 @@ class MotionActionOwnership(unittest.TestCase):
         sample.pose.pose.position.x = x
         sample.pose.pose.orientation.z = math.sin(yaw / 2)
         sample.pose.pose.orientation.w = math.cos(yaw / 2)
+        self.server.relative_imu_stamp = self.server.relative_wheel_stamp = sample.header.stamp
         self.server.on_lio(sample)
+        self.server.on_relative_odom(sample)
 
     @staticmethod
     def handle(goal):
@@ -250,6 +253,36 @@ class MotionActionOwnership(unittest.TestCase):
         self.assertEqual(result.code, code)
         self.assertIn(reason, result.reason)
         self.assertEqual(result.stopped, confirm_stop)
+
+    def test_guard_disabled_go_claims_without_scan_or_map(self):
+        handle = self.handle(SimpleNamespace(distance_m=.30, max_speed_mps=.1,
+                                             timeout=rospy.Duration(), disable_guard=True))
+        self.server.on_goal(handle, motion_kind=GO)
+        self.server.receive_events()
+        task = self.server.task
+        self.server.claim_relative = Mock()
+        self.server.local_grid = None
+        self.server.scan_stamp = rospy.Time()
+        self.server.drive_motion(task, task.accepted + .1, self.server.base)
+        self.server.services.submit.assert_called_once_with(
+            self.server.claim_relative, task.authority_id, True, 0)
+        self.assertIsNone(task.stop_code)
+
+    def test_lio_jump_does_not_change_relative_progress(self):
+        task, _ = self.start_go()
+        lio = Odometry(child_frame_id="base_link")
+        lio.header.frame_id = "odom"
+        lio.header.stamp = self.now
+        lio.pose.pose.position.x = 100.
+        lio.pose.pose.orientation.w = 1.
+        self.server.on_lio(lio)
+        self.assertEqual(task.controller.progress, 0.)
+        self.assertFalse(task.motion_issue)
+
+    def test_guard_enabled_go_still_claims_normal_authority(self):
+        task, _ = self.start_go()
+        self.server.drive_motion(task, task.accepted + .1, self.server.base)
+        self.server.services.submit.assert_called_once_with(self.server.claim, task.authority_id, True, 0)
 
     def test_obstacle_requires_post_stop_measurement(self):
         self.check_blocked("HARD_STOP close obstacle", True, BaseGoResult.BLOCKED)

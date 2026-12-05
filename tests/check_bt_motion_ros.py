@@ -10,10 +10,10 @@ from urllib.parse import urlparse
 import actionlib
 from actionlib_msgs.msg import GoalID, GoalStatus
 from geometry_msgs.msg import TwistStamped
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 import rosgraph
 import rospy
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import Imu, LaserScan
 from slicer_base.motion_guard import swept_clear
 from slicer_interfaces.msg import (BaseGoAction, BaseGoGoal, BaseTurnAction, BaseTurnGoal, NavigationVelocity,
                                    NavigateDirectAction, NavigateDirectActionGoal, NavigateDirectGoal,
@@ -31,6 +31,8 @@ class MotionPlant(Plant):
         self.publish_scan = False
         self.wall_x = None
         self.scanning = True
+        self.gyro_enabled = True
+        self.gyro = rospy.Publisher("/livox/imu", Imu, queue_size=1)
         self.scan_timer = rospy.Timer(rospy.Duration(.05), self.scan_tick)
 
     def on_velocity(self, message):
@@ -38,6 +40,16 @@ class MotionPlant(Plant):
         self.commands.append((message.twist.linear.x, message.twist.angular.z))
 
     def scan_tick(self, _event):
+        if self.gyro_enabled:
+            with self.lock:
+                command = self.last_command
+            yaw_rate = command.twist.angular.z if command is not None else 0.
+            gyro = Imu()
+            gyro.header.stamp, gyro.header.frame_id = rospy.Time.now(), "livox_frame"
+            rate = gyro.angular_velocity
+            rate.x, rate.y, rate.z = self.base_to_imu[2, :3] * yaw_rate
+            gyro.angular_velocity_covariance = [.002, 0., 0., 0., .002, 0., 0., 0., .002]
+            self.gyro.publish(gyro)
         if not self.scanning:
             return
         scan = LaserScan(angle_min=-math.pi, angle_max=math.pi - math.tau / 1440, angle_increment=math.tau / 1440,
@@ -66,8 +78,9 @@ def direct_goal(x, y=0., timeout=18.):
     return goal
 
 
-def go_goal(distance, timeout=10.):
-    return BaseGoGoal(distance_m=distance, max_speed_mps=.22, timeout=rospy.Duration.from_sec(timeout))
+def go_goal(distance, timeout=10., *, disable_guard=False):
+    return BaseGoGoal(distance_m=distance, max_speed_mps=.22, timeout=rospy.Duration.from_sec(timeout),
+                      disable_guard=disable_guard)
 
 
 def terminal(handle, code, state=None, stopped=False, timeout=22.):
@@ -124,8 +137,8 @@ def verify_actions(plant, clients, status, grid):
     with plant.lock:
         plant.wall_x = plant.x + .42
     wait_for(lambda: grid and max(grid[-1].data) == 100)
-    blocked = direct.send_goal(direct_goal(plant.x + .8))
-    terminal(blocked, "BLOCKED", stopped=True)
+    terminal(direct.send_goal(direct_goal(plant.x + .8)), "BLOCKED", stopped=True)
+    terminal(go.send_goal(go_goal(.8)), "BLOCKED", stopped=True)
     with plant.lock:
         assert plant.x < plant.wall_x
         plant.wall_x = None
@@ -135,10 +148,25 @@ def verify_actions(plant, clients, status, grid):
     active_motion(plant, stale)
     plant.scanning = False
     terminal(stale, "LOCALIZATION_UNAVAILABLE", stopped=True)
-    plant.scanning = True
+    # Lidar is still stale. Both unguarded actions use wheel/IMU feedback;
+    # a subsequent guarded action must still require a fresh scan.
+    result = terminal(go.send_goal(go_goal(-.25, disable_guard=True)), "SUCCESS", stopped=True)
+    assert abs(result.traveled_m + .25) <= .03, result
+    for angle in (30., -30.):
+        result = terminal(turn.send_goal(BaseTurnGoal(angle_deg=angle, disable_guard=True)), "SUCCESS", stopped=True)
+        assert abs(result.turned_deg - angle) <= 3., result
+    terminal(go.send_goal(go_goal(.2)), "LOCALIZATION_UNAVAILABLE", stopped=True)
+
+    imu_loss = go.send_goal(go_goal(1., disable_guard=True))
+    active_motion(plant, imu_loss)
+    plant.gyro_enabled = False
+    terminal(imu_loss, "LOCALIZATION_UNAVAILABLE", stopped=True)
+    terminal(turn.send_goal(BaseTurnGoal(angle_deg=30., disable_guard=True)),
+             "LOCALIZATION_UNAVAILABLE", GoalStatus.REJECTED)
+    plant.gyro_enabled = plant.scanning = True
     time.sleep(.6)
 
-    held = go.send_goal(go_goal(1.))
+    held = go.send_goal(go_goal(1., disable_guard=True))
     active_motion(plant, held)
     assert rospy.ServiceProxy("/ugv/control/hold", Control)().accepted
     terminal(held, "HELD", stopped=True)
@@ -233,6 +261,7 @@ def main():
         for client in clients:
             assert client.wait_for_server(rospy.Duration(8.)), "motion action is unavailable"
         wait_for(lambda: status and status[-1].pose_valid and status[-1].base_online and status[-1].stopped, 12.)
+        rospy.wait_for_message("/ugv/internal/relative_odom", Odometry, timeout=8.)
         wait_for(observed_corridors, 12.)
         assert plant.motion_count == 0
         assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted
@@ -243,7 +272,7 @@ def main():
         active_motion(plant, active)
         subprocess.run(["rosrun", "slicer_bringup", "quiesce_node.py", "--no-hold"], check=True, timeout=12.)
         terminal(active, "CANCELED", GoalStatus.PREEMPTED, stopped=True)
-        print("ROS motion success, busy, timeout, cancellation, blocking, stale scan, Hold, mission and owner isolation passed")
+        print("ROS motion, per-goal Guard, stale IMU and scan, measured stop, Hold, mission and owner isolation passed")
     finally:
         plant.scan_timer.shutdown()
         plant.timer.shutdown()

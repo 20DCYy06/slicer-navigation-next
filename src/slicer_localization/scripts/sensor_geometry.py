@@ -28,6 +28,8 @@ if __name__ == "__main__":
     broadcaster.sendTransform([
         transform("base_link", "laser_link", laser[:3, 3], quaternion_from_matrix(laser)),
         transform("base_link", "body", imu[:3, 3], quaternion_from_matrix(imu)),
+        # Livox ROS1 labels raw IMU samples with livox_frame.
+        transform("body", "livox_frame", (0., 0., 0.), (0., 0., 0., 1.)),
         transform("laser_link", "arm_base_link", arm["translation"], arm["rotation"]),
     ])
     rospy.spin()
