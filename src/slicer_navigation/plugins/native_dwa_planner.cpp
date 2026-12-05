@@ -1,8 +1,10 @@
 #include <slicer_navigation/PlannerVelocity.h>
+#include <slicer_navigation/wheel_speed_limit.h>
 
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <stdexcept>
 
 #include <boost/thread/locks.hpp>
 #include <costmap_2d/cost_values.h>
@@ -17,11 +19,17 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
   void initialize(std::string, tf2_ros::Buffer* tf,
                   costmap_2d::Costmap2DROS* costmap) override {
     if (isInitialized()) return;
+    ros::NodeHandle node("~"), dwa("~/DWAPlannerROS");
+    dwa.param("wheel_speed_limit_mps", wheel_speed_limit_, 0.);
+    dwa.param("wheel_turn_arm_m", wheel_turn_arm_, .16);
+    if (!std::isfinite(wheel_speed_limit_) || wheel_speed_limit_ < 0. ||
+        !std::isfinite(wheel_turn_arm_) || wheel_turn_arm_ <= 0.) {
+      throw std::invalid_argument("DWA wheel speed limit or turn arm is invalid");
+    }
     // The navigation server configures tolerances and subscribes under this namespace.
     DWAPlannerROS::initialize("DWAPlannerROS", tf, costmap);
     tf_ = tf;
     costmap_ = costmap;
-    ros::NodeHandle node("~"), dwa("~/DWAPlannerROS");
     double speed, horizon;
     dwa.param("max_vel_x", speed, .8);
     dwa.param("sim_time", horizon, 1.7);
@@ -50,7 +58,16 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
     geometry_msgs::Twist candidate;
     const bool valid = !currentGoalMatchesPlan() ||
         (tracking_ && DWAPlannerROS::computeVelocityCommands(candidate));
-    if (valid) stamped.twist = candidate;
+    if (valid) {
+      if (wheel_speed_limit_ > 0.) {
+        // Slowing both components preserves the constant-twist path checked by DWA.
+        const double scale = wheelSpeedScale(candidate.linear.x, candidate.angular.z,
+                                             wheel_speed_limit_, wheel_turn_arm_);
+        candidate.linear.x *= scale;
+        candidate.angular.z *= scale;
+      }
+      stamped.twist = candidate;
+    }
     command = stamped.twist;
     command_pub_.publish(stamped);
     return valid;
@@ -146,6 +163,8 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
   tf2_ros::Buffer* tf_ = nullptr;
   costmap_2d::Costmap2DROS* costmap_ = nullptr;
   double lookahead_ = 0.;
+  double wheel_speed_limit_ = 0.;
+  double wheel_turn_arm_ = .16;
   bool tracking_ = false;
   geometry_msgs::PoseStamped tracking_goal_;
   ros::Publisher command_pub_;

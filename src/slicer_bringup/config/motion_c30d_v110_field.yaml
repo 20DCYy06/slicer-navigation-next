@@ -1,5 +1,5 @@
 # V1.10 field cruise speed and Guard braking limits.
-max_linear_mps: 0.80
+max_linear_mps: 0.55
 max_angular_rps: 1.0
 linear_acceleration_mps2: 0.45
 normal_decel_mps2: 0.70

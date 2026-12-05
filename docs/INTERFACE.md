@@ -8,8 +8,8 @@ ROS1 Noetic。导航、视觉与 BT 从同一个导航发布安装加载 `slicer
 | `/ugv/base/go` | `slicer_interfaces/BaseGoAction` | 从受理时的 odom 位姿沿初始航向直行，`distance_m` 正前进、负后退，`max_speed_mps` 为正的速度上限。 | 按 [BT 基础运动接口](BT_MOTION_INTERFACE.md) 判断停稳和误差。 |
 | `/ugv/base/turn` | `slicer_interfaces/BaseTurnAction` | 从受理时的 odom 航向累计原地转角，`angle_deg` 顺时针为正，支持多圈。 | 按 [BT 基础运动接口](BT_MOTION_INTERFACE.md) 判断停稳和误差。 |
 | `/ugv/navigate_direct` | `slicer_interfaces/NavigateDirectAction` | `LOCAL_POSE=1`，指定 `map` 绝对位置，Guard 保护直达。 | `BLOCKED` 表示通道遇阻且已停稳。 |
-| `/ugv/calibrate_rtk` | `slicer_interfaces/NavigateToPointAction` | 兼容入口已废弃。 | 返回 `REJECTED`、`code=INVALID_GOAL`，底盘零指令。参见 [CalibrateRTK](BT_MOTION_INTERFACE.md#calibratertk)。 |
 | `/ugv/status` | `slicer_interfaces/UgvStatus` | 订阅约 10 Hz 的车辆状态，含地图位姿、WGS84、ENU 航向、速度、GNSS、配准与当前目标。 | 用有效位和对应观测时间判断数据可用性。`last_goal_id`、`last_result_code` 描述最近终态。 |
+| `/ugv/map_to_wgs84` | `slicer_interfaces/MapToWgs84` | 使用已就绪的地理基准，将 `frame_id=map` 的 `map_point` 转为十进制度经纬度。时间戳使用近 1 秒内的 ROS 时间。 | `success=true` 时使用经纬度和 `transform_version`。失败读 `reason`。 |
 | `/ugv/control/hold`、`/ugv/control/release` | `slicer_interfaces/Control` | 空请求。Hold 抑制自主与任务运动，Release 解除 Hold。解除后等待新鲜状态显示 `hold=false`、`base_online=true`。 | 读 `accepted` 和 `reason`。旧任务需重发。软件急停在本次运行内锁存，重启底盘后恢复到 Hold，再显式解除 Hold。 |
 | `/ugv/cmd_vel/mission` | `geometry_msgs/TwistStamped` | 视觉等任务节点向常驻 Mux 发布 `base_link` 指令。`linear.x` 为 m/s，`angular.z` 为 rad/s，时间戳用本机 ROS 时间并递增。 | Mux 接受任务流时收回旧导航权。停发后指令在 0.25 秒内过期并归还任务速度权。BT 调抓取 Action 时由视觉节点管理该 Topic。 |
 | `/ugv/actuators/servo` | `slicer_interfaces/Servo` | 调用 C30D 通道 1，脉宽 500–2500 µs。视觉节点负责抓取流程中的升降。 | 读 `accepted`、`acknowledged` 和 `reason`。应答确认的是协议回执。 |
@@ -24,7 +24,13 @@ ROS1 Noetic。导航、视觉与 BT 从同一个导航发布安装加载 `slicer
 - 规划失败、定位暂时不可用、RTK 到点复核失败和直达受阻，在确认停稳且运动权已释放后可重试。原 Action 保持活动，最多重试 3 次，间隔 1 秒，受原始 `timeout` 约束。若收到取消、急停、驻车或人工接管，任务结束。
 - `stop_commanded=true` 表示导航自身发起的目标停止请求已收到确认。外部 Hold、急停、人工或任务速度源接管通过错误码报告，停车有效位使用事件后的实测反馈。`stop_valid=true` 后再看 `stopped`，接管者仍在行驶时可报告有效但未停稳。`REPLACED` 表示目标已交接。误差仅在对应有效位为真时使用。
 
-## 当前地理状态
+## RTK 启动与自动配准
+
+户外模式下，`./current/run ui` 会启动 RTK。也可用界面「RTK」按钮或在导航工作区执行 `./current/run service start rtk` 单独启动接收机服务。定位服务持续处理 RTK Fixed、双天线航向和可时间配对的定位观测，条件满足即自动建立地理基准。双天线数据可用时可静止完成。只收到单天线位置时，常驻定位可从车辆已有运动中收集轨迹进行配准。
+
+BT 在 `/ugv/status` 等待 `alignment_state=ALIGNMENT_READY (2)` 和 `wgs84_valid=true`，再发 WGS84 目标。等待期间用 `geographic_reason` 查看原因。旧 `/ugv/calibrate_rtk` 只用于兼容，调用会返回 `REJECTED / INVALID_GOAL`。从任务树中移除 `CalibrateRTK` 步骤。
+
+GNSS 诊断话题包括 `/gnss/fix`（`sensor_msgs/NavSatFix`）、`/gnss/heading`（`slicer_gnss/Heading`）、`/gnss/fix_quality` 和 `/gnss/diagnostics`（均为 `diagnostic_msgs/DiagnosticArray`）。RTK 就绪以 `/ugv/status` 为准。
 
 - `wgs84_latitude_deg`、`wgs84_longitude_deg` 是车体 `base_link` 原点的水平经纬度。`wgs84_valid=true` 时，`wgs84_stamp` 是配对的 Fixed GNSS 观测时间。已提交配准、观测配对与新鲜度满足要求后，按同一时刻的车体姿态扣除主天线杆臂。
 - `yaw_enu_rad` 以正东为零，逆时针为正，范围为 ±π。`yaw_enu_valid` 和 `yaw_enu_stamp` 对应地理参考下全局 EKF 的航向与时间。地理参考建立后，GNSS 暂时不可用时，LIO 相对运动仍可延续航向估计。需要天线原始观测时订阅 `/gnss/fix`（`sensor_msgs/NavSatFix`）。
@@ -100,17 +106,19 @@ goal = client.navigate_map(x, y, yaw=None)  # 已确认的现场目标，单位 
 
 | API | 用途 |
 | --- | --- |
-| `base_go(distance_m, max_speed_mps, wait=False, *, timeout=None, guard=1)` | 有符号直行，单位 m、m/s。 |
-| `base_turn(angle_deg, wait=False, *, timeout=None, guard=1)` | 有符号原地转向，单位度，顺时针为正。 |
+| `base_go(distance_m, max_speed_mps, wait=False, *, timeout=None, guard=1)` | 有符号直行，单位 m、m/s。默认启用 Guard。 |
+| `base_turn(angle_deg, wait=False, *, timeout=None, guard=1)` | 有符号原地转向，单位度，顺时针为正。默认启用 Guard。 |
 | `navigate_direct(x, y, wait=False, *, timeout=None)` | `map` 绝对位置直达。 |
 | `navigate_map(x, y, yaw=None, wait=False)` | 本地地图导航。 |
 | `navigate_wgs84(lat, lon, wait=False, verify=False)` | 经纬度导航。配送目标显式传 `verify=True`。 |
-| `calibrate_rtk(wait=False)` | 兼容调用，车端明确拒绝。使用 `/ugv/status` 检查地理基准。 |
+| `navigate_goal(goal, wait=False)` | 发送完整的 `NavigateToPointGoal`，用于显式设置超时、容差等字段。 |
 | `pick(wait=False)`、`release(wait=False)` | 视觉动作，需要匹配的视觉安装和服务端。 |
 | `cancel_current()` | 只取消此客户端最近派发且仍活动的目标。 |
 | `get_status()` | 返回新鲜的 `UgvStatus` 或 `None`。 |
 
 默认返回可轮询的 `GoalCall`，`wait=True` 返回 `Outcome(state, result)`。到点和抓取仍按上文各自的 Action 结果判断。服务器不可用或等待终态超时抛出 `UgvClientError`。等待超时只请求取消当前发送的目标，调用者应核对新鲜的停稳状态。
+
+BaseGo、BaseTurn 的 BT 端口、ROS 字段和停车返回码见 [Guard 参数](BT_MOTION_INTERFACE.md#guard-参数)。
 
 ## 空地 typed V2 接入
 

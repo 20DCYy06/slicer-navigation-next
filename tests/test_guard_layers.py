@@ -29,7 +29,9 @@ def grid_with_obstacle(x=None, y=0., value=100, width=105):
 class GuardLayersTest(unittest.TestCase):
     def setUp(self):
         profile = ROOT / "src/slicer_bringup/config/motion_c30d_v110_field.yaml"
-        self.settings = yaml.safe_load(profile.read_text())
+        self.field_settings = yaml.safe_load(profile.read_text())
+        # The braking and sensor fixtures exercise the original 0.8 m/s cruise.
+        self.settings = {**self.field_settings, "max_linear_mps": CRUISE[0]}
 
     @property
     def guard(self):
@@ -65,6 +67,13 @@ class GuardLayersTest(unittest.TestCase):
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)
+
+    def test_field_cruise_limit_matches_dwa_wheel_limit(self):
+        nav = ROOT / "src/slicer_navigation/config/planner.yaml"
+        planner = yaml.safe_load(nav.read_text())["DWAPlannerROS"]
+        limits = motion_guard.MotionLimits(self.field_settings)
+        self.assertEqual(limits.clip(CRUISE), (.55, 0.))
+        self.assertEqual(limits.max_linear_mps, planner["wheel_speed_limit_mps"])
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint
