@@ -21,8 +21,10 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
     if (layers_->isRolling()) {
       boost::unique_lock<costmap_2d::Costmap2D::mutex_t> lock(*costmap_->getMutex());
       const auto& point = goal.pose.position;
-      if (!withinWindow(point) && (!std::isfinite(point.x) || !std::isfinite(point.y) ||
-                                  !rollingExit(start.pose.position, point, target.pose.position))) {
+      if (withinWindow(point)) {
+        if (makeStraightPlan(start, goal, plan)) return true;
+      } else if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+                 !rollingExit(start.pose.position, point, target.pose.position)) {
         plan.clear();
         return false;
       }
@@ -38,6 +40,61 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
     const double x = (point.x - costmap_->getOriginX()) / costmap_->getResolution();
     const double y = (point.y - costmap_->getOriginY()) / costmap_->getResolution();
     return x >= 0. && y >= 0. && x < costmap_->getSizeInCellsX() && y < costmap_->getSizeInCellsY();
+  }
+
+  bool makeStraightPlan(const geometry_msgs::PoseStamped& start, const geometry_msgs::PoseStamped& goal,
+                        std::vector<geometry_msgs::PoseStamped>& plan) {
+    if (!allow_unknown_ || start.header.frame_id != frame_id_ || goal.header.frame_id != frame_id_ ||
+        !withinWindow(start.pose.position)) return false;
+
+    const auto& from = start.pose.position;
+    const double dx = goal.pose.position.x - from.x;
+    const double dy = goal.pose.position.y - from.y;
+    const double distance = std::hypot(dx, dy);
+    // Require an observed start beyond the footprint before using the existing
+    // permission to plan through unknown space farther along the corridor.
+    constexpr double observed_prefix_m = 2.0;
+    if (distance <= observed_prefix_m) return false;
+
+    const double half_cell = costmap_->getResolution() * 0.5;
+    const int samples = static_cast<int>(std::ceil(distance / half_cell));
+    bool passes_unknown = false;
+    for (int i = 0; i <= samples; ++i) {
+      const double fraction = static_cast<double>(i) / samples;
+      const double x = from.x + fraction * dx;
+      const double y = from.y + fraction * dy;
+      // Adjacent sample squares cover the segment, including corner crossings.
+      unsigned int min_x, min_y, max_x, max_y;
+      if (!costmap_->worldToMap(x - half_cell, y - half_cell, min_x, min_y) ||
+          !costmap_->worldToMap(x + half_cell, y + half_cell, max_x, max_y)) return false;
+      for (unsigned int my = min_y; my <= max_y; ++my) {
+        for (unsigned int mx = min_x; mx <= max_x; ++mx) {
+          const auto cost = costmap_->getCost(mx, my);
+          if (cost == costmap_2d::FREE_SPACE) continue;
+          if (cost != costmap_2d::NO_INFORMATION || fraction * distance <= observed_prefix_m) return false;
+          passes_unknown = true;
+        }
+      }
+    }
+    if (!passes_unknown) return false;
+
+    auto waypoint = start;
+    waypoint.header.stamp = ros::Time::now();
+    waypoint.pose.position.z = 0.;
+    const double yaw = std::atan2(dy, dx);
+    waypoint.pose.orientation.x = waypoint.pose.orientation.y = 0.;
+    waypoint.pose.orientation.z = std::sin(yaw * .5);
+    waypoint.pose.orientation.w = std::cos(yaw * .5);
+    plan.clear();
+    for (int i = 0; i < samples; i += 2) {
+      const double fraction = static_cast<double>(i) / samples;
+      waypoint.pose.position.x = from.x + fraction * dx;
+      waypoint.pose.position.y = from.y + fraction * dy;
+      plan.push_back(waypoint);
+    }
+    plan.push_back(goal);
+    publishPlan(plan);
+    return true;
   }
 
   bool rollingExit(const geometry_msgs::Point& start, const geometry_msgs::Point& goal,
