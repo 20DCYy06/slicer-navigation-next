@@ -113,6 +113,32 @@ class ControlOwnership(unittest.TestCase):
         assert observed.state(2.4) == (True, False)
 
 
+    def test_ros_clock_rollback_disarms_and_allows_fresh_stamps(self):
+        mux = VelocityMux(timeout=.25)
+        mux.observe_clock(1., 100.)
+        mux.set_online(True, 1., 100.)
+        epoch = mux.epoch
+        assert mux.authorize("old", True, epoch, 1.01, 100.01)[0]
+        assert mux.command("nav", (.2, 0.), 1.02, 1.02, 100.02, 100.02, "old")
+        assert mux.observe_clock(1.05, 10.)
+        assert mux.select(1.05) == ("zero", (0., 0.))
+        mux.set_online(True, 1.05, 10.)
+        assert not mux.authorize("old", True, epoch, 1.06, 10.01)[0]
+        assert mux.authorize("new", True, mux.epoch, 1.06, 10.01)[0]
+        assert not mux.command("nav", (.3, 0.), 1.07, 1.07, 100.02, 10.02, "new")
+        assert mux.command("nav", (.3, 0.), 1.07, 1.07, 10.02, 10.02, "new")
+
+    def test_stop_evidence_restarts_after_ros_clock_rollback(self):
+        observed = StopObservation(.02, .05, .4, .3)
+        for t in (1., 1.25, 1.5):
+            observed.update(t, 100. + t, 0., 0., (0.,) * 4)
+        assert observed.state(1.5) == (True, True)
+        observed.update(1.75, 10., 0., 0., (0.,) * 4)
+        assert observed.state(1.75) == (True, False)
+        observed.update(2., 10.25, 0., 0., (0.,) * 4)
+        observed.update(2.25, 10.5, 0., 0., (0.,) * 4)
+        assert observed.state(2.25) == (True, True)
+
     def test_wheel_counter_wrap_and_encoder_signs(self):
         wheel = WheelSample((-1, 1, -1, 1))
         assert wheel.update((0xfffffff0, (-2147483648, 0, 0, 0))) is None

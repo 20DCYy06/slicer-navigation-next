@@ -31,7 +31,7 @@ class GuardLayersTest(unittest.TestCase):
         profile = ROOT / "src/slicer_bringup/config/motion_c30d_v110_field.yaml"
         self.field_settings = yaml.safe_load(profile.read_text())
         # The braking and sensor fixtures exercise the original 0.8 m/s cruise.
-        self.settings = {**self.field_settings, "max_linear_mps": CRUISE[0]}
+        self.settings = {**self.field_settings, "max_linear_mps": CRUISE[0], "wheel_speed_limit_mps": 0.}
 
     @property
     def guard(self):
@@ -74,6 +74,23 @@ class GuardLayersTest(unittest.TestCase):
         limits = motion_guard.MotionLimits(self.field_settings)
         self.assertEqual(limits.clip(CRUISE), (.55, 0.))
         self.assertEqual(limits.max_linear_mps, planner["wheel_speed_limit_mps"])
+        self.assertEqual(limits.wheel_speed_limit_mps, planner["wheel_speed_limit_mps"])
+        self.assertEqual(limits.wheel_turn_arm_m, planner["wheel_turn_arm_m"])
+
+    def test_ramp_stays_inside_wheel_envelope_when_leaving_straight_cruise(self):
+        limits = motion_guard.MotionLimits(self.field_settings)
+        for direction in (-1., 1.):
+            with self.subTest(direction=direction):
+                previous = (.55 * direction, 0.)
+                self.assertEqual(limits.output(previous, previous, .05), previous)
+                for _ in range(40):
+                    output = limits.output((.55 * direction, direction), previous, .05)
+                    self.assertLessEqual(abs(output[0]) + .32 * abs(output[1]), .55 + 1e-12)
+                    self.assertLessEqual(abs(output[0] - previous[0]), .70 * .05 + 1e-12)
+                    self.assertLessEqual(abs(output[1] - previous[1]), 1. * .05 + 1e-12)
+                    previous = output
+                self.assertAlmostEqual(output[1] / output[0], 1. / .55)
+
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint

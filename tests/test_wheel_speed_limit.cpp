@@ -16,7 +16,7 @@ void near(double actual, double expected, const char* description) {
 int main() {
   using slicer_navigation::wheelSpeedScale;
   constexpr double limit = .55;
-  constexpr double arm = .16;
+  constexpr double arm = .32;
   near(wheelSpeedScale(.55, 0., limit, arm), 1., "preserve the requested straight cruise");
   near(wheelSpeedScale(.24, .8, limit, arm), 1., "preserve an attainable turn");
   near(wheelSpeedScale(0., 1., limit, arm), 1., "preserve an attainable in-place turn");

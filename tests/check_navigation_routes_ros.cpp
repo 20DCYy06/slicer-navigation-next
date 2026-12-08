@@ -1,6 +1,8 @@
 // Run on a dedicated loopback ROS master, with the workspace overlay sourced.
 #include <costmap_2d/costmap_2d_ros.h>
+#include <costmap_2d/cost_values.h>
 #include <nav_core/base_global_planner.h>
+#include <nav_core/base_local_planner.h>
 #include <pluginlib/class_loader.hpp>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
@@ -53,9 +55,44 @@ void checkRollingExit(costmap_2d::Costmap2DROS& map) {
   require(edge.header.stamp == goal.header.stamp, "Window-edge route lost the private goal timestamp");
   require(edge.pose.position.x < 2. && std::abs(edge.pose.position.y) > 4.0,
           "Window-edge search targeted the unreachable side of a solid wall");
+  // All reachable exits are now behind the start: the east wall and
+  // two horizontal walls leave only a passage through the west edge.
+  fill(grid, -20., 2.2, 3., 3.2, 254);
+  fill(grid, -20., 2.2, -3.2, -3., 254);
+  require(planner->makePlan(start, goal, plan), "A route may first have to move away from its goal");
+  require(plan.back().pose.position.x < -2.5, "Exit behind the start was not selected");
   fill(grid, -1., 0., -.5, .5, 254);
   require(!planner->makePlan(start, goal, plan), "Occupied start must still be rejected");
   std::cout << "Global route: searched the reachable window edge behind a wall\n";
+}
+
+
+void checkShortLocalPrefix(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf, ros::NodeHandle& nh) {
+  pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
+  auto planner = plugins.createInstance("slicer_navigation/DWAPlannerROS");
+  nh.setParam("DWAPlannerROS/xy_goal_tolerance", .20);
+  planner->initialize("DWAPlannerROS", &tf, &map);
+  auto& grid = *map.getCostmap();
+  fill(grid, -20., 20., -20., 20., 0);
+  fill(grid, -.35, 20., -20., 20., costmap_2d::NO_INFORMATION);
+  const auto goal = pose(1., 0., ros::Time::now());
+  require(planner->setPlan({pose(-.5, 0.), pose(-.40, 0.), goal}), "Provisional plan was rejected at setPlan");
+  auto topic = nh.advertise<geometry_msgs::PoseStamped>("current_goal", 1, true);
+  topic.publish(goal);
+  geometry_msgs::Twist command;
+  const auto deadline = ros::WallTime::now() + ros::WallDuration(2.);
+  bool failed = false;
+  while (ros::WallTime::now() < deadline) {
+    if (!planner->computeVelocityCommands(command)) {
+      failed = true;
+      break;
+    }
+    ros::WallDuration(.02).sleep();
+  }
+  require(failed, "A provisional endpoint within XY tolerance must ask move_base to replan");
+  require(command.linear.x == 0. && command.angular.z == 0., "Blocked provisional endpoint emitted motion");
+  require(!planner->isGoalReached(), "Provisional endpoint was reported as the real goal");
+  std::cout << "Local route: rejected XY latch at a short provisional prefix\n";
 }
 
 }  // namespace
@@ -85,6 +122,7 @@ int main(int argc, char** argv) {
     costmap_2d::Costmap2DROS costmap("grid", tf);
     costmap.getCostmap()->resizeMap(120, 100, .10, -3., -5.);
     checkRollingExit(costmap);
+    checkShortLocalPrefix(costmap, tf, nh);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -36,6 +36,10 @@ class ForwardingBlocked(Exception):
     """The serial owner refused a write BEFORE calling UART.write()."""
 
 
+class SerialSessionLost(Exception):
+    """A transport failure retired the serial session during a write."""
+
+
 def crc24q(data):
     crc = 0
     for byte in data:
@@ -529,6 +533,12 @@ class NtripClient(threading.Thread):
                 self._update(last_write_error="forwarding_gate_closed")
                 self._frame_event("tx", frame, message_id, time.monotonic(), 0, "forwarding_gate_closed")
                 raise NtripError("forwarding_gate_closed") from None
+            except SerialSessionLost:
+                self._count("serial_errors")
+                self._count("write_unknown_count")
+                self._update(last_write_error="serial_disconnected")
+                self._frame_event("tx", frame, message_id, time.monotonic(), error="serial_disconnected")
+                raise NtripError("serial_disconnected") from None
             except Exception:
                 self._fatal = True
                 self._count("serial_errors")

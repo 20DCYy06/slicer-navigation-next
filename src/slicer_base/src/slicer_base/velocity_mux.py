@@ -23,12 +23,23 @@ class VelocityMux:
         self.since_stamp = 0
         self.slots = {}
         self.last_stamp = {}
+        self.clock_stamp = None
 
     def _invalidate(self, now, stamp):
         self.epoch += 1
         self.goal_id = ""
         self.slots.clear()
         self.since, self.since_stamp = now, stamp
+
+    def observe_clock(self, now, stamp):
+        """Disarm before accepting any feedback from a new ROS clock epoch."""
+        rolled_back = self.clock_stamp is not None and stamp < self.clock_stamp
+        self.clock_stamp = stamp
+        if rolled_back:
+            self.online = False
+            self.last_stamp.clear()
+            self._invalidate(now, stamp)
+        return rolled_back
 
     def set_online(self, online, now, stamp=0):
         if self.online != online:

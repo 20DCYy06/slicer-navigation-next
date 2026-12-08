@@ -9,13 +9,13 @@ import unittest
 from unittest.mock import Mock, patch
 
 import rospy
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from slicer_base.motion_guard import MotionLimits
 from slicer_interfaces.msg import NavigateToPointFeedback as Feedback
 from slicer_interfaces.msg import NavigateToPointGoal, NavigateToPointResult as Result, UgvStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
-from navigate_server import NavigationServer, Task, observe_loop, observe_spin
+from navigate_server import NavigationServer, Task, map_pose, observe_loop, observe_spin
 from slicer_navigation.relative_motion import BaseGo
 
 
@@ -108,6 +108,20 @@ class SpinRecoveryTest(unittest.TestCase):
                 self.server.watch_tracking(self.task)
         self.assertEqual(self.server.begin_stop.call_args.args[1], Result.NO_PATH)
 
+    def test_position_in_tolerance_allows_final_heading_alignment(self):
+        self.task.goal.mode = NavigateToPointGoal.LOCAL_POSE
+        self.task.goal.has_yaw = True
+        self.task.target = map_pose(0., 0., math.pi)
+        pose = Odometry()
+        pose.pose.pose = map_pose(0., 0., 0.).pose
+        self.server.current_pose = Mock(return_value=pose)
+        for i in range(51):
+            stamp = rospy.Time.from_sec(5. + i / 10)
+            self.server.odom = (SimpleNamespace(stamp=stamp), (0., 0., i * .05))
+            with patch("navigate_server.rospy.Time.now", return_value=stamp):
+                self.server.watch_tracking(self.task)
+        self.server.begin_stop.assert_not_called()
+
     def test_moving_circle_disarms_private_goal_to_replan_without_reverse(self):
         for i in range(96):
             angle = i * .055
@@ -140,6 +154,7 @@ class SpinRecoveryTest(unittest.TestCase):
         self.assertIs(self.task.target, target)
         self.assertIsNone(self.task.controller)
         self.assertFalse(self.task.move_sent)
+        self.assertEqual(self.task.replan_started, 21.)
 
     def test_backup_waits_for_measured_stop_and_revoked_authority(self):
         server, task = self.server, self.task

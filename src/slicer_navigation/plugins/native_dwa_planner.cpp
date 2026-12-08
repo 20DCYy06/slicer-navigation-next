@@ -35,6 +35,7 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
     dwa.param("sim_time", horizon, 1.7);
     // Keep the target ahead of the predicted trajectories across a replan.
     lookahead_ = 2. * speed * horizon;
+    dwa_params_ = dwa;
     command_pub_ = node.advertise<PlannerVelocity>("DWAPlannerROS/command", 1);
     goal_sub_ = node.subscribe("current_goal", 5, &NativeDWAPlanner::onGoal, this);
   }
@@ -42,7 +43,10 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
   bool setPlan(const std::vector<geometry_msgs::PoseStamped>& plan) override {
     if (plan.empty()) return false;
     plan_goal_ = plan.back();
-    auto prefix = trackingPrefix(plan);
+    double tolerance;
+    if (!dwa_params_.getParamCached("xy_goal_tolerance", tolerance)) tolerance = .20;
+    const double margin = costmap_->getCostmap()->getResolution();
+    auto prefix = trackingPrefix(plan, std::max(lookahead_, tolerance + 2. * margin));
     tracking_ = prefix.size() >= 2 && DWAPlannerROS::setPlan(prefix);
     if (tracking_) tracking_goal_ = prefix.back();
     // A provisional global path may have no observed prefix yet. Let
@@ -56,8 +60,14 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
     stamped.header.frame_id = "base_link";
     stamped.target_stamp = plan_goal_.header.stamp;
     geometry_msgs::Twist candidate;
-    const bool valid = !currentGoalMatchesPlan() ||
-        (tracking_ && DWAPlannerROS::computeVelocityCommands(candidate));
+    geometry_msgs::PoseStamped::ConstPtr goal;
+    {
+      std::lock_guard<std::mutex> lock(goal_lock_);
+      goal = current_goal_;
+    }
+    const bool valid = !matchesPlan(goal) ||
+        (tracking_ && (tracksRealGoal(goal) || provisionalTargetAhead()) &&
+         DWAPlannerROS::computeVelocityCommands(candidate));
     if (valid) {
       if (wheel_speed_limit_ > 0.) {
         // Slowing both components preserves the constant-twist path checked by DWA.
@@ -79,16 +89,13 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
       std::lock_guard<std::mutex> lock(goal_lock_);
       goal = current_goal_;
     }
-    return tracking_ && matchesPlan(goal) &&
-        std::hypot(tracking_goal_.pose.position.x - goal->pose.position.x,
-                   tracking_goal_.pose.position.y - goal->pose.position.y) <= 1e-6 &&
-        DWAPlannerROS::isGoalReached();
+    return tracking_ && matchesPlan(goal) && tracksRealGoal(goal) && DWAPlannerROS::isGoalReached();
   }
 
  private:
   using Plan = std::vector<geometry_msgs::PoseStamped>;
 
-  Plan trackingPrefix(const Plan& plan) {
+  Plan trackingPrefix(const Plan& plan, double remaining) {
     geometry_msgs::TransformStamped transform;
     try {
       transform = tf_->lookupTransform(costmap_->getGlobalFrameID(), plan.front().header.frame_id, ros::Time(0));
@@ -107,7 +114,6 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
     if (!clear(from.pose.position.x, from.pose.position.y)) return {};
 
     Plan prefix{plan.front()};
-    double remaining = lookahead_;
     for (std::size_t i = 1; i < plan.size() && remaining > 0.; ++i) {
       geometry_msgs::PoseStamped to;
       tf2::doTransform(plan[i], to, transform);
@@ -150,9 +156,26 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
         plan_goal_.header.frame_id == goal->header.frame_id;
   }
 
-  bool currentGoalMatchesPlan() {
-    std::lock_guard<std::mutex> lock(goal_lock_);
-    return matchesPlan(current_goal_);
+  bool tracksRealGoal(const geometry_msgs::PoseStamped::ConstPtr& goal) const {
+    return std::hypot(tracking_goal_.pose.position.x - goal->pose.position.x,
+                      tracking_goal_.pose.position.y - goal->pose.position.y) <= 1e-6;
+  }
+
+  bool provisionalTargetAhead() {
+    // DWA's normal goal handling latches XY when the reference ends within
+    // tolerance. A clipped reference cannot use that terminal controller.
+    geometry_msgs::PoseStamped robot, target;
+    if (!costmap_->getRobotPose(robot)) return false;
+    try {
+      tf2::doTransform(tracking_goal_, target, tf_->lookupTransform(
+          robot.header.frame_id, tracking_goal_.header.frame_id, ros::Time(0)));
+    } catch (const tf2::TransformException&) {
+      return false;
+    }
+    double tolerance;
+    if (!dwa_params_.getParamCached("xy_goal_tolerance", tolerance)) tolerance = .20;
+    return std::hypot(robot.pose.position.x - target.pose.position.x,
+                      robot.pose.position.y - target.pose.position.y) > tolerance;
   }
 
   void onGoal(const geometry_msgs::PoseStamped::ConstPtr& goal) {
@@ -167,6 +190,7 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
   double wheel_turn_arm_ = .16;
   bool tracking_ = false;
   geometry_msgs::PoseStamped tracking_goal_;
+  ros::NodeHandle dwa_params_;
   ros::Publisher command_pub_;
   std::mutex goal_lock_;
   geometry_msgs::PoseStamped::ConstPtr current_goal_;

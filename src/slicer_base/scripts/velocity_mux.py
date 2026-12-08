@@ -44,8 +44,16 @@ class Guard:
         self.lock = Lock()
         self.grid = None
         self.lio = None
+        self.clock_stamp = None
         self.grid_sub = rospy.Subscriber(rospy.get_param("~costmap_topic"), OccupancyGrid, self.costmap, queue_size=1)
         self.lio_sub = rospy.Subscriber(rospy.get_param("~lio_topic"), Odometry, self.odometry, queue_size=1)
+
+    def sample_clock(self):
+        now, stamp = time.monotonic(), rospy.Time.now()
+        if self.clock_stamp is not None and stamp < self.clock_stamp:
+            self.grid = self.lio = None
+        self.clock_stamp = stamp
+        return now, stamp
 
     def costmap(self, message):
         info = message.info
@@ -62,13 +70,14 @@ class Guard:
             return
         grid = dict(origin=origin, width=info.width, height=info.height, resolution=info.resolution, data=message.data)
         with self.lock:
-            if self.grid is None or message.header.stamp > self.grid[1]:
-                self.grid = time.monotonic(), message.header.stamp, message.header.frame_id, grid
+            received, now = self.sample_clock()
+            if (age_valid(received, message.header.stamp, received, now, 1.5)
+                    and (self.grid is None or message.header.stamp > self.grid[1])):
+                self.grid = received, message.header.stamp, message.header.frame_id, grid
 
     def odometry(self, message):
         if is_latched(message) or message.header.stamp.is_zero() or not message.header.frame_id:
             return
-        received = time.monotonic()
         stamp = message.header.stamp
         pose = message.pose.pose
         try:
@@ -78,6 +87,9 @@ class Guard:
         except ValueError:
             return
         with self.lock:
+            received, now = self.sample_clock()
+            if not age_valid(received, stamp, received, now, .5):
+                return
             observed = None
             if self.lio is not None:
                 before, previous, frame, previous_pose, _ = self.lio
@@ -91,8 +103,9 @@ class Guard:
                         observed = None
             self.lio = received, stamp, message.header.frame_id, xy_yaw, observed
 
-    def command(self, requested, previous, dt, now, ros_now, trace=None):
+    def command(self, requested, previous, dt, trace=None):
         with self.lock:
+            now, ros_now = self.sample_clock()
             grid_sample, lio_sample = self.grid, self.lio
         if (lio_sample is None or lio_sample[-1] is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
@@ -102,7 +115,7 @@ class Guard:
         _, grid_stamp, frame, grid = grid_sample
         try:
             transform = self.buffer.lookup_transform(frame, "base_link", rospy.Time())
-            if not age_valid(now, transform.header.stamp, now, ros_now, .5):
+            if not age_valid(now, transform.header.stamp, now, rospy.Time.now(), .5):
                 return self.motion.sensor_stale("Guard requires fresh base TF")
             translation = transform.transform.translation
             pose = translation.x, translation.y, yaw_of(transform.transform.rotation)
@@ -162,8 +175,9 @@ class MuxNode:
         source = (getattr(status, "_connection_header", {}) or {}).get("callerid")
         if source != "/slicer_base_driver" or is_latched(status) or status.header.stamp.is_zero():
             return
-        now, stamp = time.monotonic(), rospy.Time.now()
         with self.lock:
+            now, stamp = time.monotonic(), rospy.Time.now()
+            self.observe_clock(now, stamp)
             if self.driver is not None and status.header.stamp <= self.driver[1].header.stamp:
                 return
             age = (stamp - status.header.stamp).to_sec()
@@ -178,25 +192,25 @@ class MuxNode:
     def command(self, message, source):
         if is_latched(message):
             return
-        received, now_ros = time.monotonic(), rospy.Time.now()
-        if source == "teleop":
-            twist, stamp = message, now_ros
-        else:
-            if message.header.frame_id not in ("", "base_link"):
-                return
-            twist, stamp = message.twist, message.header.stamp
+        received = time.monotonic()
+        if source != "teleop" and message.header.frame_id not in ("", "base_link"):
+            return
         with self.lock:
+            now, now_ros = time.monotonic(), rospy.Time.now()
+            self.observe_clock(now, now_ros)
+            twist, stamp = ((message, now_ros) if source == "teleop"
+                            else (message.twist, message.header.stamp))
             old_goal = self.policy.goal_id
-            self.policy.command(source, (twist.linear.x, twist.angular.z), received, time.monotonic(),
+            self.policy.command(source, (twist.linear.x, twist.angular.z), received, now,
                                 stamp.to_sec(), now_ros.to_sec(), getattr(message, "goal_id", ""))
             if old_goal and not self.policy.goal_id:
-                self.set_output(ZERO, received, now_ros)
+                self.set_output(ZERO, now, now_ros)
 
     def takeover(self, message):
         if not message.data or is_latched(message):
             return
-        now, stamp = time.monotonic(), rospy.Time.now()
         with self.lock:
+            now, stamp = time.monotonic(), rospy.Time.now()
             previous = self.policy.epoch
             self.policy.takeover(now, stamp.to_sec())
             if self.policy.epoch != previous:
@@ -205,8 +219,8 @@ class MuxNode:
     def emergency(self, message):
         if not message.data:
             return
-        now, stamp = time.monotonic(), rospy.Time.now()
         with self.lock:
+            now, stamp = time.monotonic(), rospy.Time.now()
             newly_latched = not self.policy.estop
             self.policy.emergency(True, now, stamp.to_sec())
             self.set_output(ZERO, now, stamp)
@@ -254,7 +268,13 @@ class MuxNode:
                     self.set_output(ZERO, now, stamp)
             return NavigationAuthorityResponse(*result)
 
+    def observe_clock(self, now, stamp):
+        if self.policy.observe_clock(now, stamp.to_sec()):
+            self.driver = None
+            self.set_output(ZERO, now, stamp)
+
     def refresh_driver(self, now, stamp):
+        self.observe_clock(now, stamp)
         fresh = self.driver is not None and age_valid(
             self.driver[0], self.driver[1].header.stamp, now, stamp, self.status_timeout)
         if not fresh:
@@ -262,8 +282,8 @@ class MuxNode:
         return fresh
 
     def tick(self):
-        now, stamp = time.monotonic(), rospy.Time.now()
         with self.lock:
+            now, stamp = time.monotonic(), rospy.Time.now()
             self.refresh_driver(now, stamp)
             source, requested = self.policy.select(now)
             expires = self.policy.slots[source][0] if source != "zero" else now
@@ -280,7 +300,7 @@ class MuxNode:
             output = self.limits.output(requested, previous, dt)
         else:
             started = time.perf_counter() if trace is not None else None
-            output, reason = self.guard.command(requested, previous, dt, now, stamp, trace)
+            output, reason = self.guard.command(requested, previous, dt, trace)
             if trace is not None:
                 trace.phase = "evaluated"
                 trace.elapsed_ms = 1000. * (time.perf_counter() - started)

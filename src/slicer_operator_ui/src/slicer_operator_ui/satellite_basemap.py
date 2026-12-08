@@ -61,12 +61,15 @@ class TileSource:
         return QtCore.QUrl(self.template.replace("{z}", str(self.zoom)).replace("{x}", str(x)).replace("{y}", str(y)))
 
 
-def alignment_version(status):
-    if (status is None or status.alignment_state != status.ALIGNMENT_READY or not status.transform_version
-            or not status.wgs84_valid or status.header.stamp.is_zero()
+def alignment_version(status, displayed_version=None):
+    if (status is None or not status.transform_version or status.header.stamp.is_zero()
             or not 0 <= (rospy.Time.now() - status.header.stamp).to_sec() <= 1.0):
         return None
-    return status.transform_version
+    if status.alignment_state == status.ALIGNMENT_READY and status.wgs84_valid:
+        return status.transform_version
+    if status.alignment_state == status.ALIGNMENT_DEGRADED and status.transform_version == displayed_version:
+        return displayed_version
+    return None
 
 
 def project_samples(convert, center, version):
@@ -152,7 +155,8 @@ class SatelliteBasemap(QtCore.QObject):
             return False
 
     def update(self, status, convert):
-        version = alignment_version(status) if self.action.isChecked() else None
+        displayed_version = self.version if self.visible else None
+        version = alignment_version(status, displayed_version) if self.action.isChecked() else None
         if self.version != version:
             self.reset()
             self.version = version

@@ -1,14 +1,15 @@
 from pathlib import Path
 import sys
+from queue import SimpleQueue
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import rospy
 from slicer_interfaces.msg import UgvStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/src"))
-from slicer_operator_ui.satellite_basemap import alignment_version, project_samples
+from slicer_operator_ui.satellite_basemap import SatelliteBasemap, alignment_version, project_samples
 
 
 class SatelliteAlignmentTest(unittest.TestCase):
@@ -22,6 +23,26 @@ class SatelliteAlignmentTest(unittest.TestCase):
         status.alignment_state = UgvStatus.ALIGNMENT_READY
         status.header.stamp = rospy.Time(8)
         self.assertIsNone(alignment_version(status))
+
+    @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
+    def test_degraded_alignment_keeps_the_displayed_tiles_until_version_changes(self, _now):
+        basemap = SatelliteBasemap.__new__(SatelliteBasemap)
+        basemap.version = 4
+        basemap.visible = True
+        basemap.reset = Mock()
+        basemap.action = Mock()
+        basemap.action.isChecked.return_value = True
+        basemap.projected = SimpleQueue()
+        basemap.completed = None
+        status = UgvStatus(alignment_state=UgvStatus.ALIGNMENT_DEGRADED, transform_version=4)
+        status.header.stamp = rospy.Time(10)
+        basemap.update(status, None)
+        basemap.reset.assert_not_called()
+        self.assertEqual(basemap.version, 4)
+        status.transform_version = 5
+        basemap.update(status, None)
+        basemap.reset.assert_called_once()
+        self.assertIsNone(basemap.version)
 
     @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
     def test_sample_map_axes_with_fresh_versioned_requests(self, _now):

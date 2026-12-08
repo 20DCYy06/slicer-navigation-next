@@ -192,6 +192,7 @@ class NavigationServer:
         self.relative_task = None
         self.inbox = SimpleQueue()
         self.services = SerialServiceCalls()
+        self.planning_services = SerialServiceCalls()
         self.last_config = None
         self.last_disable = None
         self.last_disable_args = None
@@ -761,10 +762,14 @@ class NavigationServer:
             return
         if task.config is None:
             if self.last_config is not None and not self.last_config.done:
+                if self.planning_ready_expired(task, now):
+                    self.begin_stop(task, Result.NO_PATH, "The previous planner configuration timed out")
                 return
             xy, yaw = self.tolerances(task, approaching=True)
-            task.config = self.last_config = self.services.submit(self.move_base.configure, xy, yaw)
+            task.config = self.last_config = self.planning_services.submit(self.move_base.configure, xy, yaw)
         if not task.config.done:
+            if self.planning_ready_expired(task, now):
+                self.begin_stop(task, Result.NO_PATH, "Planner configuration timed out")
             return
         if task.config.error:
             self.begin_stop(task, Result.NO_PATH, "Could not apply planner tolerances: " + str(task.config.error))
@@ -794,9 +799,11 @@ class NavigationServer:
                 return False
             if task.start_plan is None:
                 start = PoseStamped(header=pose.header, pose=pose.pose.pose)
-                task.start_plan = self.services.submit(self.move_base.plan, start, task.target, 0.)
+                task.start_plan = self.planning_services.submit(self.move_base.plan, start, task.target, 0.)
                 task.reason = "Planning the initial path tangent"
             if not task.start_plan.done:
+                if self.planning_ready_expired(task, now):
+                    self.begin_stop(task, Result.NO_PATH, "Initial global plan request timed out")
                 return False
             plan = None if task.start_plan.error else task.start_plan.value.plan
             points = ((p.pose.position.x, p.pose.position.y) for p in plan.poses) if plan else ()
@@ -872,6 +879,14 @@ class NavigationServer:
             task.spin_samples.clear()
             task.loop_samples.clear()
             return
+        if task.requires_yaw and task.target is not None:
+            pose = self.current_pose()
+            if pose is not None:
+                distance, _ = pose_error(pose.pose.pose, task.target.pose, False)
+                if distance <= self.tolerances(task, approaching=True)[0]:
+                    task.spin_samples.clear()
+                    task.loop_samples.clear()
+                    return
         stamp = odom[0].stamp.to_sec()
         spinning = observe_spin(task.spin_samples, stamp, odom[1])
         looping = observe_loop(task.loop_samples, stamp, odom[1])
@@ -906,6 +921,7 @@ class NavigationServer:
             task.controller = BaseGo(odom[0].stamp.to_sec(), odom[1], -.28, .15, self.motion_limits)
             task.motion_stamp = odom[0].stamp
             task.spin_backup_deadline = now + 5.
+            task.replan_started = now
 
     def resume_after_spin_backup(self, task, now):
         with self.dispatch_lock:
@@ -916,6 +932,7 @@ class NavigationServer:
                 self.reset_private_motion(task)
                 task.controller = None
                 task.phase, task.reason = Feedback.PLANNING, "Replanning after a navigation spin"
+                task.replan_started = now
                 self.last_velocity_goal = ""
                 return
         if now >= task.stop_deadline:
@@ -1032,7 +1049,7 @@ class NavigationServer:
                             self.resume_settling_motion(task, now)
                             return
 
-        if issue is not None and issue[0] != Result.BASE_FAULT:
+        if issue is not None:
             self.begin_interruption(task, *issue)
         elif guard:
             self.stop_settling_for_guard(task, guard)

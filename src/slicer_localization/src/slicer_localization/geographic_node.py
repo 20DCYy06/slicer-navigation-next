@@ -284,9 +284,9 @@ class RosGeographicSession:
         return message
 
     def _tick(self, _event):
-        now = rospy.Time.now()
-        stamp_ns = now.to_nsec()
         with self._lock:
+            now = rospy.Time.now()
+            stamp_ns = now.to_nsec()
             if stamp_ns < self._last_tick_ns:
                 self._fix_adapter.reset()
                 self._session.invalidate("ROS clock moved backwards")

@@ -25,6 +25,11 @@ class MotionLimits:
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
+        self.wheel_speed_limit_mps = float(settings.get("wheel_speed_limit_mps", 0.))
+        self.wheel_turn_arm_m = float(settings.get("wheel_turn_arm_m", .32))
+        if (not math.isfinite(self.wheel_speed_limit_mps) or self.wheel_speed_limit_mps < 0.
+                or not math.isfinite(self.wheel_turn_arm_m) or self.wheel_turn_arm_m <= 0.):
+            raise ValueError("Invalid wheel speed envelope")
         vertices = settings["footprint"]
         if len(vertices) < 3 or any(len(point) != 2 for point in vertices):
             raise ValueError("footprint requires at least three planar vertices")
@@ -52,6 +57,21 @@ class MotionLimits:
                        else self.linear_acceleration_mps2)
         linear_step = linear_rate * dt
         angular_step = self.angular_acceleration_rps2 * dt
+        if self.wheel_speed_limit_mps:
+            peak = abs(linear) + self.wheel_turn_arm_m * abs(angular)
+            if peak > self.wheel_speed_limit_mps:
+                scale = self.wheel_speed_limit_mps / peak
+                linear, angular = linear * scale, angular * scale
+            # Both endpoints satisfy a convex wheel-speed envelope. A common
+            # interpolation fraction keeps every ramp step inside it, even if
+            # steering can otherwise ramp faster than forward speed falls.
+            fraction = 1.
+            for old, target, step in zip(previous, (linear, angular), (linear_step, angular_step)):
+                change = abs(target - old)
+                if change > step:
+                    fraction = min(fraction, step / change)
+            return (previous[0] + fraction * (linear - previous[0]),
+                    previous[1] + fraction * (angular - previous[1]))
         return (max(previous[0] - linear_step, min(previous[0] + linear_step, linear)),
                 max(previous[1] - angular_step, min(previous[1] + angular_step, angular)))
 

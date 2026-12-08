@@ -63,16 +63,28 @@ class VerifiedArrivalContract(unittest.TestCase):
         task.start_heading_done = True
         self.server.last_config = None
         self.server.move_base = Mock()
-        self.server.services = Mock()
-        self.server.services.submit.return_value.done = False
+        self.server.startup_timeout = 3.
+        self.server.planning_services = Mock()
+        self.server.planning_services.submit.return_value.done = False
         self.server.drive(task, 1.0, None)
 
-        self.server.services.submit.assert_called_once()
-        configure, xy, yaw = self.server.services.submit.call_args.args
+        self.server.planning_services.submit.assert_called_once()
+        configure, xy, yaw = self.server.planning_services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
         self.assertAlmostEqual(xy, 0.16)
         self.assertEqual(self.server.tolerances(task)[0], 0.20)
         self.assertEqual(yaw, 3.15)
+
+    def test_a_pending_previous_planner_rpc_does_not_block_until_the_goal_deadline(self):
+        task = self.task()
+        task.start_heading_done = True
+        self.server.startup_timeout = 3.
+        self.server.last_config = Mock(done=False)
+        self.server.move_base = Mock()
+        self.server.begin_stop = Mock()
+        self.server.drive(task, 3.1, None)
+        self.server.begin_stop.assert_called_once_with(
+            task, NavigateToPointResult.NO_PATH, "The previous planner configuration timed out")
 
     def test_explicit_tolerances_for_local_yaw_and_geographic_xy(self):
         local = self.task(mode=NavigateToPointGoal.LOCAL_POSE, verify=False, xy=0.12)

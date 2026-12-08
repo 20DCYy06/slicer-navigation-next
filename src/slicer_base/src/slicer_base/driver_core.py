@@ -44,8 +44,12 @@ class StopObservation:
         self.received = self.stamp = self.quiet_since = float("-inf")
 
     def update(self, now, stamp, linear, angular, wheels):
-        if stamp <= self.stamp:
+        if now <= self.received or stamp == self.stamp:
             return
+        # The hardware owner supplies increasing receipt times. A backward
+        # ROS stamp starts a fresh measured-stop window.
+        if stamp < self.stamp:
+            self.invalidate()
         previous = self.received
         self.received, self.stamp = now, stamp
         if (abs(linear) > self.linear_limit or abs(angular) > self.angular_limit

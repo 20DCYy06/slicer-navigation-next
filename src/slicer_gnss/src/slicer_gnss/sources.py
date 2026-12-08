@@ -15,7 +15,7 @@ import time
 import uuid
 
 from slicer_gnss.core import parse_nmea
-from slicer_gnss.ntrip import ForwardingBlocked, FreshGgaTracker
+from slicer_gnss.ntrip import ForwardingBlocked, FreshGgaTracker, SerialSessionLost
 from slicer_gnss.unicore import UNIHEADING_PREFIX, VERSION_PREFIX
 
 
@@ -276,6 +276,11 @@ class SerialSource(LiveSource):
                     self.last_rtcm_write_session = session
             # Return a short count intact; NTRIP records it and latches fatal.
 
+        except OSError:
+            request["error"] = SerialSessionLost()
+            # Retire this port/session before accepting more RTCM. The writer
+            # abandons the old stream, so a partly sent frame is never resumed.
+            raise SourceProtocolError("serial_disconnected") from None
         except Exception as exc:
             request["error"] = exc if isinstance(exc, ForwardingBlocked) else SourceProtocolError("serial_write_" + type(exc).__name__)
         finally:
