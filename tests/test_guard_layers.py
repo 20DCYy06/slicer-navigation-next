@@ -91,6 +91,13 @@ class GuardLayersTest(unittest.TestCase):
                     previous = output
                 self.assertAlmostEqual(output[1] / output[0], 1. / .55)
 
+    def test_normal_braking_uses_independent_rates_when_wheel_envelope_allows(self):
+        limits = motion_guard.MotionLimits(self.field_settings)
+        output = limits.output((0., 0.), (.20, .90), .05)
+        self.assertAlmostEqual(output[0], .165)
+        self.assertAlmostEqual(output[1], .85)
+        self.assertLessEqual(abs(output[0]) + .32 * abs(output[1]), .55)
+
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint

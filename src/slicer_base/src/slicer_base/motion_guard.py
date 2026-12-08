@@ -62,6 +62,10 @@ class MotionLimits:
             if peak > self.wheel_speed_limit_mps:
                 scale = self.wheel_speed_limit_mps / peak
                 linear, angular = linear * scale, angular * scale
+            independent = (max(previous[0] - linear_step, min(previous[0] + linear_step, linear)),
+                           max(previous[1] - angular_step, min(previous[1] + angular_step, angular)))
+            if abs(independent[0]) + self.wheel_turn_arm_m * abs(independent[1]) <= self.wheel_speed_limit_mps:
+                return independent
             # Both endpoints satisfy a convex wheel-speed envelope. A common
             # interpolation fraction keeps every ramp step inside it, even if
             # steering can otherwise ramp faster than forward speed falls.

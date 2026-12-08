@@ -87,6 +87,21 @@ class Um982FieldOutputTest(unittest.TestCase):
 
 
 class ReceiverTimingTest(unittest.TestCase):
+    def test_disconnect_between_gga_sample_and_enqueue_does_not_orphan_rtcm(self):
+        from slicer_gnss.ntrip import ForwardingBlocked
+
+        source = SerialSource(queue.Queue(), "/dev/fake")
+        source.current_gga = dict(session="one", raw="unused", received_mono=time.monotonic())
+
+        class DisconnectingFrame:
+            def __bytes__(self):
+                source._clear_pending_writes()
+                return b"frame"
+
+        with self.assertRaises(ForwardingBlocked):
+            source.write_rtcm(DisconnectingFrame())
+        self.assertTrue(source.write_requests.empty())
+
     def test_ntrip_retries_after_a_serial_session_is_lost(self):
         from unittest.mock import Mock, patch
 

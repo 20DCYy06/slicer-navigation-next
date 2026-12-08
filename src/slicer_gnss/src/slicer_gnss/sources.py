@@ -213,16 +213,18 @@ class SerialSource(LiveSource):
 
     def write_rtcm(self, frame):
         """Called by NTRIP; the serial thread alone executes receiver.write()."""
-        gga = self.get_gga()
-        if not gga or self.stop_event.is_set():
-            raise ForwardingBlocked("serial_not_ready")
-        request = {"frame": bytes(frame), "session": gga["session"],
-                   "deadline": time.monotonic() + 0.8, "done": threading.Event(),
-                   "cancelled": False, "result": None, "error": None}
-        try:
-            self.write_requests.put_nowait(request)
-        except queue.Full:
-            raise ForwardingBlocked("serial_write_queue_busy")
+        payload = bytes(frame)
+        with self.gga_lock:
+            gga = self.current_gga
+            if not gga or self.stop_event.is_set():
+                raise ForwardingBlocked("serial_not_ready")
+            request = {"frame": payload, "session": gga["session"],
+                       "deadline": time.monotonic() + 0.8, "done": threading.Event(),
+                       "cancelled": False, "result": None, "error": None}
+            try:
+                self.write_requests.put_nowait(request)
+            except queue.Full:
+                raise ForwardingBlocked("serial_write_queue_busy")
         if not request["done"].wait(1.0):
             request["cancelled"] = True
             raise SourceProtocolError("serial_write_ack_timeout")
@@ -291,13 +293,13 @@ class SerialSource(LiveSource):
             self.current_gga = None
             self.last_rtcm_write_mono = None
             self.last_rtcm_write_session = ""
-        while True:
-            try:
-                request = self.write_requests.get_nowait()
-            except queue.Empty:
-                break
-            request["error"] = ForwardingBlocked("serial_disconnected")
-            request["done"].set()
+            while True:
+                try:
+                    request = self.write_requests.get_nowait()
+                except queue.Empty:
+                    break
+                request["error"] = ForwardingBlocked("serial_disconnected")
+                request["done"].set()
 
     def connect_once(self):
         self._clear_pending_writes()
