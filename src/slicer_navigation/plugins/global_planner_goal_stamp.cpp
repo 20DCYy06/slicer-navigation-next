@@ -14,50 +14,57 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
  public:
   void initialize(std::string name, costmap_2d::Costmap2DROS* costmap) override {
     layers_ = costmap->getLayeredCostmap();
-    GlobalPlanner::initialize(name, costmap);
+    live_costmap_ = costmap->getCostmap();
+    {
+      boost::unique_lock<costmap_2d::Costmap2D::mutex_t> lock(*live_costmap_->getMutex());
+      planning_costmap_ = *live_costmap_;
+    }
+    GlobalPlanner::initialize(name, &planning_costmap_, costmap->getGlobalFrameID());
   }
 
   bool makePlan(const geometry_msgs::PoseStamped& start, const geometry_msgs::PoseStamped& goal,
                 std::vector<geometry_msgs::PoseStamped>& plan) override {
+    // MoveBase may already hold the live map lock before entering the planner.
+    boost::unique_lock<costmap_2d::Costmap2D::mutex_t> live_lock(*live_costmap_->getMutex());
+    std::lock_guard<std::mutex> plan_lock(plan_mutex_);
+    planning_costmap_ = *live_costmap_;
+    const int inset = layers_->isRolling() ? std::max(1, static_cast<int>(
+        std::ceil(layers_->getCircumscribedRadius() / planning_costmap_.getResolution()))) : 0;
+    live_lock.unlock();
+
     auto target = goal;
     bool projected_exit = false;
-    if (layers_->isRolling()) {
+    if (inset > 0) {
       const auto& point = goal.pose.position;
       if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
         plan.clear();
         return false;
       }
-      costmap_2d::Costmap2D snapshot;
-      int inset;
-      {
-        boost::unique_lock<costmap_2d::Costmap2D::mutex_t> lock(*costmap_->getMutex());
-        inset = std::max(1, static_cast<int>(
-            std::ceil(layers_->getCircumscribedRadius() / costmap_->getResolution())));
-        if (!withinWindow(*costmap_, point, inset)) snapshot = *costmap_;
-      }
-      if (snapshot.getSizeInCellsX()) {
-        geometry_msgs::Point previous_exit;
-        bool has_previous;
-        {
-          std::lock_guard<std::mutex> lock(exit_mutex_);
-          has_previous = !goal.header.stamp.isZero() &&
-              previous_goal_stamp_ == goal.header.stamp && previous_frame_ == goal.header.frame_id;
-          previous_exit = previous_exit_;
-        }
-        if (!rollingExit(snapshot, inset, start.pose.position, point, target.pose.position,
-                         has_previous ? &previous_exit : nullptr)) {
+      if (!withinWindow(planning_costmap_, point, inset)) {
+        const bool has_previous = !goal.header.stamp.isZero() &&
+            previous_goal_stamp_ == goal.header.stamp && previous_frame_ == goal.header.frame_id;
+        if (!rollingExit(planning_costmap_, inset, start.pose.position, point, target.pose.position,
+                         has_previous ? &previous_exit_ : nullptr)) {
           plan.clear();
           return false;
         }
         projected_exit = true;
       }
     }
+
+    if (allow_unknown_) {
+      // Feed native Dijkstra the same neutral cost for unknown and free cells.
+      // Its start and border writes also stay in this private grid.
+      auto* cells = planning_costmap_.getCharMap();
+      const auto count = static_cast<std::size_t>(planning_costmap_.getSizeInCellsX())
+          * planning_costmap_.getSizeInCellsY();
+      std::replace(cells, cells + count, costmap_2d::NO_INFORMATION, costmap_2d::FREE_SPACE);
+    }
     const bool planned = GlobalPlanner::makePlan(start, target, plan);
     // A route to the window edge still belongs to the original request.
     if (planned && !plan.empty()) {
       plan.back().header.stamp = goal.header.stamp;
       if (projected_exit && !goal.header.stamp.isZero()) {
-        std::lock_guard<std::mutex> lock(exit_mutex_);
         previous_goal_stamp_ = goal.header.stamp;
         previous_frame_ = goal.header.frame_id;
         previous_exit_ = target.pose.position;
@@ -75,7 +82,7 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
         && y < static_cast<int>(map.getSizeInCellsY()) - inset;
   }
 
-  bool rollingExit(costmap_2d::Costmap2D& map, int inset, const geometry_msgs::Point& start,
+  bool rollingExit(const costmap_2d::Costmap2D& map, int inset, const geometry_msgs::Point& start,
                    const geometry_msgs::Point& goal, geometry_msgs::Point& exit,
                    const geometry_msgs::Point* previous_exit) const {
     const int width = map.getSizeInCellsX(), height = map.getSizeInCellsY();
@@ -155,7 +162,9 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
   }
 
   costmap_2d::LayeredCostmap* layers_ = nullptr;
-  std::mutex exit_mutex_;
+  costmap_2d::Costmap2D* live_costmap_ = nullptr;
+  costmap_2d::Costmap2D planning_costmap_;
+  std::mutex plan_mutex_;
   ros::Time previous_goal_stamp_;
   std::string previous_frame_;
   geometry_msgs::Point previous_exit_;

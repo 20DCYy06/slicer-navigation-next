@@ -3,9 +3,11 @@
 #include <costmap_2d/cost_values.h>
 #include <nav_core/base_global_planner.h>
 #include <nav_core/base_local_planner.h>
+#include <nav_msgs/GetPlan.h>
 #include <pluginlib/class_loader.hpp>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -37,6 +39,71 @@ void fill(costmap_2d::Costmap2D& grid, double x0, double x1, double y0, double y
       if (wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1) grid.setCost(x, y, cost);
     }
   }
+}
+
+void checkGlobalSearchCosts(costmap_2d::Costmap2DROS& map) {
+  pluginlib::ClassLoader<nav_core::BaseGlobalPlanner> plugins("nav_core", "nav_core::BaseGlobalPlanner");
+  ros::NodeHandle planner_nh("~/GlobalSearchCosts");
+  planner_nh.setParam("use_grid_path", true);
+  planner_nh.setParam("old_navfn_behavior", true);
+  auto planner = plugins.createInstance("slicer_navigation/GlobalPlanner");
+  planner->initialize("GlobalSearchCosts", &map);
+  auto& grid = *map.getCostmap();
+  const auto start = pose(-.5, .05);
+  const auto goal = pose(5., .05, ros::Time::now());
+  const auto setCosts = [&grid](unsigned char strip_cost) {
+    fill(grid, -20., 20., -20., 20., costmap_2d::FREE_SPACE);
+    fill(grid, 1., 3.5, -.65, .65, strip_cost);
+  };
+  const auto max_offset = [&start](const Plan& plan) {
+    double offset = 0.;
+    for (const auto& point : plan) {
+      offset = std::max(offset, std::abs(point.pose.position.y - start.pose.position.y));
+    }
+    return offset;
+  };
+  Plan plan;
+  setCosts(costmap_2d::FREE_SPACE);
+  require(planner->makePlan(start, goal, plan), "Free reference route failed");
+  const double free_offset = max_offset(plan);
+  setCosts(costmap_2d::NO_INFORMATION);
+  unsigned int sx, sy;
+  require(grid.worldToMap(start.pose.position.x, start.pose.position.y, sx, sy), "Start cell missing");
+  grid.setCost(sx, sy, 20);
+  const auto* cells = grid.getCharMap();
+  const std::vector<unsigned char> before(cells, cells + grid.getSizeInCellsX() * grid.getSizeInCellsY());
+  require(planner->makePlan(start, goal, plan), "Allowed unknown route failed");
+  require(max_offset(plan) <= free_offset + .10, "Unknown strip should route like the free reference");
+  require(std::equal(before.begin(), before.end(), cells), "Global planning changed the live costmap");
+
+  setCosts(100);
+  require(planner->makePlan(start, goal, plan), "Route around soft inflation failed");
+  require(max_offset(plan) > .55, "Planner discarded real soft inflation costs");
+  setCosts(costmap_2d::INSCRIBED_INFLATED_OBSTACLE);
+  require(planner->makePlan(start, goal, plan), "Route around hard inflation failed");
+  require(max_offset(plan) > .55, "Planner crossed a hard inflation strip");
+  setCosts(costmap_2d::FREE_SPACE);
+  fill(grid, 2., 2.2, -20., 20., costmap_2d::LETHAL_OBSTACLE);
+  const std::vector<unsigned char> with_wall(cells, cells + before.size());
+  require(!planner->makePlan(start, goal, plan), "Planner crossed a sealed lethal wall");
+  require(std::equal(with_wall.begin(), with_wall.end(), cells), "Failed search changed the live costmap");
+
+  setCosts(costmap_2d::NO_INFORMATION);
+  const std::vector<unsigned char> service_before(cells, cells + before.size());
+  nav_msgs::GetPlan service;
+  service.request.start = start;
+  service.request.goal = goal;
+  auto client = planner_nh.serviceClient<nav_msgs::GetPlan>("make_plan");
+  require(client.call(service) && !service.response.plan.poses.empty(), "make_plan service used a stale grid");
+  require(max_offset(service.response.plan.poses) <= free_offset + .10, "make_plan service used stale costs");
+  require(std::equal(service_before.begin(), service_before.end(), cells), "make_plan changed the live costmap");
+
+  ros::NodeHandle("~/GlobalKnownOnly").setParam("allow_unknown", false);
+  auto known_only = plugins.createInstance("slicer_navigation/GlobalPlanner");
+  known_only->initialize("GlobalKnownOnly", &map);
+  fill(grid, 2., 2.2, -20., 20., costmap_2d::NO_INFORMATION);
+  require(!known_only->makePlan(start, goal, plan), "allow_unknown=false should reject an unknown wall");
+  std::cout << "Global costs: free and unknown routes agree, live grid and obstacle costs are preserved\n";
 }
 
 void checkRollingExit(costmap_2d::Costmap2DROS& map) {
@@ -121,6 +188,7 @@ int main(int argc, char** argv) {
     require(tf.setTransform(transform, "route-test", true), "initial TF rejected");
     costmap_2d::Costmap2DROS costmap("grid", tf);
     costmap.getCostmap()->resizeMap(120, 100, .10, -3., -5.);
+    checkGlobalSearchCosts(costmap);
     checkRollingExit(costmap);
     checkShortLocalPrefix(costmap, tf, nh);
   } catch (const std::exception& error) {
