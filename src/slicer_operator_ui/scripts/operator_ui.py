@@ -30,7 +30,7 @@ from slicer_interfaces.msg import (
 from slicer_interfaces.srv import MapToWgs84
 from slicer_air_ground_msgs.msg import V2State
 from slicer_client import UgvClientError
-from slicer_client.client import ActionChannel
+from slicer_client.client import ActionChannel, GoalCall
 from slicer_operator_ui.air_ground_control import AirGroundControl
 from slicer_operator_ui.map_panel import MapPanel
 from slicer_operator_ui.services import ServicePanel, VERBS, indicate_running
@@ -358,6 +358,14 @@ class WaypointConfirmation:
     error: str = ""
 
 
+@dataclass(eq=False)
+class NavigationRequest:
+    goal: Goal
+    call: Optional[GoalCall] = None
+    coordinates: Optional[tuple] = None
+    cancel_pending: bool = False
+
+
 class Operator(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
@@ -365,9 +373,10 @@ class Operator(QtWidgets.QWidget):
         self.client = None
         self.nav_server_stamp = rospy.Time()
         self.nav_stopped_at = rospy.Time()
-        self.active = self.cancel_pending = self.closed = False
+        self.closed = False
         self.map_to_wgs84 = self.waypoint = None
-        self.navigation_goal = self.navigation_coordinates = None
+        self.navigation_requests = []
+        self.last_navigation_draft = None
         self.observed_goal = None
         self.recent_navigation_goals = deque(maxlen=16)
         self.navigation_terminals = deque(maxlen=16)
@@ -394,6 +403,14 @@ class Operator(QtWidgets.QWidget):
         self.timer.timeout.connect(self.drain_events)
         self.timer.start()
         Thread(target=self.connect_ros, daemon=True).start()
+
+    @property
+    def active(self):
+        return bool(self.navigation_requests)
+
+    @property
+    def navigation_goal(self):
+        return self.navigation_requests[-1].goal if self.active else None
 
     def build(self):
         self.setWindowTitle("Slicer 现场操作")
@@ -629,7 +646,7 @@ class Operator(QtWidgets.QWidget):
             nav_block = "视觉或其他任务正在用车"
         else:
             nav_block = drive_block
-        running = self.active and not self.cancel_pending
+        running = self.active and not self.navigation_requests[-1].cancel_pending
         ready = self.navigation_draft_ready(nav_block)
         task_running(self.navigation_button, running)
         caption(self.navigation_button, "替换导航目标" if running and ready else "导航")
@@ -783,10 +800,10 @@ class Operator(QtWidgets.QWidget):
         response, error = self.project_map_point(pose)
         self.events.put(("waypoint_projection", (request, response, error)))
 
-    def convert_navigation_target(self, goal, pose):
+    def convert_navigation_target(self, request, pose):
         response, _ = self.project_map_point(pose)
         if response is not None and response.success:
-            self.events.put(("navigation_projection", (goal, response)))
+            self.events.put(("navigation_projection", (request, response)))
 
     def receive_waypoint(self, request, response, error):
         if request is not self.waypoint or request.error or time.monotonic() >= request.deadline:
@@ -929,7 +946,7 @@ class Operator(QtWidgets.QWidget):
 
     def navigation_draft_ready(self, block):
         return (self.tabs.currentIndex() == 0 and self.preview is not None
-                and self.preview is not self.navigation_goal and not block)
+                and (not self.active or self.preview is not self.last_navigation_draft) and not block)
 
     def toggle_navigation(self):
         self.update_buttons()
@@ -939,37 +956,38 @@ class Operator(QtWidgets.QWidget):
             self.cancel()
 
     def send_navigation(self, goal):
-        previous = self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates
-        self.active, self.cancel_pending = True, False
+        request = NavigationRequest(goal)
+        try:
+            request.call = self.client.send_goal(
+                goal,
+                done_cb=lambda state, result: self.events.put(("result", (request, state, result))),
+            )
+        except UgvClientError as error:
+            caption(self.details, str(error))
+            self.update_buttons()
+            return
+        self.navigation_requests.append(request)
+        self.last_navigation_draft = self.preview
         self.local_result = False
-        self.navigation_goal = goal
-        self.navigation_coordinates = None
         if goal.mode == Goal.WGS84:
-            self.navigation_coordinates = (goal.latitude_deg, goal.longitude_deg, None)
+            request.coordinates = (goal.latitude_deg, goal.longitude_deg, None)
         elif self.map_to_wgs84 is not None and self.base and self.base.transform_version:
             pose = PoseStamped(pose=goal.local_target.pose)
             pose.header.frame_id = goal.local_target.header.frame_id
             pose.header.stamp = rospy.Time.now()
-            Thread(target=self.convert_navigation_target, args=(goal, pose), daemon=True).start()
-        try:
-            self.client.send_goal(
-                goal,
-                done_cb=lambda state, result: self.events.put(("result", (goal, state, result))),
-            )
-        except UgvClientError as error:
-            self.active, self.cancel_pending, self.navigation_goal, self.navigation_coordinates = previous
-            caption(self.details, str(error))
-            self.update_buttons()
-            return
+            Thread(target=self.convert_navigation_target, args=(request, pose), daemon=True).start()
         caption(self.details, "已发送导航目标")
         self.update_buttons()
 
     def cancel(self):
-        if self.active and not self.cancel_pending:
-            self.cancel_pending = True
-            self.client.cancel_goal()
-            caption(self.details, "已请求取消，等待导航终态")
-            self.update_buttons()
+        if not self.active:
+            return
+        request = self.navigation_requests[-1]
+        if request.cancel_pending or not request.call.cancel():
+            return
+        request.cancel_pending = True
+        caption(self.details, "已请求取消，等待导航终态")
+        self.update_buttons()
 
     def stop_services(self):
         if self.waypoint is not None:
@@ -1032,9 +1050,9 @@ class Operator(QtWidgets.QWidget):
               and all(map(math.isfinite, (self.fix.latitude, self.fix.longitude)))):
             current = f"{self.fix.latitude:.8f}°, {self.fix.longitude:.8f}°"
         goal = self.observed_goal.goal if self.observed_goal is not None else None
-        if (self.navigation_coordinates is not None
-                and (not self.active_navigation_id() or goal == self.navigation_goal)):
-            latitude, longitude, version = self.navigation_coordinates
+        coordinates = self.navigation_requests[-1].coordinates if self.active else None
+        if coordinates is not None and (not self.active_navigation_id() or goal == self.navigation_goal):
+            latitude, longitude, version = coordinates
             if version is None or (valid and version == status.transform_version):
                 target = f"{latitude:.8f}°, {longitude:.8f}°"
         if valid and goal is not None and goal.mode == Goal.WGS84:
@@ -1146,19 +1164,26 @@ class Operator(QtWidgets.QWidget):
             elif event == "waypoint_projection":
                 self.receive_waypoint(*value)
             elif event == "navigation_projection":
-                goal, response = value
-                if goal is self.navigation_goal:
-                    self.navigation_coordinates = (response.latitude_deg, response.longitude_deg,
-                                                   response.transform_version)
+                request, response = value
+                if request in self.navigation_requests:
+                    request.coordinates = (response.latitude_deg, response.longitude_deg,
+                                           response.transform_version)
             elif event == "other_feedback":
                 self.observe_navigation_feedback(value)
             elif event == "result":
-                goal, state, result = value
-                if goal is not self.navigation_goal:
+                request, state, result = value
+                if request not in self.navigation_requests:
                     continue
-                self.active = self.cancel_pending = False
-                self.navigation_goal = self.navigation_coordinates = None
-                self.local_result = True
+                current = request is self.navigation_requests[-1]
+                self.navigation_requests.remove(request)
+                if not current:
+                    continue
+                if state == GoalStatus.REJECTED:
+                    # A rejected replacement never acquired authority from the older request.
+                    self.navigation_requests = [older for older in self.navigation_requests if not older.call.done]
+                else:
+                    self.navigation_requests.clear()
+                self.local_result = not self.active
                 caption(self.details, result_text(state, result))
                 caption(self.notice, result_text(state, result))
                 if self.base is not None:

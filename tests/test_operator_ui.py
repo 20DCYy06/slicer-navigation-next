@@ -5,14 +5,16 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
+from actionlib.action_client import CommState
 from actionlib_msgs.msg import GoalStatus, GoalStatusArray
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped
 from PyQt5 import QtWidgets
 import rospy
 from sensor_msgs.msg import NavSatFix, NavSatStatus
-from slicer_interfaces.msg import (NavigateToPointActionFeedback, NavigateToPointActionResult, NavigateToPointFeedback,
-                                   NavigateToPointGoal, NavigateToPointResult, UgvStatus)
+from slicer_client.client import ActionChannel
+from slicer_interfaces.msg import (NavigateToPointAction, NavigateToPointActionFeedback, NavigateToPointActionResult,
+                                   NavigateToPointFeedback, NavigateToPointGoal, NavigateToPointResult, UgvStatus)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_operator_ui/src"))
@@ -87,6 +89,8 @@ class OperatorTaskTest(unittest.TestCase):
             self.ui = Operator()
         self.ui.timer.stop()
         self.ui.client = Mock()
+        self.ui.client.send_goal.return_value.done = False
+        self.ui.client.send_goal.return_value.cancel.return_value = True
         self.ui.grasp.client = Mock()
         self.ui.ros_ready = True
         self.ui.nav_server_stamp = self.time
@@ -123,7 +127,7 @@ class OperatorTaskTest(unittest.TestCase):
         self.status(goal_id="external", nav_goal_id="mux-authority", phase=UgvStatus.NAVIGATING)
         self.assertEqual(self.ui.preview_pub.publish.call_args.args[0].pose.position.x, 5.0)
         self.ui.client.send_goal.assert_not_called()
-        self.ui.client.cancel_goal.assert_not_called()
+        self.ui.client.send_goal.return_value.cancel.assert_not_called()
 
     def test_old_goal_feedback_and_result_do_not_replace_current_projection(self):
         self.ui.preview_pub = Mock()
@@ -196,7 +200,7 @@ class OperatorTaskTest(unittest.TestCase):
         self.assertFalse(self.ui.client.send_goal.call_args.args[0].has_yaw)
         button.click()
         self.assertFalse(button.property("running"))
-        self.ui.client.cancel_goal.assert_called_once_with()
+        self.ui.client.send_goal.return_value.cancel.assert_called_once_with()
         self.assertFalse(button.isEnabled())
         self.ui.client.send_goal.call_args.kwargs["done_cb"](GoalStatus.PREEMPTED, None)
         self.ui.drain_events()
@@ -324,7 +328,7 @@ class OperatorTaskTest(unittest.TestCase):
     def test_stop_work_cancels_navigation_before_stopping_units(self):
         self.select()
         self.ui.navigation_button.click()
-        self.ui.services.stop_work = Mock(side_effect=self.ui.client.cancel_goal.assert_called_once_with)
+        self.ui.services.stop_work = Mock(side_effect=self.ui.client.send_goal.return_value.cancel.assert_called_once_with)
         self.ui.services.stop_requested.emit()
         self.ui.services.stop_work.assert_called_once_with()
         self.assertFalse(self.ui.navigation_button.property("running"))
@@ -546,11 +550,66 @@ class OperatorTaskTest(unittest.TestCase):
         self.ui.fields[0].setText("3.0")
         self.ui.navigation_button.click()
         self.assertEqual(self.ui.client.send_goal.call_count, 2)
-        self.ui.client.cancel_goal.assert_not_called()
+        self.ui.client.send_goal.return_value.cancel.assert_not_called()
         previous.kwargs["done_cb"](GoalStatus.PREEMPTED, None)
         self.ui.drain_events()
         self.assertTrue(self.ui.active)
         self.assertEqual(self.ui.navigation_goal.local_target.pose.position.x, 3.0)
+
+    def navigation_transport(self, *handles):
+        transport = Mock()
+        transport.send_goal.side_effect = handles
+        with patch("slicer_client.client.actionlib.ActionClient", return_value=transport):
+            self.ui.client = ActionChannel("/ugv/navigate", NavigateToPointAction, server_timeout=0.)
+        self.ui.client.ready = lambda: True
+        return transport
+
+    @staticmethod
+    def complete_navigation(transport_call, handle, state, code, reason=""):
+        handle.get_comm_state.return_value = CommState.DONE
+        handle.get_goal_status.return_value = state
+        handle.get_result.return_value = NavigateToPointResult(code=code, reason=reason)
+        transport_call.args[1](handle)
+
+    def test_rejected_replacement_leaves_original_goal_cancelable(self):
+        self.select()
+        original, rejected = Mock(), Mock()
+        transport = self.navigation_transport(original, rejected)
+        self.ui.navigation_button.click()
+        original_goal = transport.send_goal.call_args.args[0]
+        self.status(goal_id="original", phase=UgvStatus.NAVIGATING)
+        self.ui.fields[0].setText("3.0")
+        self.ui.navigation_button.click()
+        self.complete_navigation(transport.send_goal.call_args, rejected, GoalStatus.REJECTED,
+                                 NavigateToPointResult.INVALID_GOAL, "Replacement rejected")
+        self.ui.drain_events()
+
+        self.assertIs(self.ui.navigation_goal, original_goal)
+        self.assertTrue(self.ui.navigation_button.property("running"))
+        self.assertIn("Replacement rejected", self.ui.notice.text())
+        self.ui.navigation_button.click()
+        self.assertEqual(transport.send_goal.call_count, 2)
+        original.cancel.assert_called_once_with()
+        rejected.cancel.assert_not_called()
+
+    def test_rejected_replacement_does_not_restore_ended_goal(self):
+        self.select()
+        original, rejected = Mock(), Mock()
+        transport = self.navigation_transport(original, rejected)
+        self.ui.navigation_button.click()
+        original_call = transport.send_goal.call_args
+        self.ui.fields[0].setText("3.0")
+        self.ui.navigation_button.click()
+        self.complete_navigation(original_call, original, GoalStatus.SUCCEEDED, NavigateToPointResult.SUCCESS)
+        self.complete_navigation(transport.send_goal.call_args, rejected, GoalStatus.REJECTED,
+                                 NavigateToPointResult.INVALID_GOAL)
+        self.ui.drain_events()
+
+        self.assertIsNone(self.ui.navigation_goal)
+        self.assertFalse(self.ui.navigation_button.property("running"))
+        self.ui.cancel()
+        original.cancel.assert_not_called()
+        rejected.cancel.assert_not_called()
 
     def test_superseded_waypoint_response_cannot_be_confirmed_for_new_click(self):
         self.waypoint_ready()
