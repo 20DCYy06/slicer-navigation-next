@@ -1,7 +1,6 @@
 <launch>
-  <arg name="raw_obstacles" default="true"/>
   <arg name="local_track_unknown_space" default="true"/>
-  <arg name="local_footprint_padding" default="0.03"/>
+  <arg name="local_footprint_padding" default="0.0"/>
   <group ns="ugv/internal">
     <node pkg="slicer_navigation" type="run_guard_costmap.py" name="guard_costmap"
           output="screen" clear_params="true" required="true">
@@ -9,8 +8,6 @@
       <param name="costmaps/local_costmap/track_unknown_space" value="$(arg local_track_unknown_space)" type="bool"/>
       <param name="costmaps/local_costmap/obstacle_layer/track_unknown_space" value="$(arg local_track_unknown_space)" type="bool"/>
       <param name="costmaps/local_costmap/footprint_padding" value="$(arg local_footprint_padding)" type="double"/>
-      <param if="$(arg raw_obstacles)" name="costmaps/local_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
-      <param if="$(arg raw_obstacles)" name="costmaps/local_costmap/obstacle_layer/scan/inf_is_valid" value="false"/>
       <remap from="~costmap/costmap" to="/ugv/internal/move_base/local_costmap/costmap"/>
     </node>
   </group>

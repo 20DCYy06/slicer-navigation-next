@@ -22,7 +22,7 @@ SPEC = spec_from_file_location("guard_observation_mux", SCRIPT)
 MUX = module_from_spec(SPEC)
 SPEC.loader.exec_module(MUX)
 
-SCAN_TOPIC = "/ugv/internal/obstacle_scan"
+SCAN_TOPIC = "/scan"
 GRID_TOPIC = "/ugv/internal/move_base/local_costmap/costmap"
 LIO_TOPIC = "/lio/odom"
 
@@ -92,7 +92,7 @@ class GuardObservationTest(unittest.TestCase):
             self.callback[LIO_TOPIC](odom)
             self.now += .001
 
-    def scan(self, *, frame="laser_link", stamp=None, empty=False, latched=False):
+    def scan(self, *, frame="base_link", stamp=None, empty=False, latched=False):
         scan = LaserScan()
         scan.header.frame_id = frame
         scan.header.stamp = self.stamp() if stamp is None else MUX.rospy.Time.from_sec(stamp)
@@ -100,8 +100,10 @@ class GuardObservationTest(unittest.TestCase):
         scan._connection_header = {"latching": "1" if latched else "0"}
         return scan
 
-    def test_real_field_requires_fresh_raw_laser_observations_despite_new_map(self):
+    def test_real_field_requires_fresh_base_scan_observations_despite_new_map(self):
         guard = self.guard("false")
+        self.assertIn(SCAN_TOPIC, self.callback)
+        self.assertEqual(guard.observation_frame, "base_link")
         self.send_pose_and_grid()
         command = (.25, 0.), (0., 0.), .05
         output, reason = guard.command(*command)
@@ -114,7 +116,7 @@ class GuardObservationTest(unittest.TestCase):
 
         self.now += .55
         self.send_pose_and_grid()
-        for scan in (previous, self.scan(frame="base_link"), self.scan(empty=True),
+        for scan in (previous, self.scan(frame="laser_link"), self.scan(empty=True),
                      self.scan(latched=True), self.scan(stamp=self.now + 100.)):
             self.callback[SCAN_TOPIC](scan)
             self.assertEqual(guard.command(*command)[0], (0., 0.))
@@ -127,7 +129,7 @@ class GuardObservationTest(unittest.TestCase):
         self.callback[SCAN_TOPIC](self.scan())
         self.assertGreater(guard.command(*command)[0][0], 0.)
 
-    def test_mock_field_keeps_grid_and_lio_guard_without_raw_topic(self):
+    def test_mock_field_keeps_grid_and_lio_guard_without_a_scan_topic(self):
         guard = self.guard("true")
         self.send_pose_and_grid()
         result, reason = guard.command((.25, 0.), (0., 0.), .05)

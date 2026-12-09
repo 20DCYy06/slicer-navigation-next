@@ -2,7 +2,7 @@
   <arg name="outdoor" default="true"/>
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
   <arg name="local_track_unknown_space" default="true"/>
-  <arg name="local_footprint_padding" default="0.03"/>
+  <arg name="local_footprint_padding" default="0.0"/>
   <arg name="gamepad_device" default=""/>
   <arg name="geographic_config" default=""/>
   <arg name="gnss_config" default="$(find slicer_gnss)/config/gnss.yaml"/>

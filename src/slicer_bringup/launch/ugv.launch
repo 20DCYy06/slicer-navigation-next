@@ -8,7 +8,7 @@
   <arg name="start_lio" default="$(arg hardware_enabled)"/>
   <arg name="start_perception" default="$(arg start_lio)"/>
   <arg name="local_track_unknown_space" default="true"/>
-  <arg name="local_footprint_padding" default="0.03"/>
+  <arg name="local_footprint_padding" default="0.0"/>
   <arg name="livox_config" default="$(find slicer_localization)/config/MID360.json"/>
   <arg name="enable_gnss_receiver" default="false"/>
   <arg name="geographic_config" default=""/>
@@ -25,7 +25,8 @@
     <arg name="gamepad_enabled" value="$(arg gamepad_enabled)"/>
     <arg name="gamepad_device" value="$(arg gamepad_device)"/>
     <arg name="hardware_config" value="$(arg hardware_config)"/>
-    <arg name="guard_observation_topic" value="$(eval '/ugv/internal/obstacle_scan' if arg('start_perception') and not arg('driver_mock') else '')"/>
+    <arg name="guard_observation_topic" value="$(eval '/scan' if arg('hardware_enabled') and not arg('driver_mock') else '')"/>
+    <arg name="guard_observation_frame" value="base_link"/>
   </include>
   <include file="$(find slicer_localization)/launch/localization.launch">
     <arg name="start_lio" value="$(arg start_lio)"/>
@@ -41,7 +42,6 @@
     <arg name="um982_field_output" value="$(arg um982_field_output)"/>
   </include>
   <include file="$(find slicer_navigation)/launch/navigation.launch">
-    <arg name="raw_obstacles" value="$(arg start_perception)"/>
     <arg name="local_track_unknown_space" value="$(arg local_track_unknown_space)"/>
     <arg name="local_footprint_padding" value="$(arg local_footprint_padding)"/>
   </include>

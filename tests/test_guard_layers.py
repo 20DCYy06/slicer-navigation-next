@@ -53,13 +53,15 @@ class GuardLayersTest(unittest.TestCase):
         limits = motion_guard.MotionLimits(self.field_settings)
         self.assertEqual(limits.footprint, ((-.175, -.180), (.105, -.180), (.105, .180), (-.175, .180)))
 
-    def test_field_navigation_keeps_map_padding_and_disables_extra_dwa_clearance(self):
+    def test_field_navigation_uses_the_measured_footprint_without_extra_padding(self):
         nav = ROOT / "src/slicer_navigation/config"
         maps = yaml.safe_load((nav / "costmaps.yaml").read_text())
         planners = yaml.safe_load((nav / "planner.yaml").read_text())
         global_map, local_map = maps["global_costmap"], maps["local_costmap"]
-        self.assertEqual(global_map["footprint_padding"], .04)
-        self.assertEqual(local_map["footprint_padding"], .03)
+        self.assertEqual(global_map["footprint_padding"], 0.)
+        self.assertEqual(local_map["footprint_padding"], 0.)
+        self.assertTrue(global_map["obstacle_layer"]["footprint_clearing_enabled"])
+        self.assertTrue(local_map["obstacle_layer"]["footprint_clearing_enabled"])
         self.assertNotIn("min_obstacle_dist", planners["DWAPlannerROS"])
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]

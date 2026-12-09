@@ -3,8 +3,8 @@ max_angular_rps: 0.7853981633974483
 linear_acceleration_mps2: 0.4
 angular_acceleration_rps2: 1.0
 linear_braking_mps2: 0.2
-# Measured chassis and cables, with 5 mm per side in base_link.
-footprint: [[-0.165, -0.160], [0.115, -0.160], [0.115, 0.160], [-0.165, 0.160]]
+# Reassembled vehicle's stowed envelope, including the RTK antenna edges.
+footprint: [[-0.175, -0.180], [0.105, -0.180], [0.105, 0.180], [-0.175, 0.180]]
 stop_linear_mps: 0.02
 stop_angular_rps: 0.05
 stop_window_s: 1.0

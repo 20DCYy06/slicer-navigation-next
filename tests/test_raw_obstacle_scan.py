@@ -111,17 +111,26 @@ class RawObstacleScanTest(unittest.TestCase):
         self.assertAlmostEqual(scan.angle_max, scan.angle_min + 719 * scan.angle_increment)
 
 
-class RawObstacleWiringTest(unittest.TestCase):
-    def test_native_layers_receive_finite_scan_and_legacy_path_is_retained(self):
-        config = ROOT / 'src/slicer_navigation/launch'
+class ObstacleWiringTest(unittest.TestCase):
+    def test_normal_navigation_keeps_the_legacy_scan_source_and_local_clearing(self):
+        navigation = ROOT / 'src/slicer_navigation'
+        maps = yaml.safe_load((navigation / 'config/costmaps.yaml').read_text())
+        for name in ('global_costmap', 'local_costmap'):
+            layer = maps[name]['obstacle_layer']
+            self.assertEqual(layer['observation_sources'], 'scan')
+            self.assertEqual(layer['scan']['topic'], '/scan')
+        self.assertFalse(maps['global_costmap']['obstacle_layer']['scan']['inf_is_valid'])
+        self.assertTrue(maps['local_costmap']['obstacle_layer']['scan']['inf_is_valid'])
         for name, prefix in [('navigation.launch', 'local_costmap'), ('guard_costmap.launch', 'costmaps/local_costmap')]:
-            params = {entry.get('name'): entry.get('value') for entry in ElementTree.parse(config / name).iter('param')}
-            self.assertEqual(params[prefix + '/obstacle_layer/scan/topic'], '/ugv/internal/obstacle_scan')
-            self.assertEqual(params[prefix + '/obstacle_layer/scan/inf_is_valid'], 'false')
-        nav = {entry.get('name'): entry.get('value') for entry in ElementTree.parse(config / 'navigation.launch').iter('param')}
-        self.assertEqual(nav['global_costmap/obstacle_layer/scan/topic'], '/ugv/internal/obstacle_scan')
-        self.assertEqual(nav['scan_topic'], '/ugv/internal/obstacle_scan')
+            launch = ElementTree.parse(navigation / 'launch' / name)
+            params = {entry.get('name') for entry in launch.iter('param')}
+            self.assertNotIn(prefix + '/obstacle_layer/scan/topic', params)
+            self.assertNotIn(prefix + '/obstacle_layer/scan/inf_is_valid', params)
+        nav = {entry.get('name'): entry.get('value')
+               for entry in ElementTree.parse(navigation / 'launch/navigation.launch').iter('param')}
+        self.assertEqual(nav['scan_topic'], '/scan')
+        self.assertEqual(nav['scan_frame'], 'base_link')
         launch = ROOT / 'src/slicer_perception/launch/perception.launch'
         names = [node.get('type') for node in ElementTree.parse(launch).iter('node')]
         self.assertIn('self_scan_filter.py', names)
-        self.assertIn('raw_obstacle_scan.py', names)
+        self.assertNotIn('raw_obstacle_scan.py', names)
