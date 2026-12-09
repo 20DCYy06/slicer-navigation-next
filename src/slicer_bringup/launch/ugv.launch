@@ -37,6 +37,8 @@
     <arg name="ntrip_credentials_file" value="$(arg ntrip_credentials_file)"/>
     <arg name="um982_field_output" value="$(arg um982_field_output)"/>
   </include>
-  <include file="$(find slicer_navigation)/launch/navigation.launch"/>
+  <include file="$(find slicer_navigation)/launch/navigation.launch">
+    <arg name="raw_obstacles" value="$(arg start_perception)"/>
+  </include>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen"/>
 </launch>

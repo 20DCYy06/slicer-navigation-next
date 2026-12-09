@@ -11,4 +11,7 @@
   <node pkg="slicer_perception" type="self_scan_filter.py" name="slicer_scan_filter" output="screen">
     <param name="config_file" value="$(arg filter_config)"/>
   </node>
+  <node pkg="slicer_perception" type="raw_obstacle_scan.py" name="slicer_raw_obstacle_scan" output="screen">
+    <param name="config_file" value="$(find slicer_perception)/config/raw_scan.yaml"/>
+  </node>
 </launch>

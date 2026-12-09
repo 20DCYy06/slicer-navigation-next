@@ -17,5 +17,7 @@
   <include if="$(arg driver_mock)" file="$(find slicer_localization)/launch/localization.launch">
     <arg name="start_lio" value="false"/>
   </include>
-  <include file="$(find slicer_navigation)/launch/guard_costmap.launch"/>
+  <include file="$(find slicer_navigation)/launch/guard_costmap.launch">
+    <arg name="raw_obstacles" value="$(eval not arg('driver_mock'))"/>
+  </include>
 </launch>

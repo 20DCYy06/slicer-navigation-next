@@ -1,8 +1,11 @@
 <launch>
+  <arg name="raw_obstacles" default="true"/>
   <group ns="ugv/internal">
     <node pkg="slicer_navigation" type="run_guard_costmap.py" name="guard_costmap"
           output="screen" clear_params="true" required="true">
       <rosparam command="load" param="costmaps" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <param if="$(arg raw_obstacles)" name="costmaps/local_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
+      <param if="$(arg raw_obstacles)" name="costmaps/local_costmap/obstacle_layer/scan/inf_is_valid" value="false"/>
       <remap from="~costmap/costmap" to="/ugv/internal/move_base/local_costmap/costmap"/>
     </node>
   </group>

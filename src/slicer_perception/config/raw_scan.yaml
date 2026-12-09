@@ -1,0 +1,9 @@
+scan_bins: 720
+scan_lines: 4
+range_min: 0.05
+range_max: 20.0
+min_height: 0.05
+max_height: 0.50
+# Stable near returns on the reassembled vehicle, in acquisition base_link.
+crop_min: [-0.148, -0.108, 0.090]
+crop_max: [0.020, 0.099, 0.190]

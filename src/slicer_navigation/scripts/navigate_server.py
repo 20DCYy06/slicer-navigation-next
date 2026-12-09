@@ -229,6 +229,7 @@ class NavigationServer:
         self.claim_relative = rospy.ServiceProxy("/ugv/internal/relative_motion_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)
         self.status = rospy.Publisher("/ugv/internal/navigation_status", UgvStatus, queue_size=1)
+        self.scan_frame = rospy.get_param("~scan_frame", "base_link")
         self.subscribers = [
             rospy.Subscriber("/ugv/internal/base_status", UgvStatus, self.on_base, queue_size=1),
             rospy.Subscriber("/odometry/global", Odometry, self.on_pose, queue_size=1),
@@ -236,7 +237,7 @@ class NavigationServer:
             rospy.Subscriber("/ugv/internal/relative_odom", Odometry, self.on_relative_odom, queue_size=1),
             rospy.Subscriber("/ugv/internal/wheel_odom", Odometry, self.on_relative_wheel, queue_size=1),
             rospy.Subscriber("/livox/imu", Imu, self.on_relative_imu, queue_size=1),
-            rospy.Subscriber("/scan", LaserScan, self.on_scan, queue_size=1),
+            rospy.Subscriber(rospy.get_param("~scan_topic", "/scan"), LaserScan, self.on_scan, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", OccupancyGrid, self.on_grid, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", OccupancyGrid, self.on_local_grid, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/DWAPlannerROS/command", PlannerVelocity, self.on_velocity,
@@ -355,7 +356,7 @@ class NavigationServer:
             self.local_grid = msg
 
     def on_scan(self, msg):
-        if msg.header.frame_id == "base_link":
+        if msg.header.frame_id == self.scan_frame:
             self.scan_stamp = msg.header.stamp
 
     def on_velocity(self, msg):

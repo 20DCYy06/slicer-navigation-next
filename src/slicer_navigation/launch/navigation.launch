@@ -1,5 +1,6 @@
 <launch>
   <arg name="start_move_base" default="true"/>
+  <arg name="raw_obstacles" default="true"/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
@@ -8,12 +9,18 @@
       <remap from="~latch_xy_goal_tolerance" to="~DWAPlannerROS/latch_xy_goal_tolerance"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/planner.yaml"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <param if="$(arg raw_obstacles)" name="global_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
+      <param if="$(arg raw_obstacles)" name="local_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
+      <param if="$(arg raw_obstacles)" name="local_costmap/obstacle_layer/scan/inf_is_valid" value="false"/>
     </node>
     <node if="$(arg start_move_base)" pkg="topic_tools" type="relay" name="operator_map"
           args="/ugv/internal/move_base/global_costmap/costmap /ugv/display/map">
       <param name="lazy" value="true"/>
     </node>
     <node pkg="slicer_navigation" type="navigate_server.py" name="slicer_navigate"
-          output="screen" clear_params="true"/>
+          output="screen" clear_params="true">
+      <param if="$(arg raw_obstacles)" name="scan_topic" value="/ugv/internal/obstacle_scan"/>
+      <param if="$(arg raw_obstacles)" name="scan_frame" value="laser_link"/>
+    </node>
   </group>
 </launch>
