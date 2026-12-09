@@ -173,6 +173,18 @@ int main(int argc, char** argv) {
     nh.setParam("grid/update_frequency", 0.);
     nh.setParam("grid/rolling_window", true);
     nh.setParam("grid/footprint", "[[-0.145,-0.12],[0.20,-0.12],[0.20,0.12],[-0.145,0.12]]");
+    XmlRpc::XmlRpcValue footprint;
+    footprint.setSize(4);
+    const double x[] = {-.175, .105, .105, -.175};
+    const double y[] = {-.180, -.180, .180, .180};
+    for (int i = 0; i < 4; ++i) {
+      footprint[i].setSize(2);
+      footprint[i][0] = x[i];
+      footprint[i][1] = y[i];
+    }
+    nh.setParam("/ugv/motion/footprint", footprint);
+    nh.setParam("GlobalKnownOnly/old_navfn_behavior", true);
+    nh.setParam("GlobalPlanner/old_navfn_behavior", true);
     XmlRpc::XmlRpcValue no_layers;
     no_layers.setSize(0);
     nh.setParam("grid/plugins", no_layers);

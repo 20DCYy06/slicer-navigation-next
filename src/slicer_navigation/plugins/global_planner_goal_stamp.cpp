@@ -2,17 +2,39 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <stdexcept>
 
 #include <boost/thread/locks.hpp>
-#include <costmap_2d/cost_values.h>
+#include <costmap_2d/footprint.h>
 #include <global_planner/planner_core.h>
 #include <pluginlib/class_list_macros.hpp>
+
+#include "include/slicer_navigation/planning_clearance.h"
 
 namespace slicer_navigation {
 
 class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
  public:
   void initialize(std::string name, costmap_2d::Costmap2DROS* costmap) override {
+    if (initialized_) return;
+    // The other native mode seeds four cells and fills potentials around the goal.
+    // Keep the checked single seed and leave hard goal cells unreachable.
+    if (!ros::NodeHandle("~/" + name).param("old_navfn_behavior", false)) {
+      throw std::runtime_error("global clearance requires old_navfn_behavior=true");
+    }
+    XmlRpc::XmlRpcValue footprint_param;
+    if (!ros::param::get("/ugv/motion/footprint", footprint_param)) {
+      throw std::runtime_error("missing /ugv/motion/footprint for global clearance");
+    }
+    const auto footprint = costmap_2d::makeFootprintFromXMLRPC(footprint_param, "/ugv/motion/footprint");
+    for (const auto& corner : footprint) {
+      const auto radius = std::hypot(corner.x, corner.y);
+      if (!std::isfinite(radius)) throw std::runtime_error("nonfinite /ugv/motion/footprint");
+      body_radius_ = std::max(body_radius_, radius);
+    }
+    if (footprint.size() < 3 || body_radius_ == 0.) {
+      throw std::runtime_error("invalid /ugv/motion/footprint");
+    }
     layers_ = costmap->getLayeredCostmap();
     live_costmap_ = costmap->getCostmap();
     {
@@ -27,29 +49,40 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
     // MoveBase may already hold the live map lock before entering the planner.
     boost::unique_lock<costmap_2d::Costmap2D::mutex_t> live_lock(*live_costmap_->getMutex());
     std::lock_guard<std::mutex> plan_lock(plan_mutex_);
-    planning_costmap_ = *live_costmap_;
-    const int inset = layers_->isRolling() ? std::max(1, static_cast<int>(
-        std::ceil(layers_->getCircumscribedRadius() / planning_costmap_.getResolution()))) : 0;
+    source_costmap_ = *live_costmap_;
+    const bool rolling = layers_->isRolling();
     live_lock.unlock();
+    plan.clear();
+    if (source_costmap_.getSizeInCellsX() < 3 || source_costmap_.getSizeInCellsY() < 3 ||
+        !(source_costmap_.getResolution() > 0.)) {
+      return false;
+    }
+    buildPlanningClearanceMap(source_costmap_, planning_costmap_, body_radius_);
+    const int inset = rolling ? std::max(1, static_cast<int>(
+        std::ceil(body_radius_ / planning_costmap_.getResolution()))) : 0;
 
     auto target = goal;
     bool projected_exit = false;
+    if (!endpointClear(start.pose.position)) {
+      ROS_WARN_THROTTLE(1., "Global planner start violates hard clearance");
+      return false;
+    }
     if (inset > 0) {
       const auto& point = goal.pose.position;
-      if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
-        plan.clear();
-        return false;
-      }
+      if (!std::isfinite(point.x) || !std::isfinite(point.y)) return false;
       if (!withinWindow(planning_costmap_, point, inset)) {
         const bool has_previous = !goal.header.stamp.isZero() &&
             previous_goal_stamp_ == goal.header.stamp && previous_frame_ == goal.header.frame_id;
         if (!rollingExit(planning_costmap_, inset, start.pose.position, point, target.pose.position,
                          has_previous ? &previous_exit_ : nullptr)) {
-          plan.clear();
           return false;
         }
         projected_exit = true;
       }
+    }
+    if (!endpointClear(target.pose.position)) {
+      ROS_WARN_THROTTLE(1., "Global planner goal violates hard clearance");
+      return false;
     }
 
     if (allow_unknown_) {
@@ -74,6 +107,27 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
   }
 
  private:
+  bool traversable(unsigned char cost) const {
+    return cost < costmap_2d::INSCRIBED_INFLATED_OBSTACLE - 1 ||
+        (allow_unknown_ && cost == costmap_2d::NO_INFORMATION);
+  }
+
+  bool endpointClear(const geometry_msgs::Point& point) const {
+    unsigned mx, my;
+    if (!withinWindow(planning_costmap_, point, 1) ||
+        !planning_costmap_.worldToMap(point.x, point.y, mx, my) ||
+        !traversable(planning_costmap_.getCost(mx, my))) {
+      return false;
+    }
+    // Native makePlan clears the verified start seed and appends the exact
+    // goal. Check the physical endpoint and its connection to the native node.
+    const double step = planning_costmap_.getResolution();
+    const double dx = point.x - (planning_costmap_.getOriginX() + mx * step);
+    const double dy = point.y - (planning_costmap_.getOriginY() + my * step);
+    const double distance_squared = body_radius_ * body_radius_ + .25 * (dx * dx + dy * dy);
+    return pointClearsLethalSquares(source_costmap_, point.x, point.y, distance_squared);
+  }
+
   static bool withinWindow(const costmap_2d::Costmap2D& map,
                            const geometry_msgs::Point& point, int inset = 0) {
     const double x = (point.x - map.getOriginX()) / map.getResolution();
@@ -92,37 +146,10 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
     if (!withinWindow(map, start, inset) || right <= inset || top <= inset) return false;
     map.worldToMap(start.x, start.y, sx, sy);
     const auto free = [&](int cell) {
-      const auto cost = map.getCharMap()[cell];
-      return cost < costmap_2d::INSCRIBED_INFLATED_OBSTACLE ||
-          (allow_unknown_ && cost == costmap_2d::NO_INFORMATION);
+      return traversable(map.getCharMap()[cell]);
     };
     const int seed = sy * width + sx;
     if (!free(seed)) return false;
-    geometry_msgs::Point lower, upper;
-    map.mapToWorld(inset, inset, lower.x, lower.y);
-    map.mapToWorld(right, top, upper.x, upper.y);
-    auto nearest = goal;
-    const double gx = goal.x - start.x, gy = goal.y - start.y;
-    double fraction = 1.;
-    if (gx != 0.) fraction = std::min(fraction, ((gx > 0. ? upper.x : lower.x) - start.x) / gx);
-    if (gy != 0.) fraction = std::min(fraction, ((gy > 0. ? upper.y : lower.y) - start.y) / gy);
-    fraction = std::max(0., fraction);
-    nearest.x = std::max(lower.x, std::min(upper.x, start.x + fraction * gx));
-    nearest.y = std::max(lower.y, std::min(upper.y, start.y + fraction * gy));
-    // A reachable straight connection avoids traversing the rest of the grid.
-    const double dx = nearest.x - start.x, dy = nearest.y - start.y;
-    const int samples = std::max(1, static_cast<int>(std::ceil(2. * std::hypot(dx, dy) / resolution)));
-    int sample = 1;
-    for (; sample <= samples; ++sample) {
-      unsigned int x, y;
-      const double fraction = static_cast<double>(sample) / samples;
-      if (!map.worldToMap(start.x + fraction * dx, start.y + fraction * dy, x, y) ||
-          !free(y * width + x)) break;
-    }
-    if (sample > samples) {
-      exit = nearest;
-      return true;
-    }
 
     // Explore the connected region once. The best reachable edge can be on
     // either side of a wall, even if getting there initially increases distance.
@@ -144,7 +171,7 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
           distance += .04 * std::min(30., std::hypot(candidate.x - previous_exit->x,
                                                      candidate.y - previous_exit->y));
         }
-        if (distance < best) {
+        if (distance < best && endpointClear(candidate)) {
           best = distance;
           exit = candidate;
           found = true;
@@ -163,7 +190,9 @@ class GlobalPlannerWithGoalStamp final : public global_planner::GlobalPlanner {
 
   costmap_2d::LayeredCostmap* layers_ = nullptr;
   costmap_2d::Costmap2D* live_costmap_ = nullptr;
+  costmap_2d::Costmap2D source_costmap_;
   costmap_2d::Costmap2D planning_costmap_;
+  double body_radius_ = 0.;
   std::mutex plan_mutex_;
   ros::Time previous_goal_stamp_;
   std::string previous_frame_;
