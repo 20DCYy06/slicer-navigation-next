@@ -16,7 +16,8 @@ GlobalPlanner:
   allow_unknown: true
   use_dijkstra: true
   use_quadratic: true
-  use_grid_path: true
+  # Native gradient traceback avoids long grid-aligned segments over neutral terrain.
+  use_grid_path: false
   old_navfn_behavior: true
   default_tolerance: 0.0
   orientation_mode: 1

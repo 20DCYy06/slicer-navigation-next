@@ -8,10 +8,12 @@ from urllib.parse import urlsplit
 import actionlib
 from nav_msgs.msg import OccupancyGrid, Path
 import rospy
-from slicer_interfaces.msg import NavigateToPointAction, UgvStatus
 from move_base_msgs.msg import MoveBaseActionGoal
+from slicer_interfaces.msg import NavigateToPointAction, UgvStatus
+from slicer_interfaces.srv import Control
 
-from check_local_ros import Plant, goal, wait_for
+from check_bt_motion_ros import MotionPlant
+from check_local_ros import goal, wait_for
 
 
 def main():
@@ -20,8 +22,20 @@ def main():
         raise SystemExit("Use a dedicated loopback ROS Master")
     rospy.init_node("long_range_ros_check")
     wait_for(lambda: rospy.get_param("/slicer_base_driver/mock", False) is True)
-    # At 20 m an infinity ray can clear without marking a false ring at its endpoint.
-    plant = Plant(scan_range=20.0)
+    # Supply the gyro for departure alignment and no-return rays for the local prefix.
+    plant = MotionPlant()
+    plant.scanning = False
+    plant.scan_range = 20.0
+    plant.publish_scan = True
+    try:
+        check_targets(plant)
+    finally:
+        plant.scan_timer.shutdown()
+        plant.scan_timer.join(timeout=1.)
+        plant.stop()
+
+
+def check_targets(plant):
     grids, plans, tracking, dispatches, status = [], [], [], [], []
     prefix = "/ugv/internal/move_base/"
     subscriptions = [
@@ -37,6 +51,8 @@ def main():
     client = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
     assert client.wait_for_server(rospy.Duration(12))
     wait_for(lambda: grids and status and status[-1].pose_valid and status[-1].stop_valid and status[-1].stopped, 10)
+    assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted
+    wait_for(lambda: not status[-1].hold)
     wait_for(lambda: all(s.get_num_connections() for s in subscriptions))
     rospy.wait_for_service(prefix + "DWAPlannerROS/set_parameters", timeout=8.)
     time.sleep(1.)
@@ -55,26 +71,35 @@ def main():
         handle = client.send_goal(goal(x, y), feedback_cb=lambda _, value: feedback.append(value))
         try:
             try:
-                wait_for(lambda: len(plans) > plan_count or handle.get_result(), 8.)
+                wait_for(lambda: len(dispatches) > dispatch_count or handle.get_result(), 12.)
             except AssertionError as exc:
                 history = [(f.phase, f.reason) for f in feedback[-8:]]
-                raise AssertionError(f"Plan timeout: dispatches={len(dispatches) - dispatch_count}, "
-                                     f"state={handle.get_goal_status()}, feedback={history}") from exc
+                raise AssertionError(f"Dispatch timeout: state={handle.get_goal_status()}, feedback={history}") from exc
             assert handle.get_result() is None, handle.get_result()
-            wait_for(lambda: len(dispatches) > dispatch_count)
-            received, path = plans[plan_count]
-            dispatched, _ = dispatches[dispatch_count]
+            _, dispatch = dispatches[dispatch_count]
+            dispatched = dispatch.goal.target_pose.header.stamp
+
+            def action_plans():
+                return [entry for entry in plans[plan_count:] if entry[1].header.stamp >= dispatched]
+
+            wait_for(lambda: action_plans() or handle.get_result(), 8.)
+            assert handle.get_result() is None, handle.get_result()
+            received, path = action_plans()[0]
             assert path.poses, "Global planning returned an empty first path"
             end = path.poses[-1].pose.position
             assert len(path.poses) > 2 and math.hypot(x - end.x, y - end.y) < .05
-            elapsed = received - dispatched
+            elapsed = (path.header.stamp - dispatched).to_sec()
             print(f"60 m at {math.degrees(angle):.0f} deg, {grid.width}x{grid.height} cells, "
                   f"{len(path.poses)} poses, first plan {elapsed * 1000:.1f} ms from move_base dispatch "
                   f"and {(received - started) * 1000:.1f} ms from public goal", flush=True)
             assert 0. <= elapsed < .200, f"first published path took {elapsed:.3f} s"
-            wait_for(lambda: len(tracking) > tracking_count or handle.get_result(), 5.)
+
+            def action_tracking():
+                return [path for path in tracking[tracking_count:] if path.header.stamp >= dispatched]
+
+            wait_for(lambda: action_tracking() or handle.get_result(), 5.)
             assert handle.get_result() is None, handle.get_result()
-            local_poses = tracking[tracking_count].poses
+            local_poses = action_tracking()[0].poses
             local_start, local_end = local_poses[0].pose.position, local_poses[-1].pose.position
             distance = math.hypot(local_end.x - local_start.x, local_end.y - local_start.y)
             assert 0. < distance <= lookahead + grid.resolution, (distance, lookahead)
