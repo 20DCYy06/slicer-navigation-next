@@ -6,7 +6,6 @@ chassis:
 sensors:
   self_filter_padding: 0.01
   arm_self_filter_min_z: 0.23
-  front_fov_deg: 160.0
 navigation:
   travel_envelope:
     rear_x: -0.10

@@ -18,7 +18,7 @@ global_costmap:
     - {name: inflation_layer, type: "costmap_2d::InflationLayer"}
   obstacle_layer:
     enabled: true
-    observation_sources: scan scan_front
+    observation_sources: scan
     combination_method: 1
     track_unknown_space: true
     footprint_clearing_enabled: true
@@ -35,20 +35,6 @@ global_costmap:
       inf_is_valid: false
       observation_persistence: 0.0
       expected_update_rate: 0.20
-    # Competition terrain: a forward no-return bin may clear near space.
-    # /scan_front masks out-of-sector bins and short gaps in observed surfaces.
-    # Real returns use /scan for marking and clearing up to 20 m.
-    scan_front:
-      topic: /scan_front
-      data_type: LaserScan
-      marking: false
-      clearing: true
-      raytrace_range: 5.0
-      min_obstacle_height: -0.05
-      max_obstacle_height: 0.50
-      inf_is_valid: true
-      observation_persistence: 0.0
-      expected_update_rate: 0.0
   inflation_layer:
     enabled: true
     inflation_radius: 0.45
