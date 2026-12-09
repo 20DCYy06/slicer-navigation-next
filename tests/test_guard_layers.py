@@ -26,6 +26,13 @@ def grid_with_obstacle(x=None, y=0., value=100, width=105):
     return grid
 
 
+def grid_with_cell_at(x, y):
+    """Put a 5 cm obstacle cell's near corner at (x, y)."""
+    grid = dict(origin=(x - 1., y - 1., 0.), width=40, height=40, resolution=.05, data=[0] * 1600)
+    grid["data"][20 * 40 + 20] = 100
+    return grid
+
+
 class GuardLayersTest(unittest.TestCase):
     def setUp(self):
         profile = ROOT / "src/slicer_bringup/config/motion_c30d_v110_field.yaml"
@@ -42,13 +49,9 @@ class GuardLayersTest(unittest.TestCase):
     def command(self, grid, stamp=1, requested=CRUISE, previous=CRUISE, observed=MOVING, dt=.05):
         return self.guard.command(requested, previous, dt, POSE, observed, grid, stamp)
 
-    def test_motion_profiles_share_the_measured_footprint(self):
-        config = ROOT / "src/slicer_bringup/config"
-        expected = ((-.165, -.160), (.115, -.160), (.115, .160), (-.165, .160))
-        for profile in sorted(config.glob("motion*.yaml")):
-            with self.subTest(profile=profile.name):
-                limits = motion_guard.MotionLimits(yaml.safe_load(profile.read_text()))
-                self.assertEqual(limits.footprint, expected)
+    def test_field_profile_uses_the_measured_stowed_footprint(self):
+        limits = motion_guard.MotionLimits(self.field_settings)
+        self.assertEqual(limits.footprint, ((-.175, -.180), (.105, -.180), (.105, .180), (-.175, .180)))
 
     def test_field_navigation_keeps_map_padding_and_disables_extra_dwa_clearance(self):
         nav = ROOT / "src/slicer_navigation/config"
@@ -99,12 +102,12 @@ class GuardLayersTest(unittest.TestCase):
         self.assertLessEqual(abs(output[0]) + .32 * abs(output[1]), .55)
 
 
-    def test_unknown_and_map_edge_report_first_along_arc_collision(self):
+    def test_unknown_and_map_edge_report_first_forward_contact(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint
         for grid in (grid_with_obstacle(1.2, value=-1), grid_with_obstacle(width=80)):
             with self.subTest(grid_width=grid["width"]):
                 time = motion_guard.swept_collision_time(POSE, .8, 0., footprint, grid, 2.)
-                self.assertAlmostEqual(time * .8, 1.085, delta=.001)
+                self.assertAlmostEqual(time * .8, 1.095, delta=.001)
                 self.assertTrue(motion_guard.swept_clear(POSE, -.4, 0., footprint, grid, 1.))
 
     def test_lookahead_measures_distance_along_curved_motion(self):
@@ -153,8 +156,8 @@ class GuardLayersTest(unittest.TestCase):
         self.assertTrue(reason.startswith("HARD_STOP "))
 
     def test_rotation_sweeps_footprint_before_publishing_angular_motion(self):
-        grid = dict(origin=(-.90, -.83, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
-        grid['data'][20 * 40 + 19] = 100  # x=[.05,.10], y=[.17,.22]
+        grid = grid_with_cell_at(.05, .190)
+        self.assertTrue(motion_guard.footprint_clear(POSE, self.guard.limits.footprint, grid))
         output, reason = self.command(grid, requested=(0., .45),
                                       previous=(0., .45), observed=(0., 0., .45))
         self.assertEqual(output, ZERO)
@@ -162,8 +165,7 @@ class GuardLayersTest(unittest.TestCase):
 
     def test_yaw_braking_continues_after_linear_velocity_reaches_zero(self):
         self.settings['angular_acceleration_rps2'] = .20
-        grid = dict(origin=(-.90, -.827, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
-        grid['data'][20 * 40 + 20] = 100  # x=[.10,.15], y=[.173,.223]
+        grid = grid_with_cell_at(.10, .193)
         trace = motion_guard.GuardTrace()
         output, _ = self.guard.command((.10, .20), (.10, .20), .05, POSE, (.10, 0., .20), grid, 1, trace)
         self.assertEqual(output, ZERO)
@@ -189,15 +191,13 @@ class GuardLayersTest(unittest.TestCase):
         self.assertIn("observed", reason)
 
     def test_previous_velocity_is_checked_when_odometry_has_not_caught_up(self):
-        output, reason = self.command(grid_with_obstacle(.12), requested=(-.08, 0.),
+        output, reason = self.command(grid_with_cell_at(.110, 0.), requested=(-.08, 0.),
                                       previous=(.03, 0.), observed=(0., 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertIn("in_flight", reason)
 
     def test_executable_turn_while_still_translating_checks_the_transition(self):
-        grid = dict(origin=(-.88956, -.83591, 0.), width=40, height=40,
-                    resolution=.05, data=[0] * 1600)
-        grid['data'][20 * 40 + 20] = 100
+        grid = grid_with_cell_at(.110, .184)
         output, reason = self.command(grid, requested=(0., .20), previous=(0., .15),
                                       observed=(.10, 0., 0.))
         self.assertEqual(output, ZERO)

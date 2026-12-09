@@ -36,12 +36,14 @@ class GuardDebugTest(unittest.TestCase):
         return trace, expected
 
     def test_executable_collision_distinguishes_grid_causes(self):
-        for cause, grid in (("occupied", self.grid()), ("unknown", self.grid(value=-1)),
-                            ("out_of_bounds", self.grid(value=0, width=60))):
+        for cause, report, grid in (("occupied", "CLOSE_OBSTACLE", self.grid()),
+                                    ("unknown", "UNKNOWN", self.grid(value=-1)),
+                                    ("out_of_bounds", "OUT_OF_BOUNDS", self.grid(value=0, width=60))):
             with self.subTest(cause=cause):
                 trace, (output, reason) = self.check(grid, requested=(.45, 0.), previous=(.45, 0.))
                 self.assertEqual(output, (0., 0.))
-                self.assertIn("CLOSE_OBSTACLE output", reason)
+                self.assertTrue(reason.startswith("HARD_STOP "))
+                self.assertIn(f"{report} output", reason)
                 self.assertEqual(trace.trigger, "output")
                 sweep = trace.checks["output"]
                 self.assertEqual(sweep.cause, cause)

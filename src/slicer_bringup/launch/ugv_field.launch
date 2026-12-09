@@ -1,6 +1,8 @@
 <launch>
   <arg name="outdoor" default="true"/>
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
+  <arg name="local_track_unknown_space" default="true"/>
+  <arg name="local_footprint_padding" default="0.03"/>
   <arg name="gamepad_device" default=""/>
   <arg name="geographic_config" default=""/>
   <arg name="gnss_config" default="$(find slicer_gnss)/config/gnss.yaml"/>
@@ -12,6 +14,8 @@
     <arg name="hardware_enabled" value="true"/>
     <arg name="hardware_config" value="$(find slicer_base)/config/c30d_v110.yaml"/>
     <arg name="motion_config" value="$(arg motion_config)"/>
+    <arg name="local_track_unknown_space" value="$(arg local_track_unknown_space)"/>
+    <arg name="local_footprint_padding" value="$(arg local_footprint_padding)"/>
     <arg name="gamepad_device" value="$(arg gamepad_device)"/>
     <arg name="enable_gnss_receiver" value="true"/>
     <arg name="geographic_config" value="$(arg geographic_config)"/>

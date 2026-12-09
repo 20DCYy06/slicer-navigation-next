@@ -9,6 +9,7 @@ import time
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 import rospy
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from tf.transformations import euler_from_quaternion
 import tf2_ros
@@ -44,16 +45,31 @@ class Guard:
         self.lock = Lock()
         self.grid = None
         self.lio = None
+        self.observation = None
         self.clock_stamp = None
         self.grid_sub = rospy.Subscriber(rospy.get_param("~costmap_topic"), OccupancyGrid, self.costmap, queue_size=1)
         self.lio_sub = rospy.Subscriber(rospy.get_param("~lio_topic"), Odometry, self.odometry, queue_size=1)
+        self.observation_topic = rospy.get_param("~guard_observation_topic", "")
+        self.observation_frame = rospy.get_param("~guard_observation_frame", "laser_link")
+        if self.observation_topic:
+            self.observation_sub = rospy.Subscriber(self.observation_topic, LaserScan, self.observe_scan, queue_size=1)
 
     def sample_clock(self):
         now, stamp = time.monotonic(), rospy.Time.now()
         if self.clock_stamp is not None and stamp < self.clock_stamp:
-            self.grid = self.lio = None
+            self.grid = self.lio = self.observation = None
         self.clock_stamp = stamp
         return now, stamp
+
+    def observe_scan(self, message):
+        stamp = message.header.stamp
+        if is_latched(message) or message.header.frame_id != self.observation_frame or not message.ranges:
+            return
+        with self.lock:
+            received, now = self.sample_clock()
+            if (age_valid(received, stamp, received, now, .5)
+                    and (self.observation is None or stamp > self.observation[1])):
+                self.observation = received, stamp
 
     def costmap(self, message):
         info = message.info
@@ -106,12 +122,14 @@ class Guard:
     def command(self, requested, previous, dt, trace=None):
         with self.lock:
             now, ros_now = self.sample_clock()
-            grid_sample, lio_sample = self.grid, self.lio
+            grid_sample, lio_sample, observation = self.grid, self.lio, self.observation
         if (lio_sample is None or lio_sample[-1] is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
             return self.motion.sensor_stale("Guard requires fresh advancing LIO odometry")
         if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, 1.5):
             return self.motion.sensor_stale("Guard requires a fresh local costmap")
+        if self.observation_topic and (observation is None or not age_valid(*observation, now, ros_now, .5)):
+            return self.motion.sensor_stale("Guard requires a fresh advancing obstacle scan")
         _, grid_stamp, frame, grid = grid_sample
         try:
             transform = self.buffer.lookup_transform(frame, "base_link", rospy.Time())

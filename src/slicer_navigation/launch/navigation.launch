@@ -1,6 +1,8 @@
 <launch>
   <arg name="start_move_base" default="true"/>
   <arg name="raw_obstacles" default="true"/>
+  <arg name="local_track_unknown_space" default="true"/>
+  <arg name="local_footprint_padding" default="0.03"/>
   <group ns="ugv/internal">
     <node if="$(arg start_move_base)" pkg="slicer_navigation" type="run_move_base.py"
           name="move_base" output="screen" clear_params="true">
@@ -9,6 +11,9 @@
       <remap from="~latch_xy_goal_tolerance" to="~DWAPlannerROS/latch_xy_goal_tolerance"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/planner.yaml"/>
       <rosparam command="load" file="$(find slicer_navigation)/config/costmaps.yaml"/>
+      <param name="local_costmap/track_unknown_space" value="$(arg local_track_unknown_space)" type="bool"/>
+      <param name="local_costmap/obstacle_layer/track_unknown_space" value="$(arg local_track_unknown_space)" type="bool"/>
+      <param name="local_costmap/footprint_padding" value="$(arg local_footprint_padding)" type="double"/>
       <param if="$(arg raw_obstacles)" name="global_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
       <param if="$(arg raw_obstacles)" name="local_costmap/obstacle_layer/scan/topic" value="/ugv/internal/obstacle_scan"/>
       <param if="$(arg raw_obstacles)" name="local_costmap/obstacle_layer/scan/inf_is_valid" value="false"/>

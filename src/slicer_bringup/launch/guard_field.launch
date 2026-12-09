@@ -2,6 +2,8 @@
   <arg name="driver_mock" default="true"/>
   <arg name="outdoor" default="false"/>
   <arg name="motion_config" default="$(find slicer_bringup)/config/motion_c30d_v110_field.yaml"/>
+  <arg name="local_track_unknown_space" default="true"/>
+  <arg name="local_footprint_padding" default="0.03"/>
   <arg name="gamepad_device" default=""/>
   <arg name="estop_marker"/>
 
@@ -19,5 +21,7 @@
   </include>
   <include file="$(find slicer_navigation)/launch/guard_costmap.launch">
     <arg name="raw_obstacles" value="$(eval not arg('driver_mock'))"/>
+    <arg name="local_track_unknown_space" value="$(arg local_track_unknown_space)"/>
+    <arg name="local_footprint_padding" value="$(arg local_footprint_padding)"/>
   </include>
 </launch>

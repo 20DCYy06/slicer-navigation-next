@@ -10,6 +10,7 @@
     <arg name="hardware_config" value="$(find slicer_base)/config/c30d_v110.yaml"/>
     <arg name="gamepad_device" value="$(arg gamepad_device)"/>
     <arg name="required" value="true"/>
+    <arg name="guard_observation_topic" value="$(eval '' if arg('driver_mock') else '/ugv/internal/obstacle_scan')"/>
     <arg name="estop_marker" value="$(arg estop_marker)"/>
   </include>
   <node pkg="slicer_bringup" type="status_node.py" name="slicer_status" output="screen" required="true"/>
