@@ -26,6 +26,19 @@ class RecordRunTopicsTest(unittest.TestCase):
                       "/ugv/localization/gnss_yaw", "/ugv/internal/geographic_reference"):
             self.assertIn(topic, recorder.TOPICS)
 
+    def test_guard_bag_retains_local_observation_and_stop_evidence(self):
+        topics = set(recorder.TOPICS + recorder.GUARD_TOPICS)
+        self.assertTrue({
+            "/ugv/internal/obstacle_scan", "/livox/imu", "/tf", "/tf_static",
+            "/ugv/internal/relative_odom", "/ugv/internal/guard_debug",
+            "/ugv/internal/guard_sweep", "/ugv/internal/driver_status",
+            "/ugv/internal/move_base/local_costmap/published_footprint",
+        }.issubset(topics))
+
+    def test_perception_snapshot_retains_raw_input_and_its_transforms(self):
+        self.assertTrue({"/livox/lidar", "/livox/imu", "/tf", "/tf_static",
+                         "/ugv/internal/obstacle_scan"}.issubset(recorder.PERCEPTION_TOPICS))
+
 
 if __name__ == "__main__":
     unittest.main()

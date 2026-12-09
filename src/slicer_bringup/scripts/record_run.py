@@ -21,25 +21,26 @@ ACTION_TOPICS = tuple(
 TOPICS = ACTION_TOPICS + (
     "/ugv/status",
     "/ugv/internal/base_status", "/ugv/internal/navigation_status",
-    "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom",
-    "/odom", "/odometry/global", "/Odometry", "/lio/odom", "/tf", "/tf_static",
+    "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom", "/ugv/internal/relative_odom",
+    "/odom", "/odometry/global", "/Odometry", "/lio/odom", "/livox/imu", "/tf", "/tf_static",
     "/gnss/fix", "/gnss/fix_quality", "/gnss/nmea", "/gnss/heading", "/gnss/diagnostics",
     "/ugv/localization/gnss_xy", "/ugv/localization/gnss_yaw",
     "/lio/base_attitude", "/lio/global_motion", "/ugv/internal/geographic_reference",
     f"{MOVE_BASE}/GlobalPlanner/plan", f"{DWA}/command", f"{DWA}/global_plan", f"{DWA}/local_plan",
     f"{DWA}/parameter_updates",
     "/ugv/cmd_vel/mission", "/ugv/internal/nav_velocity", "/ugv/internal/move_base/unrouted_cmd_vel",
-    "/ugv/internal/body_velocity", "/ugv/internal/mcu_feedback", "/scan",
+    "/ugv/internal/body_velocity", "/ugv/internal/mcu_feedback", "/scan", "/ugv/internal/obstacle_scan",
     "/ugv/internal/move_base/global_costmap/costmap",
     "/ugv/internal/move_base/local_costmap/costmap",
     "/ugv/internal/move_base/plan", "/map",
 )
 PERCEPTION_TOPICS = (
-    "/livox/lidar", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
-    "/scan", "/lio/odom", "/tf_static",
+    "/livox/lidar", "/livox/imu", "/cloud_registered_body", "/cloud_nav_filtered", "/scan_raw",
+    "/scan", "/ugv/internal/obstacle_scan", "/lio/odom", "/tf", "/tf_static",
 )
 GUARD_TOPICS = (
-    "/ugv/internal/guard_debug", "/ugv/internal/driver_status",
+    "/ugv/internal/guard_debug", "/ugv/internal/guard_sweep", "/ugv/internal/driver_status",
+    f"{MOVE_BASE}/local_costmap/published_footprint",
     "/cup_nav/emergency_stop", "/scan_raw",
 )
 
