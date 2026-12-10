@@ -67,6 +67,45 @@ void checkRollingExit(costmap_2d::Costmap2DROS& map) {
 }
 
 
+void checkCorridor(costmap_2d::Costmap2DROS& map, ros::NodeHandle& nh) {
+  nh.setParam("CorridorPlanner/neutral_cost", 50);
+  nh.setParam("CorridorPlanner/cost_factor", 1.0);
+  pluginlib::ClassLoader<nav_core::BaseGlobalPlanner> plugins("nav_core", "nav_core::BaseGlobalPlanner");
+  auto planner = plugins.createInstance("slicer_navigation/GlobalPlanner");
+  planner->initialize("CorridorPlanner", &map);
+  auto& grid = *map.getCostmap();
+  for (double width : {.8, .4}) {
+    // Two long walls and their configured 0.32 m inflation; the outside
+    // route is open but longer than the 0.80 m center passage.
+    for (unsigned y = 0; y < grid.getSizeInCellsY(); ++y) {
+      for (unsigned x = 0; x < grid.getSizeInCellsX(); ++x) {
+        double wx, wy;
+        grid.mapToWorld(x, y, wx, wy);
+        const double dx = std::max(0., std::max(-wx, wx - 6.));
+        const double dy = std::min(std::abs(wy - width / 2.), std::abs(wy + width / 2.));
+        const double distance = std::hypot(dx, dy);
+        unsigned char cost = 0;
+        if (distance <= .051) cost = 254;
+        else if (distance <= .20) cost = 253;
+        else if (distance <= .32) cost = static_cast<unsigned char>(
+            252. * std::exp(-8. * (distance - .20)));
+        grid.setCost(x, y, cost);
+      }
+    }
+    Plan plan;
+    require(planner->makePlan(pose(-.5, 0.), pose(7., 0.), plan), "Corridor or outside route missing");
+    bool through = false;
+    for (const auto& point : plan) {
+      if (point.pose.position.x > 2.5 && point.pose.position.x < 3.5 &&
+          std::abs(point.pose.position.y) < width / 2.) through = true;
+    }
+    require(through == (width == .8),
+            "Planner failed to use the 0.80 m passage or entered the 0.40 m gap");
+  }
+  std::cout << "Global route: 0.80 m passage selected; 0.40 m gap rejected\n";
+}
+
+
 void checkShortLocalPrefix(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf, ros::NodeHandle& nh) {
   pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
   auto planner = plugins.createInstance("slicer_navigation/DWAPlannerROS");
@@ -122,6 +161,7 @@ int main(int argc, char** argv) {
     costmap_2d::Costmap2DROS costmap("grid", tf);
     costmap.getCostmap()->resizeMap(120, 100, .10, -3., -5.);
     checkRollingExit(costmap);
+    checkCorridor(costmap, nh);
     checkShortLocalPrefix(costmap, tf, nh);
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

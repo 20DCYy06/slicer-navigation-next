@@ -60,8 +60,12 @@ class GuardLayersTest(unittest.TestCase):
         self.assertNotIn("min_obstacle_dist", planners["DWAPlannerROS"])
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
-        self.assertTrue(.40 <= global_radius <= .45)
-        self.assertEqual(local_radius, .35)
+        self.assertEqual(global_radius, .32)
+        self.assertEqual(local_radius, .28)
+        self.assertEqual(global_map["inflation_layer"]["cost_scaling_factor"], 8.)
+        self.assertEqual(local_map["inflation_layer"]["cost_scaling_factor"], 8.)
+        self.assertEqual(planners["GlobalPlanner"]["neutral_cost"], 50)
+        self.assertEqual(planners["GlobalPlanner"]["cost_factor"], 1.)
         self.assertGreater(global_radius, local_radius)
 
     def test_v110_braking_distance_includes_reaction(self):
@@ -76,6 +80,7 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(limits.max_linear_mps, planner["wheel_speed_limit_mps"])
         self.assertEqual(limits.wheel_speed_limit_mps, planner["wheel_speed_limit_mps"])
         self.assertEqual(limits.wheel_turn_arm_m, planner["wheel_turn_arm_m"])
+        self.assertEqual(limits.wheel_turn_slip_m_s, planner["wheel_turn_slip_m_s"])
 
     def test_ramp_stays_inside_wheel_envelope_when_leaving_straight_cruise(self):
         limits = motion_guard.MotionLimits(self.field_settings)
@@ -85,19 +90,44 @@ class GuardLayersTest(unittest.TestCase):
                 self.assertEqual(limits.output(previous, previous, .05), previous)
                 for _ in range(40):
                     output = limits.output((.55 * direction, direction), previous, .05)
-                    self.assertLessEqual(abs(output[0]) + .32 * abs(output[1]), .55 + 1e-12)
+                    self.assertLessEqual(abs(output[0]) + .16 * abs(output[1])
+                                         + .32 * output[1] ** 2, .55 + 1e-12)
                     self.assertLessEqual(abs(output[0] - previous[0]), .70 * .05 + 1e-12)
                     self.assertLessEqual(abs(output[1] - previous[1]), 1. * .05 + 1e-12)
                     previous = output
                 self.assertAlmostEqual(output[1] / output[0], 1. / .55)
+
+    def test_shallow_turn_keeps_more_speed_without_relaxing_full_turn(self):
+        limits = motion_guard.MotionLimits(self.field_settings)
+        shallow = limits.output((.55, .25), (0., 0.), 10.)
+        sharp = limits.output((.55, 1.), (0., 0.), 10.)
+        self.assertGreater(shallow[0], .55 - .32 * shallow[1])
+        self.assertLessEqual(sharp[0] + .32 * sharp[1], .55)
+        self.assertAlmostEqual(shallow[1] / shallow[0], .25 / .55)
 
     def test_normal_braking_uses_independent_rates_when_wheel_envelope_allows(self):
         limits = motion_guard.MotionLimits(self.field_settings)
         output = limits.output((0., 0.), (.20, .90), .05)
         self.assertAlmostEqual(output[0], .165)
         self.assertAlmostEqual(output[1], .85)
-        self.assertLessEqual(abs(output[0]) + .32 * abs(output[1]), .55)
+        self.assertLessEqual(abs(output[0]) + .16 * abs(output[1])
+                             + .32 * output[1] ** 2, .55)
 
+
+
+    def test_measured_footprint_passes_eighty_centimeters_but_blocks_forty(self):
+        footprint = motion_guard.MotionLimits(self.field_settings).footprint
+        for width, expected in ((.80, True), (.40, False)):
+            grid = dict(origin=(-1., -1., 0.), width=100, height=100, resolution=.05,
+                        data=[0] * 10000)
+            for row in range(100):
+                y = -1. + (row + .5) * .05
+                if abs(abs(y) - width / 2.) <= .025:
+                    for col in range(20, 80):
+                        grid["data"][row * 100 + col] = 100
+            self.assertEqual(
+                motion_guard.swept_clear((-.30, 0., 0.), .35, 0., footprint, grid, 2.),
+                expected)
 
     def test_unknown_and_map_edge_report_first_along_arc_collision(self):
         footprint = motion_guard.MotionLimits(self.settings).footprint

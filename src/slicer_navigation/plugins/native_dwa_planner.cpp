@@ -22,8 +22,10 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
     ros::NodeHandle node("~"), dwa("~/DWAPlannerROS");
     dwa.param("wheel_speed_limit_mps", wheel_speed_limit_, 0.);
     dwa.param("wheel_turn_arm_m", wheel_turn_arm_, .16);
+    dwa.param("wheel_turn_slip_m_s", wheel_turn_slip_, 0.);
     if (!std::isfinite(wheel_speed_limit_) || wheel_speed_limit_ < 0. ||
-        !std::isfinite(wheel_turn_arm_) || wheel_turn_arm_ <= 0.) {
+        !std::isfinite(wheel_turn_arm_) || wheel_turn_arm_ <= 0. ||
+        !std::isfinite(wheel_turn_slip_) || wheel_turn_slip_ < 0.) {
       throw std::invalid_argument("DWA wheel speed limit or turn arm is invalid");
     }
     // The navigation server configures tolerances and subscribes under this namespace.
@@ -72,7 +74,7 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
       if (wheel_speed_limit_ > 0.) {
         // Slowing both components preserves the constant-twist path checked by DWA.
         const double scale = wheelSpeedScale(candidate.linear.x, candidate.angular.z,
-                                             wheel_speed_limit_, wheel_turn_arm_);
+                                             wheel_speed_limit_, wheel_turn_arm_, wheel_turn_slip_);
         candidate.linear.x *= scale;
         candidate.angular.z *= scale;
       }
@@ -188,6 +190,7 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
   double lookahead_ = 0.;
   double wheel_speed_limit_ = 0.;
   double wheel_turn_arm_ = .16;
+  double wheel_turn_slip_ = 0.;
   bool tracking_ = false;
   geometry_msgs::PoseStamped tracking_goal_;
   ros::NodeHandle dwa_params_;

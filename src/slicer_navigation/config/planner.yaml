@@ -18,6 +18,8 @@ GlobalPlanner:
   use_quadratic: true
   use_grid_path: true
   old_navfn_behavior: true
+  neutral_cost: 50
+  cost_factor: 1.0
   default_tolerance: 0.0
   orientation_mode: 1
   orientation_window_size: 2
@@ -26,7 +28,8 @@ DWAPlannerROS:
   # Match motion_c30d_v110_field.yaml. Use extra reserve in a turn without
   # reducing the straight-line target or changing the swept trajectory.
   wheel_speed_limit_mps: 0.55
-  wheel_turn_arm_m: 0.32
+  wheel_turn_arm_m: 0.16
+  wheel_turn_slip_m_s: 0.32
   min_vel_x: 0.0
   # At 10 Hz the shared 0.4 m/s² limit admits at most 0.04 m/s from rest.
   # This threshold admits a DWA sample without altering the Guard or stop limits.

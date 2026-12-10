@@ -51,8 +51,8 @@ global_costmap:
       expected_update_rate: 0.0
   inflation_layer:
     enabled: true
-    inflation_radius: 0.45
-    cost_scaling_factor: 4.5
+    inflation_radius: 0.32
+    cost_scaling_factor: 8.0
 local_costmap:
   global_frame: odom
   robot_base_frame: base_link
@@ -88,5 +88,5 @@ local_costmap:
       expected_update_rate: 0.20
   inflation_layer:
     enabled: true
-    inflation_radius: 0.35
-    cost_scaling_factor: 4.5
+    inflation_radius: 0.28
+    cost_scaling_factor: 8.0

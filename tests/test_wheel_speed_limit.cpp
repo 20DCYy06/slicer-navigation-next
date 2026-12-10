@@ -33,5 +33,21 @@ int main() {
       near(shaped_w / shaped_v, w / v, "preserve the collision-checked curvature");
     }
   }
-  std::cout << "Wheel limit preserves straight cruise and constrains turns in both directions\n";
+  constexpr double nominal_arm = .16, slip = .32;
+  for (double v : {-.55, .55}) {
+    for (double w : {-.25, .25, -.7, .7, -1., 1.}) {
+      const double scale = wheelSpeedScale(v, w, limit, nominal_arm, slip);
+      const double shaped_v = v * scale, shaped_w = w * scale;
+      near(std::abs(shaped_v) + nominal_arm * std::abs(shaped_w) + slip * shaped_w * shaped_w,
+           limit, "bound quadratic wheel envelope");
+      near(shaped_w / shaped_v, w / v, "preserve quadratic curvature");
+      if (std::abs(w) < .7 && w != 0.) {
+        if (!(scale > wheelSpeedScale(v, w, limit, arm)))
+          throw std::runtime_error("shallow turn should retain more speed");
+      }
+    }
+  }
+  if (wheelSpeedScale(.55, 1., limit, nominal_arm, slip) > wheelSpeedScale(.55, 1., limit, arm))
+    throw std::runtime_error("retain full-turn reserve");
+  std::cout << "Wheel limit preserves curvature and turn reserve\n";
 }

@@ -27,8 +27,10 @@ class MotionLimits:
             setattr(self, name, value)
         self.wheel_speed_limit_mps = float(settings.get("wheel_speed_limit_mps", 0.))
         self.wheel_turn_arm_m = float(settings.get("wheel_turn_arm_m", .32))
+        self.wheel_turn_slip_m_s = float(settings.get("wheel_turn_slip_m_s", 0.))
         if (not math.isfinite(self.wheel_speed_limit_mps) or self.wheel_speed_limit_mps < 0.
-                or not math.isfinite(self.wheel_turn_arm_m) or self.wheel_turn_arm_m <= 0.):
+                or not math.isfinite(self.wheel_turn_arm_m) or self.wheel_turn_arm_m <= 0.
+                or not math.isfinite(self.wheel_turn_slip_m_s) or self.wheel_turn_slip_m_s < 0.):
             raise ValueError("Invalid wheel speed envelope")
         vertices = settings["footprint"]
         if len(vertices) < 3 or any(len(point) != 2 for point in vertices):
@@ -59,12 +61,15 @@ class MotionLimits:
         angular_step = self.angular_acceleration_rps2 * dt
         if self.wheel_speed_limit_mps:
             peak = abs(linear) + self.wheel_turn_arm_m * abs(angular)
-            if peak > self.wheel_speed_limit_mps:
-                scale = self.wheel_speed_limit_mps / peak
+            quadratic = self.wheel_turn_slip_m_s * angular ** 2
+            if peak + quadratic > self.wheel_speed_limit_mps:
+                scale = 2 * self.wheel_speed_limit_mps / (
+                    peak + math.sqrt(peak ** 2 + 4 * quadratic * self.wheel_speed_limit_mps))
                 linear, angular = linear * scale, angular * scale
             independent = (max(previous[0] - linear_step, min(previous[0] + linear_step, linear)),
                            max(previous[1] - angular_step, min(previous[1] + angular_step, angular)))
-            if abs(independent[0]) + self.wheel_turn_arm_m * abs(independent[1]) <= self.wheel_speed_limit_mps:
+            if (abs(independent[0]) + self.wheel_turn_arm_m * abs(independent[1])
+                    + self.wheel_turn_slip_m_s * independent[1] ** 2 <= self.wheel_speed_limit_mps):
                 return independent
             # Both endpoints satisfy a convex wheel-speed envelope. A common
             # interpolation fraction keeps every ramp step inside it, even if
