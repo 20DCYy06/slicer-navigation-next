@@ -86,7 +86,7 @@ class Endpoint(Node):
         self.recent_states, self.recent_inputs, self.recent_global = deque(maxlen=50), deque(maxlen=18), deque(maxlen=4)
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.planning_map = self.create_publisher(OccupancyGrid, '/planning_map', map_qos)
-        self.observed = self.create_publisher(OccupancyGrid, '/observed', map_qos)
+        self.observed = self.create_publisher(OccupancyGrid, '/observed_odom', map_qos)
         self.odom = self.create_publisher(Odometry, '/odom', 5)
         self.tf = TransformBroadcaster(self)
         self.nav = ActionClient(self, NavigateToPose, '/navigate_to_pose')
@@ -177,28 +177,36 @@ class Endpoint(Node):
         self.pose_stamp = ts
         self.recent_states.append(event)
 
+    @staticmethod
+    def input_grid(event, ts, frame):
+        m = OccupancyGrid()
+        m.header.frame_id = event['frame']
+        if m.header.frame_id != frame or not math.isclose(event['resolution'], .05, abs_tol=1e-6):
+            raise ValueError(f'expected a 5 cm grid in {frame}')
+        m.header.stamp = Time(nanoseconds=ts).to_msg()
+        m.info.resolution = float(event['resolution'])
+        m.info.width,m.info.height = event['w'],event['h']
+        x,y,a = event['origin']
+        if not all(map(math.isfinite,(x,y,a))) or abs(a) > 1e-6:
+            raise ValueError('Nav2 StaticLayer requires a finite, axis-aligned grid')
+        m.info.origin.position.x,m.info.origin.position.y = float(x),float(y)
+        orient(m.info.origin.orientation,0.)
+        blob = base64.b64decode(event['data'], validate=True)
+        if not blob or len(blob) != m.info.width*m.info.height or not set(blob).issubset({0,100,255}):
+            raise ValueError('expected raw free/occupied/unknown grid')
+        m.data = array('b',blob)
+        return m
+
     def grid(self, event):
         ts = int(event['stamp_ns'])
         if ts <= self.map_stamp:
             return
-        m = OccupancyGrid()
-        m.header.frame_id = event['frame']
-        if m.header.frame_id != 'map' or abs(event['resolution']-.05) > 1e-6:
-            raise ValueError('State Lattice requires a 5 cm grid in map')
-        m.header.stamp = Time(nanoseconds=ts).to_msg()
-        m.info.resolution = .05
-        m.info.width,m.info.height = event['w'],event['h']
-        x,y,a = event['origin']
-        if abs(a) > 1e-6:
-            raise ValueError('Nav2 StaticLayer requires an axis-aligned grid')
-        m.info.origin.position.x,m.info.origin.position.y = float(x),float(y)
-        orient(m.info.origin.orientation,0.)
-        for key,publisher in (('local_data',self.observed),('data',self.planning_map)):
-            blob = base64.b64decode(event[key], validate=True)
-            if len(blob) != m.info.width*m.info.height or not set(blob).issubset({0,100,255}):
-                raise ValueError('expected raw free/occupied/unknown grid')
-            m.data = array('b',blob)
-            publisher.publish(m)
+        if 'local' not in event:
+            raise ValueError('expected independent odom grid; legacy map-frame local_data cannot be relabeled')
+        planning = self.input_grid(event, ts, 'map')
+        local = self.input_grid(event['local'], ts, 'odom')
+        self.observed.publish(local)
+        self.planning_map.publish(planning)
         self.map_stamp = ts
         self.recent_inputs.append(event)
 

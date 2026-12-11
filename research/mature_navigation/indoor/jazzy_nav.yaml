@@ -22,7 +22,7 @@ controller_server:
   ros__parameters:
     controller_frequency: 15.0
     enable_stamped_cmd_vel: true
-    failure_tolerance: 0.2
+    failure_tolerance: 1.0
     controller_plugins: [FollowPath]
     goal_checker_plugins: [arrival]
     arrival:
@@ -84,7 +84,7 @@ local_costmap:
       <<: *map_defaults
       static_layer:
         <<: *static_defaults
-        map_topic: /observed
+        map_topic: /observed_odom
       global_frame: odom
       rolling_window: true
       width: 4

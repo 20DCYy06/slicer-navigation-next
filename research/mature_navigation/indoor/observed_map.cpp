@@ -18,23 +18,13 @@
 #include "lidar_slice.hpp"
 #include "planning_belief.hpp"
 
-class ObservedMap {
+// Both frames integrate the same rays independently on their own 5 cm lattice.
+class ObservationGrid {
     static constexpr double res = .05;
     static constexpr int width = 200;
-    ros::NodeHandle node, priv{"~"};
-    tf2_ros::Buffer tf;
-    tf2_ros::TransformListener listener{tf};
     octomap::OcTree tree{res};
-    nav_msgs::OccupancyGrid grid;
-    std::vector<bool> traversed;
-    std::vector<bool> hit;
+    std::vector<bool> traversed, hit;
     std::vector<octomap::OcTreeNode> planning_belief;
-    ros::Publisher out, map_out;
-    message_filters::Subscriber<sensor_msgs::LaserScan> scan, raw;
-    message_filters::Subscriber<sensor_msgs::PointCloud2> cloud;
-    message_filters::TimeSynchronizer<sensor_msgs::LaserScan,sensor_msgs::LaserScan,
-                                      sensor_msgs::PointCloud2> triple{scan,raw,cloud,8};
-    double xmin=0, xmax=0, ymin=0, ymax=0;
     bool initialized=false;
 
     int index(const octomap::OcTreeKey& key) const {
@@ -43,51 +33,53 @@ class ObservedMap {
         const int y=std::floor((p.y()-grid.info.origin.position.y)/res);
         return x>=0 && x<width && y>=0 && y<width ? y*width+x : -1;
     }
-    void update(const sensor_msgs::LaserScan::ConstPtr& s,const sensor_msgs::LaserScan::ConstPtr& original,
-                const sensor_msgs::PointCloud2::ConstPtr& points) {
-        if (s->header.frame_id!=original->header.frame_id || s->ranges.size()!=original->ranges.size() ||
-            s->angle_min!=original->angle_min || s->angle_increment!=original->angle_increment) return;
-        if (s->header.frame_id!="base_link" || s->header.stamp.isZero() ||
-            s->header.stamp<=grid.header.stamp || !std::isfinite(s->angle_min) || !std::isfinite(s->angle_increment) ||
-            s->angle_increment<=0) return;
-        const double age=(ros::Time::now()-s->header.stamp).toSec();
-        if (age<0 || age>.45) return;
-        geometry_msgs::TransformStamped base, laser, cloud_mount;
-        try {
-            base=tf.lookupTransform("map","base_link",s->header.stamp,ros::Duration(.12));
-            laser=tf.lookupTransform("map","laser_link",s->header.stamp,ros::Duration(.02));
-            cloud_mount=tf.lookupTransform("base_link",points->header.frame_id,s->header.stamp,ros::Duration(.02));
-        } catch (const tf2::TransformException& e) {
-            ROS_WARN_THROTTLE(2,"scan-time transform: %s",e.what()); return;
-        }
+public:
+    nav_msgs::OccupancyGrid grid, history;
+
+    ObservationGrid(const char* frame,bool build_history)
+        : traversed(width*width,false),hit(width*width,false),
+          planning_belief(build_history ? width*width : 0) {
+        grid.header.frame_id=frame;
+        grid.info.width=grid.info.height=width;
+        grid.info.resolution=res;
+        grid.info.origin.orientation.w=1;
+        grid.data.resize(width*width,-1);
+        if (build_history) history=grid;
+    }
+
+    bool integrate(const sensor_msgs::LaserScan& scan,const sensor_msgs::LaserScan& raw,
+                   const sensor_msgs::PointCloud2& points,const geometry_msgs::TransformStamped& base,
+                   const geometry_msgs::TransformStamped& laser,const tf2::Transform& base_from_cloud,
+                   const indoor::Bounds& body) {
+        if (scan.header.stamp<=grid.header.stamp) return false;
         const double x=base.transform.translation.x, y=base.transform.translation.y;
         const double yaw=tf2::getYaw(base.transform.rotation), c=std::cos(yaw), sn=std::sin(yaw);
         const auto& origin=laser.transform.translation;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(yaw) ||
-            !std::isfinite(origin.x) || !std::isfinite(origin.y)) return;
+            !std::isfinite(origin.x) || !std::isfinite(origin.y)) return false;
         if (!initialized) {
             grid.info.origin.position.x=std::floor(x/res)*res-width*res*.5;
             grid.info.origin.position.y=std::floor(y/res)*res-width*res*.5;
             initialized=true;
         }
         octomap::Pointcloud ends;
-        for (size_t i=0;i<s->ranges.size();++i) {
-            double r=s->ranges[i];
-            const double angle=s->angle_min+i*s->angle_increment;
+        for (size_t i=0;i<scan.ranges.size();++i) {
+            double r=scan.ranges[i];
+            const double angle=scan.angle_min+i*scan.angle_increment;
             // A body-masked return may be replaced by a farther wall on /scan.
             // Use the nearer unmasked external hit, including when /scan has no hit.
-            const double raw_r=original->ranges[i];
-            if (std::isfinite(raw_r) && raw_r>=s->range_min && raw_r<s->range_max) {
+            const double raw_r=raw.ranges[i];
+            if (std::isfinite(raw_r) && raw_r>=scan.range_min && raw_r<scan.range_max) {
                 const double bx=raw_r*std::cos(angle), by=raw_r*std::sin(angle);
-                if ((bx<xmin || bx>xmax || by<ymin || by>ymax) &&
-                    (!std::isfinite(r) || r<s->range_min || raw_r<r)) r=raw_r;
+                if ((bx<body.xmin || bx>body.xmax || by<body.ymin || by>body.ymax) &&
+                    (!std::isfinite(r) || r<scan.range_min || raw_r<r)) r=raw_r;
             }
             const double a=yaw+angle;
-            if (std::isfinite(r) && r>=s->range_min && r<s->range_max)
+            if (std::isfinite(r) && r>=scan.range_min && r<scan.range_max)
                 ends.push_back(x+r*std::cos(a),y+r*std::sin(a),.025);
         }
         // No valid rays means no fresh obstacle evidence for the Guard.
-        if (ends.size()==0) return;
+        if (ends.size()==0) return false;
         octomap::KeySet free, occupied;
         tree.computeUpdate(ends,{float(origin.x),float(origin.y),.025f},free,occupied,7.0);
         std::fill(traversed.begin(),traversed.end(),false);
@@ -112,13 +104,12 @@ class ObservedMap {
                 tree.setNodeValue(k,tree.getClampingThresMaxLog());
             }
         }
-        tf2::Transform map_from_base, map_from_laser, base_from_cloud;
-        tf2::fromMsg(base.transform,map_from_base);
-        tf2::fromMsg(laser.transform,map_from_laser);
-        tf2::fromMsg(cloud_mount.transform,base_from_cloud);
+        tf2::Transform grid_from_base, grid_from_laser;
+        tf2::fromMsg(base.transform,grid_from_base);
+        tf2::fromMsg(laser.transform,grid_from_laser);
         std::vector<size_t> extra_hits;
-        indoor::addLidarSlice(*points,base_from_cloud,map_from_base,
-            map_from_base.inverse()*map_from_laser.getOrigin(),{xmin,xmax,ymin,ymax},.50,
+        indoor::addLidarSlice(points,base_from_cloud,grid_from_base,
+            grid_from_base.inverse()*grid_from_laser.getOrigin(),body,.50,
             grid,hit,traversed,extra_hits);
         for (const auto k : extra_hits) {
             frame_hit[k]=true;
@@ -127,41 +118,96 @@ class ObservedMap {
             const auto y=grid.info.origin.position.y+(k/width+.5)*res;
             tree.setNodeValue(octomap::point3d(x,y,.025),tree.getClampingThresMaxLog());
         }
-        grid.header.stamp=s->header.stamp;
-        nav_msgs::OccupancyGrid history=grid;
+        grid.header.stamp=scan.header.stamp;
+        if (!planning_belief.empty()) {
+            history.header=grid.header;
+            history.info=grid.info;
+        }
         const double half=res*(std::abs(c)+std::abs(sn))/2;
         for (int j=0;j<width;++j) for (int i=0;i<width;++i) {
             const double dx=grid.info.origin.position.x+(i+.5)*res-x;
             const double dy=grid.info.origin.position.y+(j+.5)*res-y;
             const double bx=c*dx+sn*dy, by=-sn*dx+c*dy;
-            const bool inside=bx-half>=xmin && bx+half<=xmax && by-half>=ymin && by+half<=ymax;
+            const bool inside=bx-half>=body.xmin && bx+half<=body.xmax &&
+                              by-half>=body.ymin && by+half<=body.ymax;
             int k=j*width+i;
             grid.data[k]=hit[k] ? 100 : ((traversed[k] || inside) ? 0 : -1);
-            history.data[k]=indoor::planningCell(tree,planning_belief[k],frame_hit[k],
-                                                 traversed[k],inside && !hit[k]);
+            if (!planning_belief.empty())
+                history.data[k]=indoor::planningCell(tree,planning_belief[k],frame_hit[k],
+                                                     traversed[k],inside && !hit[k]);
         }
-        out.publish(grid);
-        map_out.publish(history);
+        return true;
     }
+};
+
+class ObservedMap {
+    ros::NodeHandle node, priv{"~"};
+    tf2_ros::Buffer tf;
+    tf2_ros::TransformListener listener{tf};
+    ObservationGrid map{"map",true}, odom{"odom",false};
+    ros::Publisher out, map_out, odom_out;
+    message_filters::Subscriber<sensor_msgs::LaserScan> scan, raw;
+    message_filters::Subscriber<sensor_msgs::PointCloud2> cloud;
+    message_filters::TimeSynchronizer<sensor_msgs::LaserScan,sensor_msgs::LaserScan,
+                                      sensor_msgs::PointCloud2> triple{scan,raw,cloud,8};
+    indoor::Bounds body;
+
+    bool updateGrid(ObservationGrid& state,const sensor_msgs::LaserScan& scan,
+                    const sensor_msgs::LaserScan& raw,const sensor_msgs::PointCloud2& points,
+                    const tf2::Transform& base_from_cloud,ros::Duration wait) {
+        const auto& frame=state.grid.header.frame_id;
+        try {
+            const auto base=tf.lookupTransform(frame,"base_link",scan.header.stamp,wait);
+            const auto laser=tf.lookupTransform(frame,"laser_link",scan.header.stamp,ros::Duration(.02));
+            return state.integrate(scan,raw,points,base,laser,base_from_cloud,body);
+        } catch (const tf2::TransformException& e) {
+            ROS_WARN_THROTTLE(2,"scan-time transform into %s: %s",frame.c_str(),e.what());
+            return false;
+        }
+    }
+
+    void update(const sensor_msgs::LaserScan::ConstPtr& s,const sensor_msgs::LaserScan::ConstPtr& original,
+                const sensor_msgs::PointCloud2::ConstPtr& points) {
+        if (s->header.frame_id!=original->header.frame_id || s->ranges.size()!=original->ranges.size() ||
+            s->angle_min!=original->angle_min || s->angle_increment!=original->angle_increment) return;
+        if (s->header.frame_id!="base_link" || s->header.stamp.isZero() ||
+            !std::isfinite(s->angle_min) || !std::isfinite(s->angle_increment) || s->angle_increment<=0) return;
+        const double age=(ros::Time::now()-s->header.stamp).toSec();
+        if (age<0 || age>.45) return;
+        tf2::Transform base_from_cloud;
+        try {
+            const auto mount=tf.lookupTransform("base_link",points->header.frame_id,s->header.stamp,ros::Duration(.02));
+            tf2::fromMsg(mount.transform,base_from_cloud);
+        } catch (const tf2::TransformException& e) {
+            ROS_WARN_THROTTLE(2,"scan-time cloud mount: %s",e.what());
+            return;
+        }
+        if (updateGrid(map,*s,*original,*points,base_from_cloud,ros::Duration(.12))) {
+            out.publish(map.grid);
+            map_out.publish(map.history);
+        }
+        // The Guard receives its original map even when the odom transform is unavailable.
+        if (updateGrid(odom,*s,*original,*points,base_from_cloud,ros::Duration(0)))
+            odom_out.publish(odom.grid);
+    }
+
 public:
-    ObservedMap() : traversed(width*width,false),hit(width*width,false),
-                    planning_belief(width*width) {
+    ObservedMap() {
         const auto ns=priv.param<std::string>("motion_ns","/ugv/motion");
         XmlRpc::XmlRpcValue corners;
         if (!node.getParam(ns+"/footprint",corners) || corners.size()!=4)
             throw std::runtime_error("four measured footprint corners required");
-        xmin=ymin=std::numeric_limits<double>::infinity(); xmax=ymax=-xmin;
+        body.xmin=body.ymin=std::numeric_limits<double>::infinity(); body.xmax=body.ymax=-body.xmin;
         for (int i=0;i<4;++i) {
             double x=corners[i][0], y=corners[i][1];
-            xmin=std::min(xmin,x); xmax=std::max(xmax,x); ymin=std::min(ymin,y); ymax=std::max(ymax,y);
+            body.xmin=std::min(body.xmin,x); body.xmax=std::max(body.xmax,x); body.ymin=std::min(body.ymin,y); body.ymax=std::max(body.ymax,y);
         }
-        if (std::abs(xmin+.175)>1e-6 || std::abs(xmax-.105)>1e-6 ||
-            std::abs(ymin+.180)>1e-6 || std::abs(ymax-.180)>1e-6)
+        if (std::abs(body.xmin+.175)>1e-6 || std::abs(body.xmax-.105)>1e-6 ||
+            std::abs(body.ymin+.180)>1e-6 || std::abs(body.ymax-.180)>1e-6)
             throw std::runtime_error("expected measured indoor footprint in configured namespace");
-        grid.header.frame_id="map"; grid.info.width=grid.info.height=width; grid.info.resolution=res;
-        grid.info.origin.orientation.w=1; grid.data.resize(width*width,-1);
         out=node.advertise<nav_msgs::OccupancyGrid>("/ugv/research/observed",1,false);
         map_out=node.advertise<nav_msgs::OccupancyGrid>("/ugv/research/map",1,false);
+        odom_out=node.advertise<nav_msgs::OccupancyGrid>("/ugv/research/observed_odom",1,false);
         scan.subscribe(node,"/scan",2);
         raw.subscribe(node,"/scan_raw",2);
         cloud.subscribe(node,"/cloud_registered_body",2);

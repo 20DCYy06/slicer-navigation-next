@@ -40,7 +40,7 @@ END_FIELD=RESEARCH+'/end_field'
 BAG_PREFIX='/slicer_indoor_bag_'
 RECORD_TOPICS = (
     '/tf', '/tf_static', '/odom', '/odometry/global', '/lio/odom',
-    '/scan', '/scan_raw', '/cloud_registered_body', RESEARCH+'/map', RESEARCH+'/observed',
+    '/scan', '/scan_raw', '/cloud_registered_body', RESEARCH+'/map', RESEARCH+'/observed', RESEARCH+'/observed_odom',
     RESEARCH+'/nav2/global_costmap', RESEARCH+'/nav2/local_costmap', RESEARCH+'/nav2/path',
     RESEARCH+'/field_session', RESEARCH+'/rviz_target', RESEARCH+'/nav2/candidate_velocity', NAV,
     '/ugv/internal/guard_debug', '/ugv/internal/guard_sweep', BODY, BASE, DRIVER,
@@ -80,7 +80,7 @@ def check_interfaces(base, navigation=None):
 
 def no_research_nodes():
     graph=graph_state()
-    for topic in (RESEARCH+'/observed',RESEARCH+'/map'):
+    for topic in (RESEARCH+'/observed',RESEARCH+'/observed_odom',RESEARCH+'/map'):
         require_owner(graph[0],topic,None)
     for group in graph:
         for owners in group.values():

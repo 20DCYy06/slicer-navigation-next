@@ -33,6 +33,7 @@ from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocit
 
 
 OBSERVED = '/ugv/research/observed'
+OBSERVED_ODOM = '/ugv/research/observed_odom'
 MAPPED = '/ugv/research/map'
 LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
 GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
@@ -41,6 +42,14 @@ GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
 def state_xy(th):
     t = th.transform.translation
     return [t.x, t.y, yaw_of(th.transform.rotation)]
+
+
+def grid_payload(msg, cells):
+    info = msg.info
+    p = info.origin.position
+    return dict(frame=msg.header.frame_id, resolution=info.resolution, w=info.width,
+                h=info.height, origin=[p.x, p.y, yaw_of(info.origin.orientation)],
+                data=base64.b64encode(cells.tobytes()).decode('ascii'))
 
 
 class IndoorServer(NavigationServer):
@@ -117,7 +126,7 @@ class Bridge:
             rospy.set_param('~grid_freshness_s', .25)
             self.guard = module.Guard(limits,trace_previous=True)
         self.plan_input = message_filters.Subscriber(MAPPED, OccupancyGrid, queue_size=1, buff_size=4194304)
-        self.local_input = message_filters.Subscriber(OBSERVED, OccupancyGrid, queue_size=1, buff_size=4194304)
+        self.local_input = message_filters.Subscriber(OBSERVED_ODOM, OccupancyGrid, queue_size=1, buff_size=4194304)
         self.map_pair = message_filters.TimeSynchronizer([self.plan_input, self.local_input], 4)
         self.map_pair.registerCallback(self.on_grid)
         self.inputs = [
@@ -217,10 +226,13 @@ class Bridge:
 
     def on_grid(self, msg, local):
         i = msg.info
-        if (msg.header.frame_id != 'map' or not fresh(msg.header.stamp, 1.5)
-                or abs(i.resolution-.05)>1e-6 or i.width*i.height != len(msg.data) or not msg.data
-                or local.info != i or local.header.frame_id != 'map' or len(local.data) != len(msg.data)):
+        if (msg.header.frame_id != 'map' or local.header.frame_id != 'odom'
+                or msg.header.stamp != local.header.stamp or not fresh(msg.header.stamp, 1.5)):
             return
+        for grid in (msg, local):
+            if (not math.isclose(grid.info.resolution, .05, abs_tol=1e-6) or not grid.data
+                    or len(grid.data) != grid.info.width * grid.info.height):
+                return
         data = np.asarray(msg.data, dtype=np.int8)
         immediate = np.asarray(local.data, dtype=np.int8)
         if not all(np.all((g == -1) | (g == 0) | (g == 100)) for g in (data, immediate)):
@@ -244,11 +256,8 @@ class Bridge:
                     self.last_map = m
                     self.record(type='observed',net_known_cells=known-self.first_map['known'],**m)
                     self.last_map_audit = stamp
-        self.send(dict(type='grid', stamp_ns=stamp, frame='map', resolution=i.resolution,
-                       w=i.width,h=i.height,origin=[i.origin.position.x,i.origin.position.y,
-                                                    yaw_of(i.origin.orientation)],
-                       data=base64.b64encode(data.tobytes()).decode('ascii'),
-                       local_data=base64.b64encode(immediate.tobytes()).decode('ascii')), sensor=True)
+        self.send(dict(type='grid', stamp_ns=stamp, **grid_payload(msg, data),
+                       local=grid_payload(local, immediate)), sensor=True)
 
     def on_odom(self, msg):
         stamp = msg.header.stamp
