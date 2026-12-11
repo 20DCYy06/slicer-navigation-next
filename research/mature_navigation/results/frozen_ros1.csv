@@ -1,0 +1,11 @@
+scene,controller,mode,status,confirmed_route,goal_gap_m,goal_yaw_ok,known_start,distance_m,reverse_m,aggregate_turn_rad,sim_s,controls,planner_p95_ms,controller_p95_ms,native_peak_rss_kib,native_cpu_s,occupied_segments,unknown_segments,observed_clearance_lower_bound_m
+aisle85-frozen,teb,static_grid_ideal_feedback,plugin_goal_stopped,False,0.014567272443933008,True,False,5.327538336021013,0.005227312391572212,8.547962199393934,15.8,159,1.923757,13.755351899999996,24108,1.204214,0,49,0.0163585294846
+aisle85-frozen,dwa,static_grid_ideal_feedback,no_translation_15s,False,3.174531189519194,True,False,0.0,0.0,0.0,15.0,151,1.97243725,3.1757809999999997,25152,0.486093,0,150,0.109618003682
+metal-gate-frozen,teb,static_grid_ideal_feedback,plugin_goal_stopped,False,0.03225201790803904,True,False,4.740693120100483,0.011903903329615002,2.8057943249824646,11.100000000000001,112,1.0396815499999998,14.899059349999987,24048,0.805692,12,30,0
+metal-gate-frozen,dwa,static_grid_ideal_feedback,no_translation_15s,False,4.540229167421583,True,False,0.0,0.0,0.0,15.0,151,1.6854904999999998,2.472607,23160,0.37027,0,150,0.00591527563715
+metal-gate-scan,teb,static_grid_ideal_feedback,no_known_global_route,False,4.540229167421583,True,False,0.0,0.0,0.0,0.0,0,5.520161,,29260,0.146448,0,0,0.0645931757975
+metal-gate-scan,dwa,static_grid_ideal_feedback,no_known_global_route,False,4.540229167421583,True,False,0.0,0.0,0.0,0.0,0,7.924366,,31648,0.118153,0,0,0.0645931757975
+white-wall-frozen,teb,static_grid_ideal_feedback,no_known_global_route,False,0.6318921512596257,True,True,3.936635055519599,0.0001652003506225,2.1584416184875903,9.0,90,2.339970049999997,15.398600600000002,24804,0.805215,0,72,0.0745921609548
+white-wall-frozen,dwa,static_grid_ideal_feedback,no_translation_15s,False,3.4252478682099947,True,True,1.1394996521283765,0.03175009405239151,0.6547368271687953,22.1,222,2.433745299999998,5.632205349999998,23944,0.614869,0,98,0.103449642465
+white-wall-scan,teb,static_grid_ideal_feedback,no_known_global_route,False,4.501036858044181,True,False,0.0,0.0,0.0,0.0,0,5.140252,,24356,0.145277,0,0,0.0616365637894
+white-wall-scan,dwa,static_grid_ideal_feedback,no_known_global_route,False,4.501036858044181,True,False,0.0,0.0,0.0,0.0,0,4.663864,,31432,0.118748,0,0,0.0616365637894

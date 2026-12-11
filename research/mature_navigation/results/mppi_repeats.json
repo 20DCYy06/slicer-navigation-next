@@ -1,0 +1,56 @@
+[
+  {
+    "scene": "u_trap",
+    "trial": 1,
+    "status": "reached_stopped",
+    "distance_m": 24.919617888312878,
+    "min_truth_clearance_m": 0.21037353961861724,
+    "sim_seconds": 119.09999999999751,
+    "track_sha256": "dd6a09213bd6102428094714231b7f03e00b76965bf5d50324d7e58282ec8c0b"
+  },
+  {
+    "scene": "u_trap",
+    "trial": 2,
+    "status": "reached_stopped",
+    "distance_m": 24.919617888312878,
+    "min_truth_clearance_m": 0.21037353961861724,
+    "sim_seconds": 119.09999999999751,
+    "track_sha256": "dd6a09213bd6102428094714231b7f03e00b76965bf5d50324d7e58282ec8c0b"
+  },
+  {
+    "scene": "u_trap",
+    "trial": 3,
+    "status": "reached_stopped",
+    "distance_m": 24.919617888312878,
+    "min_truth_clearance_m": 0.21037353961861724,
+    "sim_seconds": 119.09999999999751,
+    "track_sha256": "dd6a09213bd6102428094714231b7f03e00b76965bf5d50324d7e58282ec8c0b"
+  },
+  {
+    "scene": "buildings_staggered",
+    "trial": 1,
+    "status": "reached_stopped",
+    "distance_m": 38.27119005365496,
+    "min_truth_clearance_m": 0.14829935570203207,
+    "sim_seconds": 135.3999999999966,
+    "track_sha256": "b62661befff2785fd8c207490f84822988b95232c06fe51d7de968d574b2a9dd"
+  },
+  {
+    "scene": "buildings_staggered",
+    "trial": 2,
+    "status": "reached_stopped",
+    "distance_m": 38.27119005365496,
+    "min_truth_clearance_m": 0.14829935570203207,
+    "sim_seconds": 135.3999999999966,
+    "track_sha256": "b62661befff2785fd8c207490f84822988b95232c06fe51d7de968d574b2a9dd"
+  },
+  {
+    "scene": "buildings_staggered",
+    "trial": 3,
+    "status": "reached_stopped",
+    "distance_m": 38.27119005365496,
+    "min_truth_clearance_m": 0.14829935570203207,
+    "sim_seconds": 135.3999999999966,
+    "track_sha256": "b62661befff2785fd8c207490f84822988b95232c06fe51d7de968d574b2a9dd"
+  }
+]

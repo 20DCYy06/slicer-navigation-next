@@ -1,0 +1,12 @@
+{
+  "latitude_deg": 22.30002,
+  "longitude_deg": 113.50006,
+  "map_xy": [
+    7.246974981461086,
+    13.009305773870954
+  ],
+  "transform_version": 7,
+  "requires_yaw": false,
+  "post_invalidation_projection_refused": true,
+  "wire_bytes": 132
+}

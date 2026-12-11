@@ -1,0 +1,55 @@
+{
+  "planner": "State Lattice",
+  "states": {
+    "planner_server": "active",
+    "controller_server": "active",
+    "behavior_server": "active",
+    "bt_navigator": "active"
+  },
+  "first_status_after_replace": 6,
+  "replacement_cancel_ack": 1,
+  "replacement_status": 5,
+  "cancel_to_zero_ms": 88.12575499996456,
+  "nonzero_after_stop_0p4s": 0,
+  "wait_cancel_ack": 1,
+  "wait_status": 5,
+  "final_status": 4,
+  "final_error_code": 0,
+  "neutral_goal": {
+    "frame": "map",
+    "x": 1.35,
+    "y": 0.0,
+    "yaw": 0.0,
+    "xy_tol": 0.12,
+    "yaw_tol": 0.2
+  },
+  "final_pose": [
+    1.2358941455002013,
+    7.207023412374595e-08,
+    2.6235822450079834e-08
+  ],
+  "final_xy_error": 0.11410585449982158,
+  "peak_linear": 0.35,
+  "command_samples": 52,
+  "backup_clear": {
+    "status": 4,
+    "error_code": 0,
+    "travel_m": 0.18291266911155418,
+    "min_v": -0.07999999821186066,
+    "last_cmd": [
+      0.0,
+      0.0
+    ]
+  },
+  "observed_rear_gap_m": 0.027981476388646898,
+  "backup_blocked": {
+    "status": 6,
+    "error_code": 714,
+    "travel_m": 0.0,
+    "min_v": 0.0,
+    "last_cmd": [
+      0.0,
+      0.0
+    ]
+  }
+}
