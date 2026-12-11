@@ -15,6 +15,7 @@ import rosgraph
 import roslib.packages
 import rospy
 from geometry_msgs.msg import TwistStamped
+from nav_msgs.msg import OccupancyGrid, Odometry
 from slicer_interfaces.msg import UgvStatus, NavigationVelocity
 from slicer_interfaces.srv import Control
 from std_msgs.msg import Bool, String
@@ -145,7 +146,7 @@ def end_field():
     pubs,_,services=graph_state()
     owners=pubs.get(RESEARCH+'/field_session',[])
     if len(owners)!=1 or not owners[0].startswith('/slicer_indoor_supervisor_') or services.get(END_FIELD)!=owners:
-        raise SystemExit('现场尚在预检、交接或退出。可在 field 终端按 Ctrl-C，等待退出后再 restore。')
+        raise SystemExit('现场尚在启动、交接或退出。可在 field 终端按 Ctrl-C，等待退出后再 restore。')
     reply=rospy.ServiceProxy(END_FIELD,Trigger)()
     if not reply.success: raise SystemExit(reply.message)
     print(reply.message,flush=True)
@@ -255,16 +256,18 @@ def start_recording(work,launch,check):
     wait_until(ready,8)
     print(f'正在录包 {bag}',flush=True)
 
-def preview_status(preview):
-    audit=preview/'bridge.jsonl'
-    if audit.exists():
-        for line in reversed(audit.read_text().splitlines()):
-            try: entry=json.loads(line)
-            except ValueError: continue
-            if entry.get('type')=='shadow_summary':
-                return (f"路径 {entry['paths']} 条，Guard 放行 {entry['guard_allowed']}/{entry['nonzero']} 条非零候选。"
-                        f" {entry.get('guard_reasons') or entry['outcome']}")
-    return f'详情见 {preview}/bridge.log'
+def check_field_sensors():
+    # A guard grid from this mapper already requires synchronized scans, cloud and sensor-time TF.
+    for topic,kind in ((RESEARCH+'/observed',OccupancyGrid),('/lio/odom',Odometry),('/odom',Odometry)):
+        try:
+            message=rospy.wait_for_message(topic,kind,timeout=5)
+        except rospy.ROSException as exc:
+            raise RuntimeError(f'交接前未收到 {topic}，正式底盘仍持有控制') from exc
+        header=getattr(message,'_connection_header',{}) or {}
+        if topic==RESEARCH+'/observed' and header.get('callerid')!='/slicer_indoor_observed_map':
+            raise RuntimeError(f'交接前 {topic} 来源异常，正式底盘仍持有控制')
+        if not fresh(message.header.stamp) or header.get('latching')=='1':
+            raise RuntimeError(f'交接前 {topic} 数据已过期或为锁存消息，正式底盘仍持有控制')
 
 
 def run(mode,work,site=None):
@@ -281,20 +284,6 @@ def run(mode,work,site=None):
         def check():
             for name,p in children:
                 if p.poll() is not None: raise RuntimeError(f'{name} exited {p.returncode}; see {work}')
-        if field:
-            check_site(site)
-            if service_state('navigation')!='inactive' or service_state('vision')!='inactive' or service_state('base')!='active':
-                raise RuntimeError('field requires official base active, navigation and vision inactive')
-            # The child finishes and unregisters its sensor node before field
-            # performs the switch. The shell keeps the exclusive indoor lock.
-            preview=work/'preflight'
-            preview.mkdir()
-            print('正在 Hold 下用真实扫描预检车头前方 0.60 m，等待规划、Guard 和停车反馈。',flush=True)
-            probe=launch('preflight',[PY,'-u',HERE/'supervise.py','shadow',preview,site])
-            if probe.wait(timeout=125)!=0:
-                raise RuntimeError(f'本次预检未放行，正式底盘仍持有控制。{preview_status(preview)}')
-            children.remove(('preflight',probe))
-            print('预检通过。'+preview_status(preview),flush=True)
         if mode=='fake':
             if Path('/dev/c30d').exists(): raise RuntimeError('fake requires isolated /dev')
             launch('master',['roscore','-p','11479'])
@@ -335,19 +324,26 @@ def run(mode,work,site=None):
         if field:
             if marker_file().with_name('indoor-research-estop').exists():
                 raise RuntimeError('previous research emergency pending; run restore')
+            # Restore the resident base after all research nodes, including the mapper, exit.
+            handover=stack.enter_context(ExitStack())
+        rospy.set_param(ns,motion)
+        launch('observed',[HERE.parent/'build/indoor/observed_map','_motion_ns:='+ns])
+        if field:
+            print('正在 Hold 下检查扫描、定位和底盘停稳状态。',flush=True)
+            check_field_sensors()
+            check_interfaces(True)
+            hold_and_verify(require_estop=False)
             # Field/restore already share indoor/run's lifetime flock. Also exclude
             # managed current/run service starts while research owns the chassis.
             # A killed supervisor may leave the official service stopped. Keep
             # its next start held even when an unrelated service starts it.
             marker_file().touch(exist_ok=True)
-            stack.callback(restore,site)
+            handover.callback(restore,site)
             service(site,'stop','base')
-            control=stack.enter_context((runtime()/'slicer-field-control.lock').open('a'))
+            control=handover.enter_context((runtime()/'slicer-field-control.lock').open('a'))
             fcntl.flock(control,fcntl.LOCK_EX|fcntl.LOCK_NB)
             if service_state('base')!='inactive': raise RuntimeError('official base still active')
             wait_until(lambda: check_interfaces(False),4)
-        rospy.set_param(ns,motion)
-        launch('observed',[HERE.parent/'build/indoor/observed_map','_motion_ns:='+ns])
         if mode!='shadow':
             cfg=REPO/'src/slicer_base/config/c30d_v110.yaml'
             marker=marker_file().with_name('indoor-research-estop') if field else (work/'estop')
@@ -437,7 +433,7 @@ def run(mode,work,site=None):
         stop_service=rospy.Service(END_FIELD,Trigger,request_end)
         stack.callback(stop_service.shutdown)
         print('Research navigation ready under Hold · 车辆已停稳。',flush=True)
-        print('首测请在另一个终端运行 ./point rel 0.65，核对目标后确认。RViz 的 2D Nav Goal 也会先显示确认框。',flush=True)
+        print('可查看 RViz 地图。用 ./point 或 RViz 的 2D Nav Goal 选择实际目标，核对后确认发车。',flush=True)
         print('停车 ./point hold    状态 ./point status    退出并恢复正式底盘 Ctrl-C',flush=True)
         while not rospy.is_shutdown() and not ending.wait(.25): check()
     return 0

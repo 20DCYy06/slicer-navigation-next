@@ -84,8 +84,9 @@ class Endpoint(Node):
         self.map_stamp = self.pose_stamp = 0
         self.map_pose = None
         self.recent_states, self.recent_inputs, self.recent_global = deque(maxlen=50), deque(maxlen=18), deque(maxlen=4)
-        self.observed = self.create_publisher(OccupancyGrid, '/observed', QoSProfile(
-            depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.planning_map = self.create_publisher(OccupancyGrid, '/planning_map', map_qos)
+        self.observed = self.create_publisher(OccupancyGrid, '/observed', map_qos)
         self.odom = self.create_publisher(Odometry, '/odom', 5)
         self.tf = TransformBroadcaster(self)
         self.nav = ActionClient(self, NavigateToPose, '/navigate_to_pose')
@@ -192,11 +193,12 @@ class Endpoint(Node):
             raise ValueError('Nav2 StaticLayer requires an axis-aligned grid')
         m.info.origin.position.x,m.info.origin.position.y = float(x),float(y)
         orient(m.info.origin.orientation,0.)
-        blob = base64.b64decode(event['data'], validate=True)
-        if len(blob) != m.info.width*m.info.height or not set(blob).issubset({0,100,255}):
-            raise ValueError('expected raw free/occupied/unknown grid')
-        m.data = array('b',blob)
-        self.observed.publish(m)
+        for key,publisher in (('local_data',self.observed),('data',self.planning_map)):
+            blob = base64.b64decode(event[key], validate=True)
+            if len(blob) != m.info.width*m.info.height or not set(blob).issubset({0,100,255}):
+                raise ValueError('expected raw free/occupied/unknown grid')
+            m.data = array('b',blob)
+            publisher.publish(m)
         self.map_stamp = ts
         self.recent_inputs.append(event)
 

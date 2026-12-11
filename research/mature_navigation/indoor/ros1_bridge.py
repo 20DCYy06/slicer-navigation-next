@@ -13,6 +13,7 @@ import threading
 import time
 
 import numpy as np
+import message_filters
 import rospy
 import tf2_ros
 import yaml
@@ -48,6 +49,12 @@ class IndoorServer(NavigationServer):
 
     def watch_tracking(self, task):
         pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
+
+    def retry_navigation(self, task, code, reason, base):
+        # A terminal Nav2 result has already consumed its behavior tree's retry budget.
+        if not task.motion_kind:
+            return False
+        return super().retry_navigation(task, code, reason, base)
 
 
 class Bridge:
@@ -109,9 +116,12 @@ class Bridge:
             rospy.set_param('~lio_topic', '/lio/odom')
             rospy.set_param('~grid_freshness_s', .25)
             self.guard = module.Guard(limits,trace_previous=True)
+        self.plan_input = message_filters.Subscriber(MAPPED, OccupancyGrid, queue_size=1, buff_size=4194304)
+        self.local_input = message_filters.Subscriber(OBSERVED, OccupancyGrid, queue_size=1, buff_size=4194304)
+        self.map_pair = message_filters.TimeSynchronizer([self.plan_input, self.local_input], 4)
+        self.map_pair.registerCallback(self.on_grid)
         self.inputs = [
             rospy.Subscriber('/odom', Odometry, self.on_odom, queue_size=1, tcp_nodelay=True),
-            rospy.Subscriber(MAPPED, OccupancyGrid, self.on_grid, queue_size=1, buff_size=4194304),
             rospy.Subscriber('/ugv/internal/base_status', UgvStatus, self.on_base, queue_size=1)]
         threading.Thread(target=self.write_loop, daemon=True).start()
         threading.Thread(target=self.read_loop, daemon=True).start()
@@ -205,13 +215,15 @@ class Bridge:
                 self.proc.wait()
         self.log.close()
 
-    def on_grid(self, msg):
+    def on_grid(self, msg, local):
         i = msg.info
         if (msg.header.frame_id != 'map' or not fresh(msg.header.stamp, 1.5)
-                or abs(i.resolution-.05)>1e-6 or i.width*i.height != len(msg.data) or not msg.data):
+                or abs(i.resolution-.05)>1e-6 or i.width*i.height != len(msg.data) or not msg.data
+                or local.info != i or local.header.frame_id != 'map' or len(local.data) != len(msg.data)):
             return
         data = np.asarray(msg.data, dtype=np.int8)
-        if not np.all((data == -1) | (data == 0) | (data == 100)):
+        immediate = np.asarray(local.data, dtype=np.int8)
+        if not all(np.all((g == -1) | (g == 0) | (g == 100)) for g in (data, immediate)):
             return
         stamp = msg.header.stamp.to_nsec()
         with self.lock:
@@ -235,7 +247,8 @@ class Bridge:
         self.send(dict(type='grid', stamp_ns=stamp, frame='map', resolution=i.resolution,
                        w=i.width,h=i.height,origin=[i.origin.position.x,i.origin.position.y,
                                                     yaw_of(i.origin.orientation)],
-                       data=base64.b64encode(data.tobytes()).decode('ascii')), sensor=True)
+                       data=base64.b64encode(data.tobytes()).decode('ascii'),
+                       local_data=base64.b64encode(immediate.tobytes()).decode('ascii')), sensor=True)
 
     def on_odom(self, msg):
         stamp = msg.header.stamp

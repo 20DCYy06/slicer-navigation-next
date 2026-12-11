@@ -1,10 +1,19 @@
 <root BTCPP_format="4" main_tree_to_execute="Indoor">
   <BehaviorTree ID="Indoor">
-    <PipelineSequence>
-      <RateController hz="1.0">
-        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
-      </RateController>
-      <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="arrival" progress_checker_id="progress" error_code_id="{follow_path_error_code}"/>
-    </PipelineSequence>
+    <RecoveryNode number_of_retries="2">
+      <!-- A planner failure halts FollowPath before waiting for another map update. -->
+      <PipelineSequence>
+        <RateController hz="1.0">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="arrival" progress_checker_id="progress" error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <Sequence>
+        <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        <Delay delay_msec="1000">
+          <AlwaysSuccess/>
+        </Delay>
+      </Sequence>
+    </RecoveryNode>
   </BehaviorTree>
 </root>

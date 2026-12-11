@@ -46,7 +46,7 @@ if [[ "$mode" == field ]]; then
 fi
 mkdir -p "$here/../build/indoor"
 bin="$here/../build/indoor/observed_map"
-if [[ ! -x "$bin" || "$here/observed_map.cpp" -nt "$bin" || "$here/lidar_slice.hpp" -nt "$bin" ]]; then
+if [[ ! -x "$bin" || "$here/observed_map.cpp" -nt "$bin" || "$here/lidar_slice.hpp" -nt "$bin" || "$here/planning_belief.hpp" -nt "$bin" ]]; then
     candidate=$(mktemp "$bin.XXXXXXXX")
     trap 'rm -f -- "$candidate"' EXIT
     g++ -std=c++17 -O2 "$here/observed_map.cpp" -o "$candidate" $(pkg-config --cflags --libs roscpp tf2_ros tf2_geometry_msgs message_filters octomap)

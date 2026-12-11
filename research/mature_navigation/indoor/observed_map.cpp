@@ -16,6 +16,7 @@
 #include <limits>
 #include <vector>
 #include "lidar_slice.hpp"
+#include "planning_belief.hpp"
 
 class ObservedMap {
     static constexpr double res = .05;
@@ -28,7 +29,6 @@ class ObservedMap {
     std::vector<bool> traversed;
     std::vector<bool> hit;
     std::vector<octomap::OcTreeNode> planning_belief;
-    std::vector<std::int8_t> planning_memory;
     ros::Publisher out, map_out;
     message_filters::Subscriber<sensor_msgs::LaserScan> scan, raw;
     message_filters::Subscriber<sensor_msgs::PointCloud2> cloud;
@@ -129,9 +129,6 @@ class ObservedMap {
         }
         grid.header.stamp=s->header.stamp;
         nav_msgs::OccupancyGrid history=grid;
-        // OctoMap's default 0.7 hit cannot confirm a persistent obstacle from
-        // an unknown prior in one frame. Two consistent hits reach 0.845.
-        const float confirmed=octomap::logodds(.8);
         const double half=res*(std::abs(c)+std::abs(sn))/2;
         for (int j=0;j<width;++j) for (int i=0;i<width;++i) {
             const double dx=grid.info.origin.position.x+(i+.5)*res-x;
@@ -140,28 +137,15 @@ class ObservedMap {
             const bool inside=bx-half>=xmin && bx+half<=xmax && by-half>=ymin && by+half<=ymax;
             int k=j*width+i;
             grid.data[k]=hit[k] ? 100 : ((traversed[k] || inside) ? 0 : -1);
-            // Fuse at most once per scan and cell, even where 2D and 3D agree.
-            // Losing sight of a weak hit supplies no evidence of free space.
-            auto& belief=planning_belief[k];
-            if (frame_hit[k]) {
-                tree.integrateHit(&belief);
-                planning_memory[k]=belief.getLogOdds()>=confirmed ? 100 : -1;
-            } else if (traversed[k]) {
-                tree.integrateMiss(&belief);
-                if (belief.getLogOdds()>=confirmed) planning_memory[k]=100;
-                else planning_memory[k]=tree.isNodeOccupied(belief) ? -1 : 0;
-            } else if (inside && !hit[k] && belief.getLogOdds()==0.f) {
-                // The footprint can initialize its interior without adding ray evidence.
-                planning_memory[k]=0;
-            }
-            history.data[k]=frame_hit[k] ? 100 : planning_memory[k];
+            history.data[k]=indoor::planningCell(tree,planning_belief[k],frame_hit[k],
+                                                 traversed[k],inside && !hit[k]);
         }
         out.publish(grid);
         map_out.publish(history);
     }
 public:
     ObservedMap() : traversed(width*width,false),hit(width*width,false),
-                    planning_belief(width*width),planning_memory(width*width,-1) {
+                    planning_belief(width*width) {
         const auto ns=priv.param<std::string>("motion_ns","/ugv/motion");
         XmlRpc::XmlRpcValue corners;
         if (!node.getParam(ns+"/footprint",corners) || corners.size()!=4)

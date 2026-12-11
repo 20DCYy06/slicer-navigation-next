@@ -66,9 +66,9 @@ global_costmap:
       publish_frequency: 2.0
       always_send_full_costmap: true
       plugins: [static_layer, inflation_layer]
-      static_layer:
+      static_layer: &static_defaults
         plugin: nav2_costmap_2d::StaticLayer
-        map_topic: /observed
+        map_topic: /planning_map
         map_subscribe_transient_local: true
         trinary_costmap: true
         footprint_clearing_enabled: false
@@ -82,6 +82,9 @@ local_costmap:
   local_costmap:
     ros__parameters:
       <<: *map_defaults
+      static_layer:
+        <<: *static_defaults
+        map_topic: /observed
       global_frame: odom
       rolling_window: true
       width: 4
