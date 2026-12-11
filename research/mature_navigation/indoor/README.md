@@ -18,6 +18,8 @@ cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/res
 | 前方 2 m | `./point rel 2` |
 | 前方 2 m、左侧 1 m | `./point rel 2 1` |
 | 绝对 map 目标 | `./point map X Y`（把 X、Y 换为现场坐标） |
+| 复测返回原点 | `./point map 0 0`，核对屏上目标及终端显示的相对距离后确认 |
+| 复测挡板绕行 | 在 RViz 用 **2D Nav Goal** 选挡板另一侧已观测的空地，核对路线后确认 |
 | 查看状态和本次录包位置 | `./point status` |
 | 取消当前导航目标 | `./point cancel` |
 | Hold 停车 | `./point hold` |
@@ -51,13 +53,14 @@ cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/res
 - Smac 的全局静态层读取 `/ugv/research/map`。每个 5 cm 格每帧最多接受一次 OctoMap 命中或穿越更新。占用概率达到 0.80 发布为障碍，低于 0.50 发布为自由，中间值为未知。中性先验仅在本次完整车体内部且无近障时可作自由。失去观测保留概率，Smac 继续禁止未知通行。研究地图在本次会话的初始位置附近覆盖 10 × 10 m。
 - RPP 的原生局部静态层读取 `/ugv/research/observed_odom`。建图器用扫描时刻的 TF，直接把观测写入 5 cm 的 `odom` 栅格。Guard 单独读取原有的 `map` 帧保护图 `/ugv/research/observed`。两图中的新命中均当帧标占用。与扫描同时间戳的 `/scan_raw`、`/scan` 和 `/cloud_registered_body` 经 TF 对齐。激光原点在底盘中心前方 0.060 m、高 0.115 m。近场 0.50 m 内还检查实际穿过激光高度层的射线。局部、全局各只做一次原生膨胀，Guard 在原始保护图上核查完整扫掠。
 - Guard 检查新扫入的未知格时，可复用同一近场格最近 1 秒的真实空闲观测。扫描时间和接收时间都须有效，期间出现占用、遮挡、丢帧或地图对齐失效都会截断旧证据。连续未知不会续期，车体内部推断的空闲不能用于记忆。当前保护图仍须在 0.25 秒内。换目标后，Mux 重新检查命令所有权，观测按自身时效到期。
+- 研究建图器在同步的 `/cloud_registered_body` 上运行 PCL RadiusOutlierRemoval。FAST-LIO 在本配置下每两个合格点取一个，剔除光心距离不超过 0.30 m 的点，再做去畸变。机体系发布使用 `feats_undistort`。研究滤波仅对光心 0.50 m 以内的现有点判定，3 cm 球内至少有 3 个其他测点才保留。两个扫描输入和三维补充标障共用判定。被拒端点不产生清障射线，同一被遮挡扫描方向也不使用后方端点补射。原始扫描仍可在 RViz 单独观察。宽板和墙面是本轮目标，极细、孤立物体可能漏检。
 - Guard 结合实际已发零速、MCU 有效停稳状态和 LIO 累计位姿变化识别静止。实发非零、尚未停稳、反馈过期或位姿变化超出停稳容差时，继续检查实测运动的制动扫掠。
 - 现场正式参数当前为前 0.115 m、后 0.165 m、左右各 0.160 m。研究节点通过独立命名空间读取下述实测外廓，`profiles.json` 记录每次交接时读取的正式参数。研究运行不覆写正式参数树。
 - State Lattice 采用 Jazzy 随附的差速运动原语，前向展开；RPP 前向跟踪。BT 以 1 Hz 更新路径，独立控制器配置为 15 Hz。车体相对 `base_link` 前 0.105 m、后 0.175 m、左右各 0.180 m。限速为 0.12 m/s、0.35 rad/s。制动扫掠覆盖当前实测运动、候选、上一条已发送速度及过渡段，并考虑 C30D 的速度编码精度。[起步与制动记录](guard.md)
 
 本次会话的历史格按扫描时的 `map` 坐标累计。行人离开后，穿过原位置的观测会降低占用概率，仍被遮挡的位置会保留记录。定位发生跳变时旧格不会随 TF 重投影。若屏上固定墙边与新扫描明显错位，先保持 Hold 并核对定位；定位稳定后用 `./run restore` 退出，再用 `./run field` 开始新研究地图。该操作也会结束当前任务。
 
-12 月 11 日右后近回波的原始数据追溯、三种局部栅格对照和静止挡板操作单在 `~/workspace/data/slicer-indoor-first-20261211/field-104-review/`，控制器短障及持续障碍回放在同级 `nearfield-104-review/`。常规现场包中的 `/scan_raw` 是二维投影；做物理对照时按操作单短时加录 `/livox/lidar` 和 `/livox/imu`。
+12 月 11 日右后近回波的原始数据追溯、三种局部栅格对照和静止挡板操作单在 `~/workspace/data/slicer-indoor-first-20261211/field-104-review/`，控制器短障及持续障碍回放在同级 `nearfield-104-review/`。本候选的现场自动录包包含 MID360 原始点云 `/livox/lidar`、注册点云及二维投影 `/scan_raw`。
 
 ## 返回原点后的研究候选
 

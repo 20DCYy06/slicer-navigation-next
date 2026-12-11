@@ -1,13 +1,12 @@
 // Additional current-frame evidence in the horizontal 5 cm layer containing the lidar.
 // TFs, footprint and cloud must all refer to the same scan. The map is axis aligned.
 #pragma once
+#include "candidate_near_filter.hpp"
 #include <nav_msgs/OccupancyGrid.h>
-#include <sensor_msgs/PointCloud2.h>
 #include <tf2/LinearMath/Transform.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -19,8 +18,7 @@ struct Bounds {
     }
 };
 
-inline void addLidarSlice(const sensor_msgs::PointCloud2& cloud,
-                          const tf2::Transform& base_from_cloud,
+inline void addLidarSlice(const CandidateNearFilter& observation,
                           const tf2::Transform& map_from_base,
                           const tf2::Vector3& laser_in_base, const Bounds& body,
                           double near_range_m, const nav_msgs::OccupancyGrid& grid,
@@ -32,21 +30,7 @@ inline void addLidarSlice(const sensor_msgs::PointCloud2& cloud,
     constexpr double res = .05;
     if (w <= 0 || h <= 0 || occupied.size() != size_t(w)*h ||
         traversed.size() != occupied.size() || std::abs(grid.info.resolution-res) > 1e-8 ||
-        !(near_range_m > 0) || cloud.point_step < 12 ||
-        cloud.row_step < size_t(cloud.width)*cloud.point_step ||
-        cloud.data.size() < size_t(cloud.height)*cloud.row_step) return;
-    const uint16_t endian = 1;
-    const bool host_big = *reinterpret_cast<const uint8_t*>(&endian) == 0;
-    if (bool(cloud.is_bigendian) != host_big) return; // FAST-LIO publishes native float32
-    int offsets[3] = {-1,-1,-1};
-    for (const auto& f : cloud.fields) {
-        if (f.datatype != sensor_msgs::PointField::FLOAT32 || f.count != 1 ||
-            f.offset > cloud.point_step - sizeof(float)) continue;
-        if (f.name == "x") offsets[0] = f.offset;
-        if (f.name == "y") offsets[1] = f.offset;
-        if (f.name == "z") offsets[2] = f.offset;
-    }
-    if (offsets[0] < 0 || offsets[1] < 0 || offsets[2] < 0) return;
+        !(near_range_m > 0)) return;
     const tf2::Vector3 origin = map_from_base*laser_in_base;
     const auto& corner = grid.info.origin.position;
     const auto col = [&](double x) { return int(std::floor((x-corner.x)/res)); };
@@ -58,13 +42,10 @@ inline void addLidarSlice(const sensor_msgs::PointCloud2& cloud,
     const double near2 = near_range_m*near_range_m;
     std::vector<bool> blocked = occupied, measured(occupied.size(), false);
     std::vector<tf2::Vector3> rays;
-    rays.reserve(size_t(cloud.width)*cloud.height);
-    for (uint32_t j=0; j<cloud.height; ++j) for (uint32_t i=0; i<cloud.width; ++i) {
-        const uint8_t* point = &cloud.data[size_t(j)*cloud.row_step + size_t(i)*cloud.point_step];
-        float xyz[3];
-        for (int k=0; k<3; ++k) std::memcpy(&xyz[k],point+offsets[k],sizeof(float));
-        if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) continue;
-        const tf2::Vector3 p = base_from_cloud*tf2::Vector3(xyz[0],xyz[1],xyz[2]);
+    rays.reserve(observation.points().size());
+    for (const auto& point : observation.points()) {
+        const bool accepted = !observation.rejected()[point.row];
+        const auto& p = point.base;
         const tf2::Vector3 d = p-laser_in_base;
         const bool self = body.contains(p);
         // Collisions are columns. Test all external returns in the legacy height band
@@ -74,14 +55,15 @@ inline void addLidarSlice(const sensor_msgs::PointCloud2& cloud,
             const int x = col(q.x()), y = row(q.y());
             if (inside(x,y)) {
                 const size_t k = size_t(y)*w+x;
-                if (!self && !measured[k]) {
+                if (accepted && !self && !measured[k]) {
                     extra_hits.push_back(k);
                     measured[k] = true;
                 }
+                // Even an unconfirmed endpoint occludes supplementary clearing.
                 if (!self || (p.z() >= low && p.z() < high)) blocked[k] = true;
             }
         }
-        if (!self && d.length2() >= .05*.05) rays.push_back(d);
+        if (accepted && !self && d.length2() >= .05*.05) rays.push_back(d);
     }
     const double inf = std::numeric_limits<double>::infinity();
     for (const auto& d : rays) {

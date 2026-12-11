@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+#include "candidate_near_filter.hpp"
 #include "lidar_slice.hpp"
 #include "planning_belief.hpp"
 
@@ -48,9 +49,8 @@ public:
     }
 
     bool integrate(const sensor_msgs::LaserScan& scan,const sensor_msgs::LaserScan& raw,
-                   const sensor_msgs::PointCloud2& points,const geometry_msgs::TransformStamped& base,
-                   const geometry_msgs::TransformStamped& laser,const tf2::Transform& base_from_cloud,
-                   const indoor::Bounds& body) {
+                   const geometry_msgs::TransformStamped& base,const geometry_msgs::TransformStamped& laser,
+                   const indoor::Bounds& body,const indoor::CandidateNearFilter& filter) {
         if (scan.header.stamp<=grid.header.stamp) return false;
         const double x=base.transform.translation.x, y=base.transform.translation.y;
         const double yaw=tf2::getYaw(base.transform.rotation), c=std::cos(yaw), sn=std::sin(yaw);
@@ -64,6 +64,9 @@ public:
         }
         octomap::Pointcloud ends;
         for (size_t i=0;i<scan.ranges.size();++i) {
+            // Both legacy scans share this bearing. A rejected return supplies
+            // neither a mark nor a ray to a more distant endpoint.
+            if (filter.withholdBin(i)) continue;
             double r=scan.ranges[i];
             const double angle=scan.angle_min+i*scan.angle_increment;
             // A body-masked return may be replaced by a farther wall on /scan.
@@ -108,7 +111,7 @@ public:
         tf2::fromMsg(base.transform,grid_from_base);
         tf2::fromMsg(laser.transform,grid_from_laser);
         std::vector<size_t> extra_hits;
-        indoor::addLidarSlice(points,base_from_cloud,grid_from_base,
+        indoor::addLidarSlice(filter,grid_from_base,
             grid_from_base.inverse()*grid_from_laser.getOrigin(),body,.50,
             grid,hit,traversed,extra_hits);
         for (const auto k : extra_hits) {
@@ -151,15 +154,15 @@ class ObservedMap {
     message_filters::TimeSynchronizer<sensor_msgs::LaserScan,sensor_msgs::LaserScan,
                                       sensor_msgs::PointCloud2> triple{scan,raw,cloud,8};
     indoor::Bounds body;
+    indoor::CandidateNearFilter filter;
 
     bool updateGrid(ObservationGrid& state,const sensor_msgs::LaserScan& scan,
-                    const sensor_msgs::LaserScan& raw,const sensor_msgs::PointCloud2& points,
-                    const tf2::Transform& base_from_cloud,ros::Duration wait) {
+                    const sensor_msgs::LaserScan& raw,ros::Duration wait) {
         const auto& frame=state.grid.header.frame_id;
         try {
             const auto base=tf.lookupTransform(frame,"base_link",scan.header.stamp,wait);
             const auto laser=tf.lookupTransform(frame,"laser_link",scan.header.stamp,ros::Duration(.02));
-            return state.integrate(scan,raw,points,base,laser,base_from_cloud,body);
+            return state.integrate(scan,raw,base,laser,body,filter);
         } catch (const tf2::TransformException& e) {
             ROS_WARN_THROTTLE(2,"scan-time transform into %s: %s",frame.c_str(),e.what());
             return false;
@@ -174,20 +177,27 @@ class ObservedMap {
             !std::isfinite(s->angle_min) || !std::isfinite(s->angle_increment) || s->angle_increment<=0) return;
         const double age=(ros::Time::now()-s->header.stamp).toSec();
         if (age<0 || age>.45) return;
-        tf2::Transform base_from_cloud;
+        tf2::Transform base_from_cloud,base_from_laser;
         try {
             const auto mount=tf.lookupTransform("base_link",points->header.frame_id,s->header.stamp,ros::Duration(.02));
             tf2::fromMsg(mount.transform,base_from_cloud);
+            const auto optical=tf.lookupTransform("base_link","laser_link",s->header.stamp,ros::Duration(.02));
+            tf2::fromMsg(optical.transform,base_from_laser);
         } catch (const tf2::TransformException& e) {
             ROS_WARN_THROTTLE(2,"scan-time cloud mount: %s",e.what());
             return;
         }
-        if (updateGrid(map,*s,*original,*points,base_from_cloud,ros::Duration(.12))) {
+        if (!filter.compute(*points,base_from_cloud,base_from_laser.getOrigin(),*s,*original)) {
+            ROS_WARN_THROTTLE(2,"Near-field ROR requires synchronized XYZ and scan geometry");
+            return;
+        }
+        ROS_INFO_ONCE("Research navigation ROR active: 0.50 m from laser_link, 0.03 m radius, 3 other neighbors");
+        if (updateGrid(map,*s,*original,ros::Duration(.12))) {
             out.publish(map.grid);
             map_out.publish(map.history);
         }
         // The Guard receives its original map even when the odom transform is unavailable.
-        if (updateGrid(odom,*s,*original,*points,base_from_cloud,ros::Duration(0)))
+        if (updateGrid(odom,*s,*original,ros::Duration(0)))
             odom_out.publish(odom.grid);
     }
 

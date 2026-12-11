@@ -230,8 +230,9 @@ def wait_for_goal_recorder(client):
     wait_until(connected,5)
 
 
-def start_recording(work,launch,check):
+def start_recording(work,launch,check,field):
     bag=work/'navigation.bag'
+    topics=RECORD_TOPICS + (('/livox/lidar',) if field else ())
     node=BAG_PREFIX+str(os.getpid())
     executable=roslib.packages.find_node('rosbag','record')
     if not executable:
@@ -246,12 +247,12 @@ def start_recording(work,launch,check):
             raise RuntimeError(f'录包未正常写完，请检查 {work}/recorder.log')
         print(f'录包已保存 {bag}',flush=True)
 
-    launch('recorder',[executable[0],'__name:='+node.lstrip('/'),'--lz4','-O',bag,*RECORD_TOPICS],finish)
+    launch('recorder',[executable[0],'__name:='+node.lstrip('/'),'--lz4','-O',bag,*topics],finish)
     def ready():
         check()
         subscribers=graph_state()[1]
         if not bag.with_suffix('.bag.active').exists() or any(
-                node not in subscribers.get(topic,[]) for topic in RECORD_TOPICS):
+                node not in subscribers.get(topic,[]) for topic in topics):
             raise RuntimeError(f'等待录包写入及话题订阅：{bag}')
     wait_until(ready,8)
     print(f'正在录包 {bag}',flush=True)
@@ -320,7 +321,7 @@ def run(mode,work,site=None):
                 raise RuntimeError('managed Mux restart Hold marker differs from field environment')
             hold_and_verify(require_estop=False)
         if mode in ('fake','field'):
-            start_recording(work,launch,check)
+            start_recording(work,launch,check,field)
         if field:
             if marker_file().with_name('indoor-research-estop').exists():
                 raise RuntimeError('previous research emergency pending; run restore')
