@@ -4,17 +4,21 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import rosgraph
+import roslib.packages
 import rospy
 from geometry_msgs.msg import TwistStamped
 from slicer_interfaces.msg import UgvStatus, NavigationVelocity
 from slicer_interfaces.srv import Control
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
+from std_srvs.srv import Trigger, TriggerResponse
 import yaml
 
 HERE=Path(__file__).resolve().parent
@@ -31,6 +35,17 @@ MUX='/slicer_velocity_mux'
 BASE_DRIVER='/slicer_base_driver'
 BRIDGE='/indoor_nav2_navigation'
 RESEARCH='/ugv/research'
+END_FIELD=RESEARCH+'/end_field'
+BAG_PREFIX='/slicer_indoor_bag_'
+RECORD_TOPICS = (
+    '/tf', '/tf_static', '/odom', '/odometry/global', '/lio/odom',
+    '/scan', '/scan_raw', '/cloud_registered_body', RESEARCH+'/map', RESEARCH+'/observed',
+    RESEARCH+'/nav2/global_costmap', RESEARCH+'/nav2/local_costmap', RESEARCH+'/nav2/path',
+    RESEARCH+'/field_session', RESEARCH+'/rviz_target', RESEARCH+'/nav2/candidate_velocity', NAV,
+    '/ugv/internal/guard_debug', '/ugv/internal/guard_sweep', BODY, BASE, DRIVER,
+    '/ugv/internal/wheel_odom', '/ugv/internal/mcu_feedback', '/ugv/internal/navigation_status',
+    '/ugv/internal/manual_override', '/cup_nav/emergency_stop',
+) + tuple('/ugv/navigate/'+channel for channel in ('goal','cancel','status','feedback','result'))
 
 
 def runtime():
@@ -125,6 +140,17 @@ def hold_for_exit():
     hold_and_verify(idle_first=False)
 
 
+def end_field():
+    rospy.init_node('slicer_indoor_return',anonymous=True)
+    pubs,_,services=graph_state()
+    owners=pubs.get(RESEARCH+'/field_session',[])
+    if len(owners)!=1 or not owners[0].startswith('/slicer_indoor_supervisor_') or services.get(END_FIELD)!=owners:
+        raise SystemExit('现场尚在预检、交接或退出。可在 field 终端按 Ctrl-C，等待退出后再 restore。')
+    reply=rospy.ServiceProxy(END_FIELD,Trigger)()
+    if not reply.success: raise SystemExit(reply.message)
+    print(reply.message,flush=True)
+
+
 def service(site,action,name):
     subprocess.run([site/'current/run','service',action,name],check=True,timeout=45)
 
@@ -180,16 +206,65 @@ def private_settings(role,settings):
     return ['~'+name+':='+namespace+'/'+name for name in settings]
 
 
-def stop(p):
+def stop(p,timeout=7):
     if p.poll() is not None: return
     try:
         os.killpg(p.pid,signal.SIGINT)
-        try: p.wait(timeout=7)
+        try: p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid,signal.SIGKILL)
             p.wait()
     except ProcessLookupError:
         p.wait()
+
+def wait_for_goal_recorder(client):
+    # wait_for_server checks the action server TCP connection. A newly started
+    # command-line publisher must also connect to rosbag before its first goal.
+    channels=client.action_client
+    def connected():
+        subscribers=graph_state()[1].get('/ugv/navigate/goal',[])
+        if not any(n.startswith(BAG_PREFIX) and channels.pub_goal.impl.has_connection(n)
+                   for n in subscribers):
+            raise RuntimeError('录包尚未连接本次发点客户端')
+    wait_until(connected,5)
+
+
+def start_recording(work,launch,check):
+    bag=work/'navigation.bag'
+    node=BAG_PREFIX+str(os.getpid())
+    executable=roslib.packages.find_node('rosbag','record')
+    if not executable:
+        raise RuntimeError('Noetic rosbag/record unavailable')
+    if shutil.disk_usage(work).free < 1024**3:
+        raise RuntimeError(f'录包目录剩余空间不足 1 GiB：{work}')
+
+    def finish(process):
+        # Allow the native writer to drain its queue and close the bag index.
+        stop(process,timeout=45)
+        if not bag.is_file() or process.returncode != 0:
+            raise RuntimeError(f'录包未正常写完，请检查 {work}/recorder.log')
+        print(f'录包已保存 {bag}',flush=True)
+
+    launch('recorder',[executable[0],'__name:='+node.lstrip('/'),'--lz4','-O',bag,*RECORD_TOPICS],finish)
+    def ready():
+        check()
+        subscribers=graph_state()[1]
+        if not bag.with_suffix('.bag.active').exists() or any(
+                node not in subscribers.get(topic,[]) for topic in RECORD_TOPICS):
+            raise RuntimeError(f'等待录包写入及话题订阅：{bag}')
+    wait_until(ready,8)
+    print(f'正在录包 {bag}',flush=True)
+
+def preview_status(preview):
+    audit=preview/'bridge.jsonl'
+    if audit.exists():
+        for line in reversed(audit.read_text().splitlines()):
+            try: entry=json.loads(line)
+            except ValueError: continue
+            if entry.get('type')=='shadow_summary':
+                return (f"路径 {entry['paths']} 条，Guard 放行 {entry['guard_allowed']}/{entry['nonzero']} 条非零候选。"
+                        f" {entry.get('guard_reasons') or entry['outcome']}")
+    return f'详情见 {preview}/bridge.log'
 
 
 def run(mode,work,site=None):
@@ -197,10 +272,10 @@ def run(mode,work,site=None):
     field=mode=='field'
     with ExitStack() as stack:
         children=[]
-        def launch(name,args):
+        def launch(name,args,on_exit=stop):
             log=stack.enter_context((work/(name+'.log')).open('w'))
             p=subprocess.Popen(['setpriv','--pdeathsig','SIGINT','--',*[str(a) for a in args]],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-            stack.callback(stop,p)
+            stack.callback(on_exit,p)
             children.append((name,p))
             return p
         def check():
@@ -214,10 +289,12 @@ def run(mode,work,site=None):
             # performs the switch. The shell keeps the exclusive indoor lock.
             preview=work/'preflight'
             preview.mkdir()
+            print('正在 Hold 下用真实扫描预检车头前方 0.60 m，等待规划、Guard 和停车反馈。',flush=True)
             probe=launch('preflight',[PY,'-u',HERE/'supervise.py','shadow',preview,site])
             if probe.wait(timeout=125)!=0:
-                raise RuntimeError(f'Hold preview did not clear; official base retained; see {preview}')
+                raise RuntimeError(f'本次预检未放行，正式底盘仍持有控制。{preview_status(preview)}')
             children.remove(('preflight',probe))
+            print('预检通过。'+preview_status(preview),flush=True)
         if mode=='fake':
             if Path('/dev/c30d').exists(): raise RuntimeError('fake requires isolated /dev')
             launch('master',['roscore','-p','11479'])
@@ -253,6 +330,8 @@ def run(mode,work,site=None):
             if field and rospy.get_param(MUX+'/estop_marker','')!=str(marker_file()):
                 raise RuntimeError('managed Mux restart Hold marker differs from field environment')
             hold_and_verify(require_estop=False)
+        if mode in ('fake','field'):
+            start_recording(work,launch,check)
         if field:
             if marker_file().with_name('indoor-research-estop').exists():
                 raise RuntimeError('previous research emergency pending; run restore')
@@ -307,6 +386,11 @@ def run(mode,work,site=None):
             listeners=[rospy.Subscriber(topic,kind,cb,queue_size=5) for topic,kind,cb in [
                 ('/ugv/internal/base_status',UgvStatus,feedback),('/ugv/internal/body_velocity',TwistStamped,body),
                 ('/ugv/internal/nav_velocity',NavigationVelocity,navigation)]]
+        if mode in ('field','fake'):
+            launch('view',[PY,HERE/'rviz_view.py','_motion_ns:='+ns,'_dialog:='+('true' if field else 'false')])
+        if field:
+            launch('rviz',['env','DISABLE_ROS1_EOL_WARNINGS=1','rviz','-d',HERE/'indoor.rviz',
+                           '__name:=slicer_indoor_rviz'])
         bridge=launch('bridge',cmd+redirects)
         if field: stack.callback(hold_for_exit)
         if mode=='shadow':
@@ -326,18 +410,44 @@ def run(mode,work,site=None):
             if audit.exists() and any(json.loads(l).get('type')=='ready' for l in audit.read_text().splitlines() if l.endswith('}')): break
             time.sleep(.20)
         else: raise RuntimeError('native navigation did not become ready')
+        if field:
+            wait_until(lambda: check_interfaces(True,BRIDGE),8)
+            def view_ready():
+                check()
+                pubs,subs,_=graph_state()
+                require_owner(pubs,RESEARCH+'/rviz_markers','/slicer_indoor_view')
+                for topic in (RESEARCH+'/nav2/global_costmap',RESEARCH+'/nav2/local_costmap',RESEARCH+'/nav2/path'):
+                    if '/slicer_indoor_rviz' not in subs.get(topic,[]):
+                        raise RuntimeError('正在等待 RViz 订阅 '+topic)
+            wait_until(view_ready,18)
+            hold_and_verify(require_estop=False)
+        session=rospy.Publisher(RESEARCH+'/field_session',String,latch=True,queue_size=1)
+        session.publish(String(data=str(work)))
+        stack.callback(session.unregister)
         if mode=='fake':
             tester=launch('exercise',[PY,'-u',HERE/'fake.py','exercise',work,bridge.pid])
             return tester.wait(timeout=160)
-        wait_until(lambda: check_interfaces(True,BRIDGE),5)
-        hold_and_verify(require_estop=False)
-        print('Research navigation ready under Hold. Operator controls Release and /ugv/navigate.',flush=True)
-        while not rospy.is_shutdown(): check();time.sleep(.25)
+        ending=threading.Event()
+        def request_end(_):
+            try: hold_for_exit()
+            except (RuntimeError,rospy.ROSException,rospy.ServiceException) as exc:
+                return TriggerResponse(False,'停车尚未确认：'+str(exc))
+            ending.set()
+            return TriggerResponse(True,'Hold 已确认停稳，正在保存录包并恢复正式底盘。')
+        stop_service=rospy.Service(END_FIELD,Trigger,request_end)
+        stack.callback(stop_service.shutdown)
+        print('Research navigation ready under Hold · 车辆已停稳。',flush=True)
+        print('首测请在另一个终端运行 ./point rel 0.65，核对目标后确认。RViz 的 2D Nav Goal 也会先显示确认框。',flush=True)
+        print('停车 ./point hold    状态 ./point status    退出并恢复正式底盘 Ctrl-C',flush=True)
+        while not rospy.is_shutdown() and not ending.wait(.25): check()
     return 0
 
 
 if __name__=='__main__':
     mode=sys.argv[1]
+    if mode=='end_field':
+        end_field()
+        sys.exit(0)
     site=Path(sys.argv[3]) if len(sys.argv)>3 else None
     def interrupted(signum,frame):
         raise KeyboardInterrupt

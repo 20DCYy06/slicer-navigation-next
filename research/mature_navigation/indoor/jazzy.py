@@ -126,7 +126,8 @@ class Endpoint(Node):
         v = max(v,0.)
         scale = min(1., self.motion['max_linear_mps']/max(v,1e-12),
                     self.motion['max_angular_rps']/max(abs(w),1e-12))
-        self.emit('cmd', gen=self.active['gen'], stamp_ns=ts, v=scale*v, w=scale*w)
+        self.emit('cmd', gen=self.active['gen'], stamp_ns=ts, v=scale*v, w=scale*w,
+                  rpp_v=m.twist.linear.x, rpp_w=m.twist.angular.z)
 
     def path(self, m):
         if self.active is self.requested and self.active and stamp(m.header.stamp) >= self.gen_start:

@@ -21,12 +21,28 @@ mkdir -p "$out"
 case "$mode" in
 field|shadow|restore)
     exec 9>"${XDG_RUNTIME_DIR:-/tmp}/slicer-indoor-$(id -u).lock"
-    flock -n 9 || { echo 'An indoor session is already running.' >&2; exit 1; }
+    if ! flock -n 9; then
+        if [[ "$mode" != restore ]]; then echo '研究现场入口已在运行。' >&2; exit 1; fi
+        export ROS_MASTER_URI=http://127.0.0.1:11311
+        /usr/bin/python3 -u "$here/supervise.py" end_field
+        flock -w 100 9 || { echo '仍在等待现场退出，可查看原 field 终端。' >&2; exit 1; }
+    fi
     ;;
 esac
 if [[ "$mode" == restore ]]; then
     export ROS_MASTER_URI=http://127.0.0.1:11311
     exec /usr/bin/python3 -u "$here/supervise.py" restore "$out" "$site"
+fi
+if [[ "$mode" == field ]]; then
+    # Use the vehicle desktop, including when the operator starts field over SSH.
+    export DISPLAY="${SLICER_UI_DISPLAY:-:0}" QT_QPA_PLATFORM=xcb
+    authority="${XDG_RUNTIME_DIR:-/run/user/$EUID}/gdm/Xauthority"
+    if [[ ! -r "$authority" ]]; then authority="$HOME/.Xauthority"; fi
+    export XAUTHORITY="${SLICER_UI_XAUTHORITY:-$authority}"
+    if ! xdpyinfo >/dev/null 2>&1; then
+        echo "无法打开车载屏 $DISPLAY。请确认桌面已登录，再执行 ./run field。" >&2
+        exit 1
+    fi
 fi
 mkdir -p "$here/../build/indoor"
 bin="$here/../build/indoor/observed_map"

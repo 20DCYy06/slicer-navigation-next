@@ -2,9 +2,34 @@
 
 研究入口在 Jetson 的 Noetic 主机上运行。ROS1 继续持有公开动作、定位、急停、Hold 和底盘。Jazzy 在独立网络和设备命名空间内运行原生 Planner Server、Controller Server 和 BT Navigator，仅经子进程管道交换带时间戳的数据。研究入口默认使用本机已解包的 ARM64 Jazzy 环境，可通过 `NAV2_ROOTFS` 指定同一版本的根目录。
 
-## 2026-12-11 现场状态
+## 现场命令
 
-具备进行首次受监督低速室内空场试验的条件，须由现场本次 Hold 预检放行。尚未在真实底盘上交接驱动、发运动目标或验证运动中制动。
+在车端两个终端进入同一目录。
+
+```bash
+cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/research/mature_navigation/indoor
+```
+
+终端一运行 `./run field`。看到“车辆已停稳”后，在终端二操作。程序自动打开研究版 RViz、开始录包，并在发点前显示固定的 map 目标坐标。车体相对坐标单位为米，第一项向前，第二项向左。
+
+| 操作 | 命令 |
+|---|---|
+| 首测空地前向启停 | `./point rel 0.65` |
+| 前方 2 m | `./point rel 2` |
+| 前方 2 m、左侧 1 m | `./point rel 2 1` |
+| 绝对 map 目标 | `./point map X Y`（把 X、Y 换为现场坐标） |
+| 查看状态和本次录包位置 | `./point status` |
+| 取消当前导航目标 | `./point cancel` |
+| Hold 停车 | `./point hold` |
+| 结束并恢复正式底盘 | `./run restore`；也可在终端一按 **Ctrl-C** |
+
+**每次只发一个目标。** 核对确认提示后才会解除 Hold 并发送位置目标。屏上可直接用 **2D Nav Goal** 选点，在弹窗中确认；终端也可用 `./point confirm` 确认最近一次 RViz 选点。后续斜向、绕障和通道测试由操作员根据上一段的运动与停车表现决定。
+
+每次运行都会打印录包路径。录制时为 `navigation.bag.active`，正常退出后为同目录的 `navigation.bag`。现场入口要求正式定位和底盘已运行，正式 navigation 和 vision 服务处于 inactive。Hold 影子预检拒绝时会显示原因，并保留原底盘。开发者可用 `./run fake` 复现假底盘闭环，或用 `./run shadow` 单做静止检查。
+
+## 首次现场交接前的验证记录（2026-12-11）
+
+下表记录交接前的验证。现场是否就绪以及当前停车反馈可用 `./point status` 查询。
 
 | 运行记录 | 结果 |
 |---|---|
@@ -14,23 +39,6 @@
 | `shadow.Nr5oSo0i`，真实 Hold | 3 条路径，46/46 通过。此轮同步点云、TF、扫描和 Guard 原始图保存在 `live_capture/final_sync.bag`。 |
 
 三次影子运行均保持 Hold，真实导航命令数与底盘非零输出数均为零。Guard 在运动中会按新的扫描和反馈重新判断每一条输出。研究追踪实际调用的 Nav2 插件为 Jazzy 1.3.14 的 SmacPlannerLattice 和 RegulatedPurePursuitController。现场交接及恢复流程仅做过隔离核查。归档起步、车尾观测与注入近障的依据见[起步与制动记录](guard.md)。
-
-## 操作
-
-在车端进入研究目录。
-
-```bash
-cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/research/mature_navigation/indoor
-```
-
-| 命令 | 行为 |
-|---|---|
-| `./run fake` | 在私有 ROS master 和模拟设备中，从公开动作发目标，经过研究 Guard、Mux、原有 mock C30D 和模拟里程计闭环停车，同时检查各项中断。 |
-| `./run shadow` | 在车端请求 Hold，确认新鲜停车反馈，用真实 TF 和扫描计算车头前方 0.60 m 的虚拟目标。只记录候选速度、Guard 结果和正式底盘零输出。拒绝或失去 Hold 时返回非零。 |
-| `./run field` | 启动前在当前位置重新做上述影子预检。通过后，在 Hold 下切换研究 Guard/Mux 和同协议驱动。启动时要求正式 master、定位及 base 已运行，正式 navigation 和 vision 服务处于 inactive。前台出现 `Research navigation ready under Hold` 后才进入现场人工确认。 |
-| `./run restore` | 前台 field 已退出时，可显式恢复当前正式版本的 base/Guard 并核验 Hold 与新鲜停车反馈。正常退出 field 也会尝试此恢复；硬中断后使用此入口。 |
-
-在 field 前台就绪后，操作员确认收纳态、现场空闲及接管手段，再在已加载现有 Noetic 工作区的终端调用 `rosservice call /ugv/control/release`。从现有客户端向 `/ugv/navigate` 发送亲自确认的 **map、仅位置目标**。例如在已执行 `rospy.init_node(...)` 的现有客户端中使用 `UgvClient().navigate_map(x_map, y_map, wait=True, timeout=30.)`。启动入口本身不会 Release 或发送实车目标。要停车可调用 `rosservice call /ugv/control/hold`，现有急停和人工接管亦有效。停止前台用 Ctrl-C。原先未启动的正式导航可按需使用 `~/workspace/slicer-navigation-next/current/run service start navigation`。
 
 ## 如何读日志
 

@@ -103,6 +103,8 @@ def exercise(folder, bridge_pid):
     estop=rospy.Publisher('/cup_nav/emergency_stop', Bool, queue_size=1)
     client=actionlib.SimpleActionClient('/ugv/navigate',NavigateToPointAction)
     if not client.wait_for_server(rospy.Duration(55)): raise RuntimeError('no /ugv/navigate')
+    from supervise import wait_for_goal_recorder
+    wait_for_goal_recorder(client)
     wait(lambda:'base' in robot and robot['base'].hold and robot['base'].stopped and positions,8,'initial Hold and measured stop')
     hold=rospy.ServiceProxy('/ugv/control/hold',Control)
     release=rospy.ServiceProxy('/ugv/control/release',Control)

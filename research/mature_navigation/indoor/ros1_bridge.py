@@ -17,7 +17,7 @@ import rospy
 import tf2_ros
 import yaml
 from actionlib_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
 from slicer_interfaces.msg import UgvStatus
 from slicer_navigation.msg import PlannerVelocity
@@ -34,6 +34,7 @@ from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocit
 OBSERVED = '/ugv/research/observed'
 MAPPED = '/ugv/research/map'
 LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
+GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
 
 
 def state_xy(th):
@@ -85,7 +86,11 @@ class Bridge:
         self.buffer = tf2_ros.Buffer()
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.path_pub = rospy.Publisher('/ugv/research/nav2/path', RosPath, queue_size=1)
-        self.local_pub = rospy.Publisher(LOCAL_COSTS, OccupancyGrid, queue_size=1)
+        self.costmap_pubs = {
+            'local': rospy.Publisher(LOCAL_COSTS, OccupancyGrid, queue_size=1),
+            'global': rospy.Publisher(GLOBAL_COSTS, OccupancyGrid, queue_size=1),
+        }
+        self.candidate_pub = rospy.Publisher('/ugv/research/nav2/candidate_velocity', TwistStamped, queue_size=5)
         self.log = (folder/'jazzy.log').open('w')
         self.proc = subprocess.Popen(
             [str(HERE.parent/'nav2_in_image.sh'), str(folder.resolve()), 'python3', '-u',
@@ -259,8 +264,6 @@ class Bridge:
                        velocity=speed),sensor=True)
 
     def native_grid(self, msg):
-        if msg.get('which') != 'local':
-            return
         grid = OccupancyGrid()
         grid.header.frame_id = msg['frame']
         grid.header.stamp = stamp_from_ns(msg['stamp_ns'])
@@ -272,7 +275,7 @@ class Bridge:
         if len(cells) != grid.info.width*grid.info.height:
             raise ValueError('invalid native costmap length')
         grid.data = cells.tolist()
-        self.local_pub.publish(grid)
+        self.costmap_pubs[msg['which']].publish(grid)
 
     def native_warnings(self):
         warnings = {}
@@ -383,6 +386,10 @@ class Bridge:
             nonzero = abs(v)+abs(w) > 1e-6
             self.counts['nonzero'] += int(nonzero)
             gen,target_stamp = self.active,self.target_stamp
+        candidate_speed = TwistStamped()
+        candidate_speed.header.stamp,candidate_speed.header.frame_id = stamp,'base_link'
+        candidate_speed.twist.linear.x,candidate_speed.twist.angular.z = data['rpp_v'], data['rpp_w']
+        self.candidate_pub.publish(candidate_speed)
         if self.shadow:
             start_trace, cruise_trace = GuardTrace(), GuardTrace()
             safe,reason = self.guard.command((v,w),(0.,0.),.05,start_trace)

@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+site=${SLICER_SITE_WORKSPACE:-/home/ugv/workspace/slicer-navigation-next}
+load_ros() { source "$site/current/install/setup.bash"; }
+load_ros
+settings="$HOME/.config/slicer/services/field.env"
+if [[ -f "$settings" ]]; then source "$settings"; fi
+unset ROS_HOSTNAME
+export ROS_IP=${SLICER_ROS_IP:-127.0.0.1} ROS_MASTER_URI=http://127.0.0.1:11311
+exec /usr/bin/python3 -u "$here/point_cli.py" "$@"
