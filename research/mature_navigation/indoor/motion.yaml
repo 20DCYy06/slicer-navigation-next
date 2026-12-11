@@ -1,0 +1,20 @@
+# Shared by the indoor ROS1 Guard/Mux and Nav2. Coordinates are in base_link.
+footprint: [[-0.175, -0.180], [0.105, -0.180], [0.105, 0.180], [-0.175, 0.180]]
+max_linear_mps: 0.12
+max_angular_rps: 0.35
+quantize_c30d_output: true
+use_previous_free: true
+wheel_speed_limit_mps: 0.55
+wheel_turn_arm_m: 0.16
+wheel_turn_slip_m_s: 0.32
+linear_acceleration_mps2: 0.45
+normal_decel_mps2: 0.70
+angular_acceleration_rps2: 1.0
+linear_braking_mps2: 0.45
+guard_reaction_sec: 0.25
+min_navigation_linear_mps: 0.0175
+stop_linear_mps: 0.01
+stop_angular_rps: 0.05
+stop_window_s: 1.0
+stop_freshness_s: 0.5
+stop_timeout_s: 3.0

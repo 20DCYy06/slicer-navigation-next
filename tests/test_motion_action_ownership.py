@@ -55,7 +55,7 @@ class MuxGuardOwnership(unittest.TestCase):
                     return (0., 0.), "HARD_STOP obstacle"
 
                 node.unguarded_authority = None
-                node.guard = SimpleNamespace(motion=Mock(), command=guard_command)
+                node.guard = SimpleNamespace(motion=Mock(), command=guard_command, start_generation=Mock())
                 with patch.object(module.rospy.Time, "now", return_value=rospy.Time.from_sec(10.)), \
                         patch.object(module.time, "monotonic", side_effect=(9.98, 10.)):
                     node.tick()

@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+"""ROS1 navigation owner with a private Nav2 child, or a Hold-only shadow observer."""
+import argparse
+import base64
+from collections import deque
+import json
+import math
+import re
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+import rospy
+import tf2_ros
+import yaml
+from actionlib_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
+from slicer_interfaces.msg import UgvStatus
+from slicer_navigation.msg import PlannerVelocity
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+sys.path.insert(0, str(REPO/'src/slicer_base/src'))
+sys.path.insert(0, str(REPO/'src/slicer_navigation/scripts'))
+from navigate_server import NavigationServer, map_pose, fresh
+from slicer_navigation.arrival_check import yaw_of
+from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocity as executable_body_velocity
+
+
+OBSERVED = '/ugv/research/observed'
+MAPPED = '/ugv/research/map'
+LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
+
+
+def state_xy(th):
+    t = th.transform.translation
+    return [t.x, t.y, yaw_of(th.transform.rotation)]
+
+
+class IndoorServer(NavigationServer):
+    def align_start_heading(self, task, now, base):
+        return True  # Initial motion comes from the selected native controller.
+
+    def watch_tracking(self, task):
+        pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
+
+
+class Bridge:
+    def __init__(self, folder, limits, shadow=False):
+        folder.mkdir(parents=True, exist_ok=True)
+        self.shadow = shadow
+        self.folder = folder
+        self.log_offsets = {}
+        self.limits = limits
+        self.command_callback = None
+        self.audit_lock = threading.Lock()
+        self.audit = (folder/'bridge.jsonl').open('w', buffering=1)
+        self.lock = threading.RLock()
+        self.out = threading.Condition()
+        self.events = deque()
+        self.latest = {}
+        self.closed = False
+        self.operational = False
+        self.gen = 0
+        self.active = self.retiring = self.sent_at = None
+        self.result = (None, '')
+        self.error = ''
+        self.goal_tolerance = (.14, math.pi+.01)
+        self.origin_pose = None
+        self.last_state_ns = self.last_grid_ns = 0
+        self.base = None
+        self.hold_interrupted = False
+        self.first_nonzero = None
+        self.guard_reasons = {}
+        self.native_result = None
+        self.last_map_audit = 0
+        self.first_map = self.last_map = None
+        self.raw_grid = None
+        self.counts = dict(paths=0, commands=0, nonzero=0, guard_allowed=0, guard_blocked=0,
+                           start_blocked=0, cruise_blocked=0)
+        self.buffer = tf2_ros.Buffer()
+        self.listener = tf2_ros.TransformListener(self.buffer)
+        self.path_pub = rospy.Publisher('/ugv/research/nav2/path', RosPath, queue_size=1)
+        self.local_pub = rospy.Publisher(LOCAL_COSTS, OccupancyGrid, queue_size=1)
+        self.log = (folder/'jazzy.log').open('w')
+        self.proc = subprocess.Popen(
+            [str(HERE.parent/'nav2_in_image.sh'), str(folder.resolve()), 'python3', '-u',
+             '/study/indoor/jazzy.py', '--emit-costmaps'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True,
+            bufsize=1, start_new_session=True)
+        self.record(type='startup', worker_pid=self.proc.pid, shadow=shadow, footprint=limits.footprint,
+                    max_v=limits.max_linear_mps,max_w=limits.max_angular_rps)
+        rospy.on_shutdown(self.close)
+        self.inputs = [
+            rospy.Subscriber('/odom', Odometry, self.on_odom, queue_size=1, tcp_nodelay=True),
+            rospy.Subscriber(MAPPED, OccupancyGrid, self.on_grid, queue_size=1, buff_size=4194304),
+            rospy.Subscriber('/ugv/internal/base_status', UgvStatus, self.on_base, queue_size=1)]
+        if shadow:
+            from importlib.util import module_from_spec, spec_from_file_location
+            spec = spec_from_file_location('research_mux_node', REPO/'src/slicer_base/scripts/velocity_mux.py')
+            module = module_from_spec(spec)
+            spec.loader.exec_module(module)
+            rospy.set_param('~costmap_topic', OBSERVED)
+            rospy.set_param('~lio_topic', '/lio/odom')
+            rospy.set_param('~grid_freshness_s', .25)
+            self.guard = module.Guard(limits,trace_previous=True)
+        threading.Thread(target=self.write_loop, daemon=True).start()
+        threading.Thread(target=self.read_loop, daemon=True).start()
+
+    def record(self, **fields):
+        with self.audit_lock:
+            self.audit.write(json.dumps(dict(wall=time.time(), **fields), allow_nan=False)+'\n')
+
+    def send(self, msg, sensor=False):
+        with self.out:
+            if self.closed:
+                return
+            if sensor:
+                self.latest[msg['type']] = msg
+            else:
+                self.events.append(msg)
+            self.out.notify()
+
+    def write_loop(self):
+        try:
+            while True:
+                with self.out:
+                    self.out.wait_for(lambda: self.events or self.latest or self.closed)
+                    if self.closed:
+                        break
+                    batch = list(self.events) + list(self.latest.values())
+                    self.events.clear()
+                    self.latest.clear()
+                for item in batch:
+                    self.proc.stdin.write(json.dumps(item, separators=(',', ':'), allow_nan=False)+'\n')
+                self.proc.stdin.flush()
+        except (BrokenPipeError, OSError, ValueError) as exc:
+            self.fail(str(exc))
+
+    def read_loop(self):
+        try:
+            for line in self.proc.stdout:
+                msg = json.loads(line)
+                kind = msg['type']
+                if kind == 'grid':
+                    self.native_grid(msg)
+                elif kind == 'ready':
+                    self.record(type='ready')
+                    with self.lock:
+                        self.operational = True
+                elif kind == 'fault':
+                    self.fail(msg['detail'])
+                elif kind == 'result':
+                    self.record(**msg)
+                    with self.lock:
+                        if self.retiring == msg['gen']:
+                            self.retiring = None
+                        if self.active == msg['gen']:
+                            self.native_result = msg
+                            code = {'succeeded':GoalStatus.SUCCEEDED,'canceled':GoalStatus.PREEMPTED,
+                                    'failed':GoalStatus.ABORTED}[msg['status']]
+                            self.result = code, msg['detail']
+                elif kind == 'cmd':
+                    self.command(msg)
+                elif kind == 'path':
+                    self.path(msg)
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            self.fail(str(exc))
+        finally:
+            self.fail('private Nav2 child disconnected')
+
+    def fail(self, detail):
+        with self.lock:
+            if self.closed or self.error:
+                return
+            self.error = detail
+            self.operational = False
+            self.result = GoalStatus.ABORTED, detail
+            self.record(type='fault', detail=detail)
+        rospy.logerr('Indoor navigation backend: %s', detail)
+
+    def close(self):
+        with self.out:
+            if self.closed:
+                return
+            self.closed = True
+            self.out.notify_all()
+        # The vehicle owner and Mux independently expire this source on shutdown.
+        # Signal the namespace wrapper; --die-with-parent tears down its children.
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.log.close()
+
+    def on_grid(self, msg):
+        i = msg.info
+        if (msg.header.frame_id != 'map' or not fresh(msg.header.stamp, 1.5)
+                or abs(i.resolution-.05)>1e-6 or i.width*i.height != len(msg.data) or not msg.data):
+            return
+        data = np.asarray(msg.data, dtype=np.int8)
+        if not np.all((data == -1) | (data == 0) | (data == 100)):
+            return
+        stamp = msg.header.stamp.to_nsec()
+        with self.lock:
+            if stamp <= self.last_grid_ns:
+                return
+            self.last_grid_ns = stamp
+            if self.shadow:
+                origin = i.origin.position
+                self.raw_grid = (data, i.width, i.height, i.resolution, origin.x, origin.y)
+                if stamp-self.last_map_audit >= 1_000_000_000:
+                    known = int(np.count_nonzero(data >= 0))
+                    blocked = int(np.count_nonzero(data == 100))
+                    m = dict(stamp_ns=stamp,w=i.width,h=i.height,origin_xy=[origin.x,origin.y],
+                             resolution=i.resolution,known=known,occupied=blocked,
+                             unknown=len(data)-known,known_fraction=known/len(data),
+                             free_fraction=(known-blocked)/len(data),occupied_fraction=blocked/len(data))
+                    self.first_map = self.first_map or m
+                    self.last_map = m
+                    self.record(type='observed',net_known_cells=known-self.first_map['known'],**m)
+                    self.last_map_audit = stamp
+        self.send(dict(type='grid', stamp_ns=stamp, frame='map', resolution=i.resolution,
+                       w=i.width,h=i.height,origin=[i.origin.position.x,i.origin.position.y,
+                                                    yaw_of(i.origin.orientation)],
+                       data=base64.b64encode(data.tobytes()).decode('ascii')), sensor=True)
+
+    def on_odom(self, msg):
+        stamp = msg.header.stamp
+        if msg.header.frame_id != 'odom' or msg.child_frame_id != 'base_link' or not fresh(stamp, .45):
+            return
+        try:
+            map_odom = state_xy(self.buffer.lookup_transform('map','odom',stamp,rospy.Duration(.08)))
+            odom_base = state_xy(self.buffer.lookup_transform('odom','base_link',stamp,rospy.Duration(.08)))
+        except tf2_ros.TransformException:
+            return
+        v = msg.twist.twist
+        speed = [v.linear.x,v.angular.z]
+        if not all(map(math.isfinite, map_odom+odom_base+speed)):
+            return
+        x,y,a = map_odom
+        bx,by,ba = odom_base
+        with self.lock:
+            if stamp.to_nsec() <= self.last_state_ns:
+                return
+            self.origin_pose = x+bx*math.cos(a)-by*math.sin(a), y+bx*math.sin(a)+by*math.cos(a), a+ba
+            if self.last_state_ns == 0:
+                self.record(type='first_state',stamp_ns=stamp.to_nsec(),map_odom=map_odom,
+                            odom_base=odom_base,velocity=speed)
+            self.last_state_ns = stamp.to_nsec()
+        self.send(dict(type='state', stamp_ns=stamp.to_nsec(), map_odom=map_odom, odom_base=odom_base,
+                       velocity=speed),sensor=True)
+
+    def native_grid(self, msg):
+        if msg.get('which') != 'local':
+            return
+        grid = OccupancyGrid()
+        grid.header.frame_id = msg['frame']
+        grid.header.stamp = stamp_from_ns(msg['stamp_ns'])
+        grid.info.width,grid.info.height,grid.info.resolution = msg['w'],msg['h'],msg['resolution']
+        x,y,a = msg['origin']
+        grid.info.origin.position.x,grid.info.origin.position.y = x,y
+        grid.info.origin.orientation.z,grid.info.origin.orientation.w = math.sin(a/2),math.cos(a/2)
+        cells = np.frombuffer(base64.b64decode(msg['data'],validate=True), np.int8)
+        if len(cells) != grid.info.width*grid.info.height:
+            raise ValueError('invalid native costmap length')
+        grid.data = cells.tolist()
+        self.local_pub.publish(grid)
+
+    def native_warnings(self):
+        warnings = {}
+        for role,offset in self.log_offsets.items():
+            log = self.folder/(role+'.log')
+            if not log.exists():
+                continue
+            with log.open('rb') as stream:
+                stream.seek(max(offset, log.stat().st_size - 65536))
+                lines = stream.read().decode(errors='replace').splitlines()
+            messages = [re.sub(r'\x1b\[[0-9;]*m','',s) for s in lines
+                        if any(mark in s for mark in ('[WARN]', '[ERROR]', '[FATAL]'))]
+            if messages:
+                warnings[role] = messages[-5:]
+        return warnings
+
+    def on_base(self, msg):
+        with self.lock:
+            self.base = msg
+            if self.shadow and self.active is not None and not self.held():
+                self.hold_interrupted = True
+                self.cancel()
+
+    def held(self):
+        b = self.base
+        return bool(b and b.hold and b.base_online and b.stopped and b.stop_valid
+                    and b.velocity_valid and not b.manual_override and not b.estop
+                    and not b.nav_goal_id and b.active_velocity_source == 'zero'
+                    and fresh(b.velocity.header.stamp,.5) and fresh(b.header.stamp,.5))
+
+    def inputs_fresh(self):
+        now = rospy.Time.now().to_nsec()
+        return (0 <= now-self.last_state_ns <= 450_000_000 and
+                0 <= now-self.last_grid_ns <= 750_000_000)
+
+    def ready(self):
+        with self.lock:
+            return bool(self.operational and not self.error and self.inputs_fresh()
+                        and self.retiring is None and (not self.shadow or self.held()))
+
+    def configure(self, xy, yaw):
+        with self.lock:
+            self.goal_tolerance = xy,yaw
+
+    def start(self, target):
+        with self.lock:
+            if not self.ready():
+                raise RuntimeError('Nav2 or fresh observations unavailable')
+            self.gen += 1
+            self.active = self.gen
+            if self.shadow:
+                self.guard.start_generation(self.gen)
+            self.sent_at = rospy.Time.now()
+            self.target_stamp = target.header.stamp
+            xy,yaw_tol = self.goal_tolerance
+            has_yaw = yaw_tol <= math.pi
+            yaw = yaw_of(target.pose.orientation)
+            p = target.pose.position
+            if not has_yaw and self.origin_pose is not None:
+                x,y,_ = self.origin_pose
+                yaw = math.atan2(p.y-y,p.x-x)
+            self.result = GoalStatus.ACTIVE, ''
+            event = dict(type='goal', gen=self.active, x=p.x,y=p.y, yaw=yaw,has_yaw=has_yaw,
+                         xy_tol=xy,yaw_tol=yaw_tol)
+            if self.shadow and self.raw_grid is not None:
+                for role in ('planner_server','controller_server','bt_navigator'):
+                    log = self.folder/(role+'.log')
+                    self.log_offsets[role] = log.stat().st_size if log.exists() else 0
+                cells,width,height,r,ox,oy = self.raw_grid
+                ix,iy = math.floor((p.x-ox)/r), math.floor((p.y-oy)/r)
+                value = int(cells[iy*width+ix]) if 0<=ix<width and 0<=iy<height else None
+                self.record(type='shadow_target',gen=self.active, pose=self.origin_pose, goal_xy=[p.x,p.y],
+                            occupancy=value,grid_stamp_ns=self.last_grid_ns)
+            self.record(**event)
+            self.send(event)
+
+    def state(self):
+        with self.lock:
+            if self.error or not self.inputs_fresh():
+                return GoalStatus.ABORTED,self.error or 'stale TF odometry or observed grid'
+            return self.result
+
+    def cancel(self):
+        with self.lock:
+            if self.active is not None:
+                gen = self.active
+                self.active = None
+                if self.result[0] == GoalStatus.ACTIVE:
+                    self.retiring = gen
+                self.send(dict(type='cancel',gen=gen))
+                self.record(type='cancel',gen=gen)
+            self.sent_at = None
+
+    def command(self, data):
+        stamp = stamp_from_ns(data['stamp_ns'])
+        v,w = data['v'],data['w']
+        with self.lock:
+            if (self.active != data['gen'] or self.result[0] != GoalStatus.ACTIVE or not self.ready()
+                    or not fresh(stamp,.20) or not self.sent_at or stamp <= self.sent_at):
+                return
+            if (not all(map(math.isfinite,(v,w))) or v < -1e-8 or v > self.limits.max_linear_mps+1e-8
+                    or abs(w) > self.limits.max_angular_rps+1e-8):
+                self.fail('native command violates first-test velocity envelope')
+                return
+            raw_v,raw_w = v,w
+            v,w = executable_body_velocity(v,w)
+            self.counts['commands'] += 1
+            nonzero = abs(v)+abs(w) > 1e-6
+            self.counts['nonzero'] += int(nonzero)
+            gen,target_stamp = self.active,self.target_stamp
+        if self.shadow:
+            start_trace, cruise_trace = GuardTrace(), GuardTrace()
+            safe,reason = self.guard.command((v,w),(0.,0.),.05,start_trace)
+            # Wheels remain stopped in shadow. Check both the first executable
+            # step and the stopping envelope if this request were already in flight.
+            cruise,cruise_reason = self.guard.command((v,w),(v,w),.05,cruise_trace)
+            start_reason = reason or ('zero_guard_output' if nonzero and safe == (0.,0.) else '')
+            reason = start_reason or cruise_reason
+            candidate = dict(gen=gen,raw_v=raw_v,raw_w=raw_w,v=v,w=w,stamp_ns=data['stamp_ns'],
+                             guard_v=safe[0],guard_w=safe[1],start_reason=start_reason,
+                             cruise_v=cruise[0],cruise_w=cruise[1],cruise_reason=cruise_reason,
+                             guard_reason=reason)
+            for stage,trace in (('start',start_trace),('cruise',cruise_trace)):
+                if trace.trigger:
+                    candidate[stage+'_collision'] = dict(cell=trace.collision_cell,
+                        grid_stamp_ns=trace.grid_stamp.to_nsec(),motion=trace.trigger,
+                        twist=trace.checks[trace.trigger].twist,prior_free=trace.prior_free)
+            if nonzero:
+                self.counts['start_blocked'] += int(bool(start_reason))
+                self.counts['cruise_blocked'] += int(bool(cruise_reason))
+                self.counts['guard_blocked' if reason else 'guard_allowed'] += 1
+                if self.first_nonzero is None:
+                    self.first_nonzero = candidate
+                if reason:
+                    self.guard_reasons[reason] = self.guard_reasons.get(reason,0) + 1
+            self.record(type='shadow_cmd',**candidate)
+        else:
+            cmd = PlannerVelocity()
+            cmd.header.stamp,cmd.header.frame_id = stamp,'base_link'
+            cmd.target_stamp = target_stamp
+            cmd.twist.linear.x,cmd.twist.angular.z = v,w
+            if self.command_callback:
+                self.command_callback(cmd)
+            self.record(**dict(data,raw_v=raw_v,raw_w=raw_w,v=v,w=w))
+
+    def path(self, msg):
+        with self.lock:
+            if self.active != msg['gen']:
+                return
+        path = RosPath()
+        path.header.stamp,path.header.frame_id = stamp_from_ns(msg['stamp_ns']),msg['frame']
+        for x,y,yaw in msg['points']:
+            p = PoseStamped()
+            p.header = path.header
+            p.pose.position.x,p.pose.position.y = x,y
+            p.pose.orientation.z,p.pose.orientation.w = math.sin(yaw/2),math.cos(yaw/2)
+            path.poses.append(p)
+        if path.poses:
+            self.counts['paths'] += 1
+        self.path_pub.publish(path)
+        self.record(**msg)
+
+
+def stamp_from_ns(value):
+    return rospy.Time(int(value)//10**9,int(value)%10**9)
+
+
+def run_shadow(bridge, seconds, distance):
+    end = time.monotonic()+seconds
+    sent = False
+    held_during_observation = True
+    first_candidate_at = None
+    sample_complete = False
+    while not rospy.is_shutdown() and time.monotonic() < end and not bridge.error:
+        if sent and (bridge.hold_interrupted or not bridge.held()):
+            held_during_observation = False
+            break
+        # A held chassis must never advance. Inspect three seconds of controller
+        # proposals rather than waiting for the native progress checker to abort.
+        if bridge.counts['nonzero']:
+            if first_candidate_at is None:
+                first_candidate_at = time.monotonic()
+            elif time.monotonic()-first_candidate_at >= 3. and bridge.counts['nonzero'] >= 10:
+                sample_complete = True
+                break
+        if not sent and bridge.ready():
+            x,y,a = bridge.origin_pose
+            target = map_pose(x+distance*math.cos(a),y+distance*math.sin(a),a)
+            target.header.stamp = rospy.Time.now()
+            bridge.start(target)
+            sent = True
+        time.sleep(.05)
+    held_during_observation = held_during_observation and not bridge.hold_interrupted and bridge.held()
+    bridge.cancel()
+    if bridge.error:
+        outcome = 'native_backend_fault'
+    elif sent and (not held_during_observation or bridge.hold_interrupted):
+        outcome = 'hold_lost'
+    elif not bridge.last_state_ns or not bridge.last_grid_ns or not bridge.inputs_fresh():
+        outcome = 'missing_or_stale_tf_odom_or_observations'
+    elif not sent:
+        outcome = 'no_verified_hold_or_native_readiness'
+    elif bridge.native_result and bridge.native_result['status'] == 'failed':
+        outcome = 'native_failed_after_plan' if bridge.counts['paths'] else 'native_failed_before_plan'
+    elif not bridge.counts['paths']:
+        outcome = 'no_native_path_in_window'
+    elif not bridge.counts['nonzero']:
+        outcome = 'no_nonzero_native_command'
+    elif bridge.counts['guard_blocked']:
+        outcome = 'guard_rejected_candidate'
+    elif not sample_complete:
+        outcome = 'insufficient_continuous_candidate_window'
+    else:
+        outcome = 'path_and_nonzero_guard_passed'
+    summary = dict(bridge.counts, goal_sent=sent, hold_continuous=held_during_observation and sent,
+                   sample_complete=sample_complete,
+                   outcome=outcome, native_result=bridge.native_result, native_warnings=bridge.native_warnings(),
+                   first_nonzero=bridge.first_nonzero,
+                   guard_reasons=bridge.guard_reasons,first_map=bridge.first_map,last_map=bridge.last_map,
+                   worker_ready=bridge.operational, fault=bridge.error,
+                   last_state_ns=bridge.last_state_ns,last_grid_ns=bridge.last_grid_ns)
+    bridge.record(type='shadow_summary', **summary)
+    print(json.dumps(summary),flush=True)
+    return 0 if outcome == 'path_and_nonzero_guard_passed' else 2
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run-dir',type=Path,required=True)
+    parser.add_argument('--shadow',action='store_true')
+    parser.add_argument('--duration',type=float,default=50.)
+    parser.add_argument('--distance',type=float,default=.6)
+    args = parser.parse_args(rospy.myargv()[1:])
+    rospy.init_node('indoor_nav2_shadow' if args.shadow else 'indoor_nav2_navigation')
+    key = '/ugv/research/motion' if args.shadow else '/ugv/motion'
+    limits = MotionLimits(rospy.get_param(key))
+    profile = MotionLimits(yaml.safe_load((HERE/'motion.yaml').read_text()))
+    if (limits.footprint != profile.footprint or limits.max_linear_mps != profile.max_linear_mps
+            or limits.max_angular_rps != profile.max_angular_rps):
+        raise RuntimeError(f'{key} disagrees with the indoor footprint or low-speed caps')
+    bridge = Bridge(args.run_dir,limits,args.shadow)
+    try:
+        if args.shadow:
+            return run_shadow(bridge,args.duration,args.distance)
+        # Advertise the public action after the cold lattice configuration and first sensor map.
+        while not rospy.is_shutdown() and not bridge.ready():
+            if bridge.error:
+                raise RuntimeError(bridge.error)
+            time.sleep(.05)
+        if rospy.is_shutdown():
+            return 0
+        server = IndoorServer(backend=bridge, global_grid_topic=MAPPED, local_grid_topic=LOCAL_COSTS)
+        server.run()
+    finally:
+        bridge.close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

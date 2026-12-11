@@ -10,8 +10,15 @@ from typing import Callable
 from .velocity_mux import ZERO
 
 
+def c30d_body_velocity(v, w):
+    """Return the metric twist equivalent to the C30D 0x16 body-speed payload."""
+    return round(v * 1000) / 1000., round(w * 1000) / 1000.
+
+
 class MotionLimits:
     def __init__(self, settings):
+        self.quantize_c30d_output = settings.get("quantize_c30d_output", False)
+        self.use_previous_free = settings.get("use_previous_free", False)
         names = ("max_linear_mps", "max_angular_rps", "linear_acceleration_mps2",
                  "angular_acceleration_rps2", "linear_braking_mps2")
         for name in names:
@@ -51,6 +58,10 @@ class MotionLimits:
                 max(-self.max_angular_rps, min(self.max_angular_rps, angular)))
 
     def output(self, command, previous, dt):
+        ramp = self._ramp(command, previous, dt)
+        return c30d_body_velocity(*ramp) if self.quantize_c30d_output else ramp
+
+    def _ramp(self, command, previous, dt):
         linear, angular = self.clip(command)
         # Ramp to zero before reversing, then apply the acceleration limit.
         if previous[0] * linear < 0.:
@@ -114,6 +125,8 @@ class GuardTrace:
     grid_stamp: object = None
     elapsed_ms: float = math.nan
     phase: str = "skipped"
+    collision_cell: tuple = ()
+    prior_free: dict = None
 
 
 class MotionGuard:
@@ -133,6 +146,8 @@ class MotionGuard:
             return ZERO, ""
         if grid is None or grid_stamp is None or pose is None or observed is None:
             return self.sensor_stale("Guard requires fresh local costmap, base TF and LIO")
+        if trace is not None:
+            grid = dict(grid, trace=trace)
 
         output = self.limits.output(requested, previous, dt)
         sent = previous[0], 0., previous[1]
@@ -152,7 +167,7 @@ class MotionGuard:
             if stop.cause:
                 if trace is not None:
                     trace.trigger = name
-                return self._hard_stop(stop.distance_m, f"CLOSE_OBSTACLE {name} braking sweep")
+                return self._hard_stop(stop.distance_m, f"CLOSE_OBSTACLE {name} braking sweep: {stop.cause}")
         return output, ""
 
 
@@ -169,29 +184,161 @@ def intersect(a, b):
     return True
 
 
-def _footprint_blockage(pose, footprint, grid, threshold, unknown, outside_is_blocked=True):
-    """The grid uses a planar origin (x, y, yaw) and row-major occupancy data."""
+def _grid_footprint(pose, footprint, grid):
     x, y, yaw = pose
     ox, oy, oa = grid['origin']
     ca, sa = math.cos(oa), math.sin(oa)
-    c, s = math.cos(yaw), math.sin(yaw)
-    polygon = []
-    for px, py in footprint:
-        wx, wy = x + c * px - s * py - ox, y + s * px + c * py - oy
-        polygon.append(((ca * wx + sa * wy) / grid['resolution'],
-                        (-sa * wx + ca * wy) / grid['resolution']))
-    x0, x1 = math.floor(min(p[0] for p in polygon)), math.floor(max(p[0] for p in polygon))
-    y0, y1 = math.floor(min(p[1] for p in polygon)), math.floor(max(p[1] for p in polygon))
-    if outside_is_blocked and (x0 < 0 or y0 < 0 or x1 >= grid['width'] or y1 >= grid['height']):
+    scale = 1. / grid['resolution']
+    gx, gy = (ca*(x-ox) + sa*(y-oy))*scale, (-sa*(x-ox) + ca*(y-oy))*scale
+    c, s = math.cos(yaw-oa)*scale, math.sin(yaw-oa)*scale
+    return [(gx + c*px - s*py, gy + s*px + c*py) for px, py in footprint]
+
+
+def _cross(a, b, p):
+    return (b[0]-a[0]) * (p[1]-a[1]) - (b[1]-a[1]) * (p[0]-a[0])
+
+
+def _hull(points):
+    """Counterclockwise convex hull of the corner tangent enclosures."""
+    vertices = sorted(set(points))
+    def half(sequence):
+        chain = []
+        for p in sequence:
+            while len(chain) >= 2 and _cross(chain[-2], chain[-1], p) <= 0.:
+                chain.pop()
+            chain.append(p)
+        return chain[:-1]
+    return half(vertices) + half(reversed(vertices))
+
+
+class RecentFreeCells:
+    """Read-only, local one-scan evidence for cells actually queried by the sweep."""
+    def __init__(self, current, previous, laser_xy, previous_pose, footprint):
+        self.current = current
+        self.previous = previous['data']
+        self.laser = _grid_footprint((*laser_xy, 0.), [(0., 0.)], current)[0]
+        self.radius_sq = (.50 / current['resolution']) ** 2
+        self.old_body = _grid_footprint(previous_pose, footprint, current)
+        if _cross(*self.old_body[:3]) < 0:
+            self.old_body.reverse()
+        self.cache = {}
+        self.used = False
+
+    def __getitem__(self, k):
+        value = self.current['data'][k]
+        if value >= 0 or self.previous[k] != 0:
+            return value
+        if self.reason(k) == 'eligible':
+            self.used = True
+            return 0
+        return value
+
+    def reason(self, k):
+        if self.current['data'][k] >= 0:
+            return 'current_observed'
+        if self.previous[k] != 0:
+            return 'previous_unknown' if self.previous[k] < 0 else 'previous_not_free'
+        if k not in self.cache:
+            self.cache[k] = self._visibility_reason(k)
+        return self.cache[k]
+
+    def _visibility_reason(self, k):
+        width = self.current['width']
+        x, y = k % width, k // width
+        cell = [(x,y), (x+1,y), (x+1,y+1), (x,y+1)]
+        lx, ly = self.laser
+        if any((a-lx)**2 + (b-ly)**2 > self.radius_sq for a,b in cell):
+            return 'outside_near_range'
+        if all(_cross(self.old_body[i-1], edge, vertex) >= -1e-10
+               for i, edge in enumerate(self.old_body) for vertex in cell):
+            return 'previous_body_interior'
+        # Include both edges of the viewing cone: an occupied cell touching
+        # any part of the view prevents reusing the old observation.
+        cone = _hull([self.laser] + cell)
+        return 'current_occlusion' if _grid_blockage(cone, self.current, 100, False) else 'eligible'
+
+
+def _outside_edge(polygon, a, b):
+    """Clip to the exterior half-plane of one counterclockwise body edge."""
+    # Both the input and the cut are in grid-cell units. The tolerance only
+    # suppresses roundoff when a shared edge is represented two ways.
+    distances = [-_cross(a, b, p) for p in polygon]
+    if max(distances) <= 1e-10:
+        return []
+    result = []
+    for i, p in enumerate(polygon):
+        previous, current = distances[i-1], distances[i]
+        q = polygon[i-1]
+        if (current > 0.) != (previous > 0.):
+            fraction = previous / (previous - current)
+            result.append((q[0] + fraction*(p[0]-q[0]), q[1] + fraction*(p[1]-q[1])))
+        if current > 0.:
+            result.append(p)
+    return result
+
+
+def _grid_blockage(polygon, grid, threshold, unknown, outside_is_blocked=True, original=None):
+    """Occupied cells block the entire body, unknown cells block newly swept area."""
+    xmin, xmax = min(x for x, _ in polygon), max(x for x, _ in polygon)
+    ymin, ymax = min(y for _, y in polygon), max(y for _, y in polygon)
+    w, h = grid['width'], grid['height']
+    if outside_is_blocked and (xmin < 0 or ymin < 0 or xmax >= w or ymax >= h):
         return "out_of_bounds"
-    for iy in range(max(y0, 0), min(y1 + 1, grid['height'])):
-        for ix in range(max(x0, 0), min(x1 + 1, grid['width'])):
-            value = grid['data'][iy * grid['width'] + ix]
-            if value >= threshold or (value < 0 and unknown):
-                cell = [(ix, iy), (ix + 1, iy), (ix + 1, iy + 1), (ix, iy + 1)]
+    # A cell whose right/top edge touches a minimum bound counts as contact.
+    x0, x1 = max(math.ceil(xmin)-1, 0), min(math.floor(xmax), w-1)
+    y0, y1 = max(math.ceil(ymin)-1, 0), min(math.floor(ymax), h-1)
+    caps = None
+    for iy in range(y0, y1+1):
+        for ix in range(x0, x1+1):
+            value = grid['data'][iy*w + ix]
+            if value < threshold and (not unknown or value >= 0):
+                continue
+            cell = [(ix, iy), (ix+1, iy), (ix+1, iy+1), (ix, iy+1)]
+            if value >= threshold or original is None:
                 if intersect(polygon, cell):
+                    if grid.get("trace") is not None:
+                        grid["trace"].collision_cell = (ix, iy, value)
                     return "occupied" if value >= threshold else "unknown"
+                continue
+            if caps is None:
+                pieces = (_outside_edge(polygon, original[i-1], a) for i, a in enumerate(original))
+                caps = [_cell_overlap_test(piece) for piece in pieces if piece]
+            for overlaps in caps:
+                if overlaps(ix, iy):
+                    if grid.get("trace") is not None:
+                        grid["trace"].collision_cell = (ix, iy, value)
+                    return "unknown"
     return ""
+
+
+def _cell_overlap_test(polygon):
+    # A cell newly enters unknown space only if the interiors overlap.
+    # Precompute vertex projections once for all map cells under this cap.
+    tol = 1e-10
+    xmin = min(p[0] for p in polygon)
+    xmax = max(p[0] for p in polygon)
+    ymin = min(p[1] for p in polygon)
+    ymax = max(p[1] for p in polygon)
+    normals = []
+    for i, b in enumerate(polygon):
+        a = polygon[i-1]
+        nx, ny = a[1]-b[1], b[0]-a[0]
+        if nx or ny:
+            # Maximum cell projection = n·(x,y) + max(0,nx) + max(0,ny).
+            cut = nx*a[0] + ny*a[1] - max(0.,nx) - max(0.,ny)
+            normals.append((nx, ny, cut + tol*math.hypot(nx, ny)))
+
+    def overlaps(x, y):
+        if xmax <= x+tol or xmin >= x+1-tol or ymax <= y+tol or ymin >= y+1-tol:
+            return False
+        return all(nx*x + ny*y > cut for nx, ny, cut in normals)
+
+    return overlaps
+
+
+def _footprint_blockage(pose, footprint, grid, threshold, unknown, outside_is_blocked=True):
+    return _grid_blockage(_grid_footprint(pose, footprint, grid), grid, threshold, unknown,
+                          outside_is_blocked)
 
 
 def footprint_clear(pose, footprint, grid, threshold=100, unknown=True, outside_is_blocked=True):
@@ -277,7 +424,7 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     def pose_at(t):
         return sample_at(t)[0]
 
-    collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps)
+    collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps, current_body_known=True)
     distance = math.inf if collision is None else sample_at(collision)[1]
     budget = samples[-1][1]
     turns = angular or entry[2]
@@ -286,21 +433,46 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     return SweepTrace(motion, twist, distance, budget, cause, horizon, pose_at, end)
 
 
-def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, unknown=True):
-    def blockage(t):
-        return _footprint_blockage(pose_at(t), footprint, grid, threshold, unknown)
+def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, unknown=True,
+                     current_body_known=False):
+    start = pose_at(0.)
+    initial = _grid_footprint(start, footprint, grid)
+    if _cross(initial[0], initial[1], initial[2]) < 0:
+        footprint = tuple(reversed(footprint))
+        initial.reverse()
 
-    cause = blockage(0.)
+    def blockage(begin, end):
+        before, after = pose_at(begin), pose_at(end)
+        first = _grid_footprint(before, footprint, grid)
+        last = _grid_footprint(after, footprint, grid)
+        turn = after[2] - before[2]
+        # Each integrated SE(2) segment has a shared instantaneous center.
+        # Both tangents plus the chord enclose each corner arc (< pi).
+        if abs(turn) > math.pi/2:
+            mid = (begin+end)*.5
+            return blockage(begin, mid) or blockage(mid, end)
+        tangents = []
+        if turn:
+            k = .5 * math.tan(turn/2)
+            for a, b in zip(first, last):
+                tangents.append(((a[0]+b[0])*.5 + k*(b[1]-a[1]),
+                                 (a[1]+b[1])*.5 - k*(b[0]-a[0])))
+        swept = _hull(first + last + tangents)
+        return _grid_blockage(swept, grid, threshold, unknown, original=initial if current_body_known else None)
+
+    cause = _grid_blockage(initial, grid, threshold, unknown and not current_body_known)
     if cause:
         return 0., cause, 0.
+    if horizon == 0.:
+        return None, "", 0.
     previous = 0.
     for step in range(1, steps + 1):
         t = horizon * step / steps
-        cause = blockage(t)
+        cause = blockage(previous, t)
         if cause:
             for _ in range(7):
                 middle = (previous + t) / 2
-                earlier_cause = blockage(middle)
+                earlier_cause = blockage(previous, middle)
                 if earlier_cause:
                     t = middle
                     cause = earlier_cause

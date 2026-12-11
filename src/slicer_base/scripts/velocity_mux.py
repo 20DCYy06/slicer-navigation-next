@@ -17,7 +17,7 @@ import yaml
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import Control, ControlResponse, NavigationAuthority, NavigationAuthorityResponse
 from slicer_base.guard_debug import GuardDebug
-from slicer_base.motion_guard import MotionGuard, MotionLimits, body_twist_between
+from slicer_base.motion_guard import MotionGuard, MotionLimits, RecentFreeCells, body_twist_between
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
@@ -37,12 +37,20 @@ def is_latched(message):
 
 
 class Guard:
-    def __init__(self, limits):
+    def __init__(self, limits, trace_previous=False):
         self.motion = MotionGuard(limits)
         self.buffer = tf2_ros.Buffer()
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.lock = Lock()
         self.grid = None
+        self.previous = None
+        self.trace_previous = trace_previous
+        self.previous_diagnostic = ('no_previous_observation', None)
+        self.generation = None
+        self.generation_start = None
+        self.grid_freshness_s = float(rospy.get_param("~grid_freshness_s", 1.5))
+        if not isfinite(self.grid_freshness_s) or self.grid_freshness_s <= 0:
+            raise ValueError("grid_freshness_s must be finite and positive")
         self.lio = None
         self.clock_stamp = None
         self.grid_sub = rospy.Subscriber(rospy.get_param("~costmap_topic"), OccupancyGrid, self.costmap, queue_size=1)
@@ -51,9 +59,20 @@ class Guard:
     def sample_clock(self):
         now, stamp = time.monotonic(), rospy.Time.now()
         if self.clock_stamp is not None and stamp < self.clock_stamp:
-            self.grid = self.lio = None
+            self.grid = self.lio = self.previous = None
+            self.generation_start = now, stamp
+            self.previous_diagnostic = ('clock_reset', None)
         self.clock_stamp = stamp
         return now, stamp
+
+    def start_generation(self, token):
+        if self.motion.limits.use_previous_free:
+            with self.lock:
+                if self.generation != token:
+                    self.generation = token
+                    self.generation_start = self.sample_clock()
+                    self.previous = None
+                    self.previous_diagnostic = ('generation_changed', None)
 
     def costmap(self, message):
         info = message.info
@@ -68,11 +87,25 @@ class Guard:
                 return
         except ValueError:
             return
-        grid = dict(origin=origin, width=info.width, height=info.height, resolution=info.resolution, data=message.data)
+        grid = dict(origin=origin, width=info.width, height=info.height, resolution=info.resolution,
+                    sequence=message.header.seq, data=message.data)
         with self.lock:
             received, now = self.sample_clock()
-            if (age_valid(received, message.header.stamp, received, now, 1.5)
+            if (age_valid(received, message.header.stamp, received, now, self.grid_freshness_s)
                     and (self.grid is None or message.header.stamp > self.grid[1])):
+                self.previous = None
+                if self.motion.limits.use_previous_free and self.grid and self.generation_start:
+                    old_recv, old_stamp, old_frame, old = self.grid
+                    if old_recv < self.generation_start[0] or old_stamp < self.generation_start[1]:
+                        self.previous_diagnostic = ('generation_changed', None)
+                    elif old_frame != message.header.frame_id or any(
+                            old[k] != grid[k] for k in ('origin','width','height','resolution')):
+                        self.previous_diagnostic = ('map_changed', None)
+                    elif (grid['sequence'] - old['sequence']) % 2**32 != 1:
+                        self.previous_diagnostic = ('sequence_gap', self.grid if self.trace_previous else None)
+                    else:
+                        self.previous = self.grid
+                        self.previous_diagnostic = ('eligible_pair', self.grid if self.trace_previous else None)
                 self.grid = received, message.header.stamp, message.header.frame_id, grid
 
     def odometry(self, message):
@@ -103,14 +136,15 @@ class Guard:
                         observed = None
             self.lio = received, stamp, message.header.frame_id, xy_yaw, observed
 
-    def command(self, requested, previous, dt, trace=None):
+    def command(self, requested, previous, dt, trace=None, retry_update=True):
         with self.lock:
             now, ros_now = self.sample_clock()
-            grid_sample, lio_sample = self.grid, self.lio
+            grid_sample, lio_sample, previous_grid = self.grid, self.lio, self.previous
+            diagnostic = self.previous_diagnostic
         if (lio_sample is None or lio_sample[-1] is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
             return self.motion.sensor_stale("Guard requires fresh advancing LIO odometry")
-        if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, 1.5):
+        if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, self.grid_freshness_s):
             return self.motion.sensor_stale("Guard requires a fresh local costmap")
         _, grid_stamp, frame, grid = grid_sample
         try:
@@ -125,7 +159,52 @@ class Guard:
             return self.motion.sensor_stale("Guard requires base TF in the local costmap frame")
         if trace is not None:
             trace.frame, trace.grid_stamp = frame, grid_stamp
-        return self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp, trace)
+        prior_limit = min(.25, self.grid_freshness_s)
+        exclusion = 'prior_expired' if previous_grid else diagnostic[0]
+        def finish(result, view=None):
+            if self.trace_previous and trace is not None and trace.collision_cell:
+                x, y, _ = trace.collision_cell
+                k = y * grid['width'] + x
+                prior = previous_grid or diagnostic[1]
+                trace.prior_free = dict(reason=view.reason(k) if view else exclusion,
+                                        current_seq=grid['sequence'], previous_seq=None, raw_value=None,
+                                        stamp_age_s=None, receipt_age_s=None)
+                if prior:
+                    recv, stamp, _, old = prior
+                    trace.prior_free.update(previous_seq=old['sequence'], raw_value=old['data'][k],
+                                            stamp_age_s=(ros_now-stamp).to_sec(), receipt_age_s=now-recv)
+            return result
+        if previous_grid and age_valid(*previous_grid[:2], now, ros_now, prior_limit):
+            exclusion = 'prior_transform_unavailable'
+            try:
+                laser = self.buffer.lookup_transform(frame, 'laser_link', grid_stamp).transform.translation
+                old_tf = self.buffer.lookup_transform(frame, 'base_link', previous_grid[1]).transform
+                old_pose = old_tf.translation.x, old_tf.translation.y, yaw_of(old_tf.rotation)
+                if all(isfinite(v) for v in (laser.x, laser.y, *old_pose)):
+                    cells = RecentFreeCells(grid, previous_grid[3], (laser.x,laser.y), old_pose,
+                                            self.motion.limits.footprint)
+                    result = self.motion.command(requested, previous, dt, pose, lio_sample[-1],
+                                                 dict(grid, data=cells), grid_stamp, trace)
+                    if result[0] == ZERO or not cells.used:
+                        return finish(result,cells)
+                    with self.lock:
+                        checked_at, checked_stamp = self.sample_clock()
+                        same_observations = self.grid is grid_sample and self.previous is previous_grid
+                    if same_observations and age_valid(*previous_grid[:2], checked_at, checked_stamp, prior_limit):
+                        return finish(result,cells)
+                    if trace is not None:
+                        trace.checks.clear()
+                        trace.trigger = ''
+                    if not same_observations:
+                        if retry_update:
+                            return self.command(requested, previous, dt, trace, retry_update=False)
+                        return self.motion.sensor_stale("Guard observations changed during evaluation")
+                    if not age_valid(*grid_sample[:2], checked_at, checked_stamp, self.grid_freshness_s):
+                        return self.motion.sensor_stale("Guard requires a fresh local costmap")
+                    exclusion = 'prior_expired_during_evaluation'
+            except (tf2_ros.TransformException, ValueError):
+                pass  # Without both stamped transforms, use only the current raw map.
+        return finish(self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp, trace))
 
 
 class MuxNode:
@@ -136,11 +215,12 @@ class MuxNode:
         self.policy = VelocityMux(self.timeout)
         marker = rospy.get_param("~estop_marker", "")
         self.estop_marker = Path(marker) if marker else None
-        if self.estop_marker is not None and self.estop_marker.exists():
-            # A past e-stop requires an explicit Release after restart.
+        if rospy.get_param("~start_held", False) or (self.estop_marker is not None and self.estop_marker.exists()):
+            # Apply Hold before advertising any motion or authority endpoint.
             self.policy.hold(time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
         self.unguarded_authority = None
+        self.allow_unguarded_relative = rospy.get_param("~allow_unguarded_relative", True)
         self.guard = Guard(self.limits)
         self.guard_debug = GuardDebug()
         self.lock = Lock()
@@ -253,6 +333,8 @@ class MuxNode:
             return ControlResponse(accepted, reason)
 
     def authority_relative(self, request):
+        if request.enable and not self.allow_unguarded_relative:
+            return NavigationAuthorityResponse(False, "unguarded relative motion is disabled")
         return self.authority(request, unguarded=True)
 
     def authority(self, request, unguarded=False):
@@ -292,6 +374,7 @@ class MuxNode:
             previous = self.output
             dt = min(self.period, max(0., now - self.output_time))
         reason = ""
+        self.guard.start_generation((epoch, goal_id, source))
         trace = self.guard_debug.new_trace()
         selected_source = source
         if source == "zero" or requested == previous == ZERO or (source == "teleop" and requested == ZERO):

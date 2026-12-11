@@ -42,7 +42,7 @@ class GuardLayersTest(unittest.TestCase):
     def command(self, grid, stamp=1, requested=CRUISE, previous=CRUISE, observed=MOVING, dt=.05):
         return self.guard.command(requested, previous, dt, POSE, observed, grid, stamp)
 
-    def test_motion_profiles_share_the_measured_footprint(self):
+    def test_legacy_motion_profiles_use_the_same_footprint(self):
         config = ROOT / "src/slicer_bringup/config"
         expected = ((-.165, -.160), (.115, -.160), (.115, .160), (-.165, .160))
         for profile in sorted(config.glob("motion*.yaml")):
@@ -232,6 +232,90 @@ class GuardLayersTest(unittest.TestCase):
                                       observed=(.10, 0., 0.))
         self.assertEqual(output, ZERO)
         self.assertIn("transition", reason)
+
+    def test_indoor_rear_unknown_overlap_and_fractional_cell_entry(self):
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        self.assertEqual(tuple(self.settings['footprint'][0]), (-.175, -.18))
+        grid = dict(origin=(-1.,-1.,0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        rear = 20*40+16  # [-.20,-.15] straddles the measured rear at -.175
+        grid['data'][rear] = -1
+        forward = dict(requested=(.12,0.),previous=ZERO,observed=(0.,0.,0.))
+        self.assertGreater(self.command(grid, **forward)[0][0], 0.)
+        backward = dict(forward, requested=(-.12,0.))
+        out, reason = self.command(grid, **backward)
+        self.assertEqual(out, ZERO)
+        self.assertIn('unknown', reason)
+        grid['data'][rear] = 100
+        self.assertEqual(self.command(grid, **forward)[0], ZERO)
+        self.assertIn('occupied', self.command(grid, **forward)[1])
+
+    def test_indoor_guard_checks_c30d_encoded_ramp(self):
+        profile = yaml.safe_load((ROOT / 'research/mature_navigation/indoor/motion.yaml').read_text())
+        grid = dict(origin=(-.8876, -1., 0.), width=40, height=40, resolution=.05, data=[0] * 1600)
+        args = ((.12, 0.), ZERO, .05, POSE, (0., 0., 0.), grid, 1)
+        check = motion_guard.MotionGuard(motion_guard.MotionLimits(profile)).command
+        self.assertEqual(check(*args), ((.023, 0.), ''))
+        # The first encoded ramp brakes just beyond x=.1124. The floating point
+        # setpoint prior to C30D serialization would have stopped before it.
+        grid['data'][20 * 40 + 20] = 100
+        self.assertIn('occupied', check(*args)[1])
+        profile['quantize_c30d_output'] = False
+        floating, reason = motion_guard.MotionGuard(motion_guard.MotionLimits(profile)).command(*args)
+        self.assertAlmostEqual(floating[0], .0225)
+        self.assertEqual(reason, '')
+
+    def test_prior_free_only_outside_body_with_current_clear_line_of_sight(self):
+        profile = yaml.safe_load((ROOT / 'research/mature_navigation/indoor/motion.yaml').read_text())
+        g = dict(origin=(-1., -1., 0.), resolution=.05, width=40, height=40, data=[-1] * 1600)
+        old = dict(g, data=[-1] * 1600)
+        near = 20 * 40 + 16
+        inside = 20 * 40 + 19
+        far = 20 * 40 + 5
+        for k in (near, inside, far):
+            old['data'][k] = 0
+        def view():
+            return motion_guard.RecentFreeCells(g, old, (.06, 0.), POSE, profile['footprint'])
+        self.assertEqual(view()[near], 0)
+        self.assertEqual(view()[inside], -1)
+        self.assertEqual(view()[far], -1)
+        self.assertEqual(view()[near - 1], -1)
+        g['data'][20 * 40 + 17] = 100
+        self.assertEqual(view()[near], -1)
+        g['data'][near] = 100
+        self.assertEqual(view()[near], 100)
+        self.assertEqual(old['data'][near], 0)
+
+    def test_indoor_unknown_front_and_unseen_rotation_corner_stop(self):
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        grid = dict(origin=(-1.,-1.,0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        command = dict(requested=(.12,0.), previous=ZERO, observed=(0.,0.,0.))
+        grid['data'][20*40+22] = -1  # front at x=.105 shares this cell with new space
+        self.assertIn('unknown', self.command(grid, **command)[1])
+        grid['data'][20*40+22] = 0
+        grid['data'][16*40+16] = -1  # rear corner swings into the hidden portion
+        self.assertIn('unknown', self.command(grid, **dict(command,requested=(0.,.35)))[1])
+
+    def test_corner_arc_between_clear_endpoints_hits_an_occupied_cell(self):
+        import math
+        footprint = [(-.175,-.18), (.105,-.18), (.105,.18), (-.175,.18)]
+        peak = math.atan2(.18, -.175)
+        # This column starts less than 1 mm short of the rear corner's maximum reach.
+        grid = dict(origin=(-.5, -.5, 0.), width=1000, height=1000, resolution=.001,
+                    data=bytearray(1000000))
+        grid['data'][500*1000 + 750] = 100
+        pose_at = lambda t: (0.,0.,peak + .2*(t-.5))
+        self.assertTrue(all(motion_guard.footprint_clear(pose_at(t), footprint, grid) for t in (0.,1.)))
+        time, cause, _ = motion_guard._first_collision(pose_at, footprint, grid, 1., 1)
+        self.assertEqual(cause, 'occupied')
+        self.assertLess(time, .5)
+
+    def test_indoor_braking_sweep_exceeds_next_command_step(self):
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        grid = dict(origin=(-1.,-1.,0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20*40+23] = -1  # beyond front + .12*.05, within stopping distance
+        output, reason = self.command(grid, requested=ZERO, previous=(.12,0.), observed=(.12,0.,0.))
+        self.assertEqual(output, ZERO)
+        self.assertIn('unknown', reason)
 
     def test_fresh_lower_and_zero_requests_follow_normal_deceleration(self):
         for requested in ((.35, 0.), ZERO, (-.3, 0.)):

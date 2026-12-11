@@ -1,5 +1,7 @@
 # Slicer 成熟导航组件选型与 Jetson 对照
 
+六种方案对照已结束，以下保留选型时的结果。已选主线的车端状态、日志和命令见[首次受监督室内测试](indoor/README.md)。
+
 **推荐保留 ROS1 对外接口和定位，在私有 ROS2 Jazzy 用户空间使用 Nav2 Smac State Lattice + Regulated Pure Pursuit（RPP），以已观测区域的前沿子目标推进未知环境任务。** 采用 Nav2 Behavior Server 执行经授权的短退，目标、权限和最终停车判定仍归现有导航动作服务。这个组合在六组方案中兼顾了未知场景完成率、控制开销和历史闸机的碰撞判别。适合进入历史数据影子联调；目前可验证的物理余量和停车时序尚不足以上车接管。
 
 研究基线为 `research/hierarchical-se2-navigation@a1ac07e`，冻结的自研方案和原始地图继续作为几何对照。以下实验于 2026-12-11 在 Jetson Orin Nano Super、Ubuntu 20.04.6、L4T R35.6.5 上执行。[自研基准](../hierarchical_se2/REPORT.md) · [逐候选数值表](results/comparison.md) · [闭环轨迹图](results/tracks.png) · [逐场次指标 CSV](results/trials.csv)

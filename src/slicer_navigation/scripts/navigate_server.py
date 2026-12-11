@@ -169,7 +169,8 @@ def map_pose(x, y, yaw):
 
 
 class NavigationServer:
-    def __init__(self):
+    def __init__(self, backend=None, global_grid_topic=MOVE_BASE + "/global_costmap/costmap",
+                 local_grid_topic=MOVE_BASE + "/local_costmap/costmap"):
         self.base = None
         self.pose = None
         self.lio_stamp = rospy.Time()
@@ -224,7 +225,7 @@ class NavigationServer:
         self.start_heading_tolerance = math.radians(6.)
         self.start_turn_rate = positive(rospy.get_param("~start_turn_rate_rps", .60), "start_turn_rate_rps")
         self.geo = RosGeographicClient()
-        self.move_base = MoveBaseAdapter()
+        self.move_base = MoveBaseAdapter() if backend is None else backend
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
         self.claim_relative = rospy.ServiceProxy("/ugv/internal/relative_motion_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)
@@ -237,11 +238,14 @@ class NavigationServer:
             rospy.Subscriber("/ugv/internal/wheel_odom", Odometry, self.on_relative_wheel, queue_size=1),
             rospy.Subscriber("/livox/imu", Imu, self.on_relative_imu, queue_size=1),
             rospy.Subscriber("/scan", LaserScan, self.on_scan, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", OccupancyGrid, self.on_grid, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", OccupancyGrid, self.on_local_grid, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/DWAPlannerROS/command", PlannerVelocity, self.on_velocity,
-                             queue_size=1, tcp_nodelay=True),
+            rospy.Subscriber(global_grid_topic, OccupancyGrid, self.on_grid, queue_size=1),
+            rospy.Subscriber(local_grid_topic, OccupancyGrid, self.on_local_grid, queue_size=1),
         ]
+        if backend is None:
+            self.subscribers.append(rospy.Subscriber(MOVE_BASE + "/DWAPlannerROS/command",
+                PlannerVelocity, self.on_velocity, queue_size=1, tcp_nodelay=True))
+        else:
+            backend.command_callback = self.on_velocity
         self.server = actionlib.ActionServer("/ugv/navigate", NavigateToPointAction,
                                              self.on_goal, self.on_cancel, auto_start=False)
         self.calibration_server = actionlib.ActionServer(
