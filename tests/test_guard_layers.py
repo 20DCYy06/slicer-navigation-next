@@ -264,26 +264,33 @@ class GuardLayersTest(unittest.TestCase):
         self.assertAlmostEqual(floating[0], .0225)
         self.assertEqual(reason, '')
 
-    def test_prior_free_only_outside_body_with_current_clear_line_of_sight(self):
-        profile = yaml.safe_load((ROOT / 'research/mature_navigation/indoor/motion.yaml').read_text())
-        g = dict(origin=(-1., -1., 0.), resolution=.05, width=40, height=40, data=[-1] * 1600)
-        old = dict(g, data=[-1] * 1600)
-        near = 20 * 40 + 16
-        inside = 20 * 40 + 19
-        far = 20 * 40 + 5
-        for k in (near, inside, far):
-            old['data'][k] = 0
-        def view():
-            return motion_guard.RecentFreeCells(g, old, (.06, 0.), POSE, profile['footprint'])
-        self.assertEqual(view()[near], 0)
-        self.assertEqual(view()[inside], -1)
-        self.assertEqual(view()[far], -1)
-        self.assertEqual(view()[near - 1], -1)
-        g['data'][20 * 40 + 17] = 100
-        self.assertEqual(view()[near], -1)
-        g['data'][near] = 100
-        self.assertEqual(view()[near], 100)
-        self.assertEqual(old['data'][near], 0)
+    def test_local_free_evidence_requires_a_recent_unoccluded_exterior_observation(self):
+        profile = yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text())
+        near, inside, far = (20 * 40 + col for col in (16, 19, 5))
+        blocker = 20 * 40 + 17
+        for obstruction in (near, blocker):
+            with self.subTest(obstruction=obstruction):
+                memory = motion_guard.LocalFreeSpaceMemory(1., profile['footprint'])
+                def sample(seq, updates):
+                    cells = [-1]*1600
+                    for index, value in updates.items():
+                        cells[index] = value
+                    t = 10.+.1*seq
+                    grid = dict(origin=(-1.,-1.,0.), width=40, height=40, resolution=.05,
+                                frame='map', sequence=seq, data=cells)
+                    memory.observe(grid,t,t,(.06,0.),POSE)
+                    view = memory.view(grid,t,t)
+                    return grid['data'] if view is None else view
+                sample(1, {near:0, inside:0, far:0})
+                view = sample(2, {})
+                self.assertEqual((view[near], view[inside], view[far], view[near-1]), (0,-1,-1,-1))
+                view = sample(3, {obstruction:100})
+                self.assertEqual(view[obstruction], 100)
+                self.assertEqual(view[near], 100 if obstruction==near else -1)
+                # Removing the blocker supplies no new evidence behind it.
+                self.assertEqual(sample(4, {})[near], -1)
+                self.assertEqual(sample(5, {near:0})[near], 0)
+                self.assertEqual(sample(6, {})[near], 0)
 
     def test_indoor_unknown_front_and_unseen_rotation_corner_stop(self):
         self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))

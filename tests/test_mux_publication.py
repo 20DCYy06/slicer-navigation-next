@@ -12,34 +12,30 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src/slicer_base/scripts"), str(ROOT / "src/slicer_base/src")]
 from velocity_mux import Guard, GuardDebug, MuxNode
-from slicer_base.motion_guard import GuardTrace, MotionGuard, MotionLimits
+from slicer_base.motion_guard import GuardTrace, MotionLimits
+from slicer_base.stationary_motion import StationaryMotion
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
 class MuxPublicationTest(unittest.TestCase):
-    def test_only_the_adjacent_raw_free_scan_in_this_generation_can_be_used(self):
-        conditions = ('fresh', 'two_unknown', 'skip', 'map_change', 'generation', 'expired', 'clock_reset')
-        for condition in conditions:
+    def test_guard_uses_fresh_sensor_memory_independently_of_goal_ownership(self):
+        limits = MotionLimits(yaml.safe_load(
+            (ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        rear = 20 * 40 + 16
+        for condition in ('fresh', 'replacement', 'expired', 'map_change', 'clock_reset', 'sequence_gap',
+                          'occupied_during_sweep'):
             with self.subTest(condition=condition):
-                guard = Guard.__new__(Guard)
-                limits = yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text())
-                guard.motion = MotionGuard(MotionLimits(limits))
-                guard.lock, guard.buffer = Lock(), Mock()
-                guard.grid = guard.previous = guard.clock_stamp = guard.generation = guard.generation_start = None
-                guard.trace_previous = True
-                guard.previous_diagnostic = ('no_previous_observation', None)
-                guard.grid_freshness_s = .25
                 instant = [100.]
-                now = lambda: rospy.Time.from_sec(instant[0])
-                def tf(_frame, child, stamp):
-                    t = TransformStamped()
-                    t.header.stamp = stamp if stamp.to_nsec() else now()
-                    t.transform.rotation.w = 1.
-                    t.transform.translation.x = .06 if child == 'laser_link' else 0.
-                    return t
-                guard.buffer.lookup_transform.side_effect = tf
-                def grid(seq, stamp, rear, offset=0.):
-                    instant[0] = stamp
+                def now():
+                    return rospy.Time.from_sec(instant[0])
+                def transform(_frame, child, stamp):
+                    msg = TransformStamped()
+                    msg.header.stamp = stamp if stamp.to_nsec() else now()
+                    msg.transform.rotation.w = 1.
+                    msg.transform.translation.x = .06 if child == 'laser_link' else 0.
+                    return msg
+                def scan(seq, seconds, value, offset=0.):
+                    instant[0] = seconds
                     g = OccupancyGrid()
                     g.header.seq, g.header.stamp, g.header.frame_id = seq, now(), 'map'
                     g.info.width = g.info.height = 40
@@ -47,44 +43,57 @@ class MuxPublicationTest(unittest.TestCase):
                     g.info.origin.position.x, g.info.origin.position.y = -1.+offset, -1.
                     g.info.origin.orientation.w = 1.
                     g.data = [0] * 1600
-                    g.data[20 * 40 + 16] = rear
-                    guard.costmap(g)
-                with patch("velocity_mux.time.monotonic", side_effect=lambda: instant[0]), \
-                     patch.object(rospy.Time, "now", side_effect=now):
-                    guard.start_generation("first")
-                    grid(10, 100.01, 0)
-                    grid(12 if condition == 'skip' else 11, 100.11, -1, .001 if condition == 'map_change' else 0.)
-                    if condition == 'two_unknown':
-                        grid(12, 100.21, -1)
-                    elif condition == 'generation':
-                        guard.start_generation("replacement")
-                    elif condition == 'expired':
-                        instant[0] = 100.29
+                    g.data[rear] = value
+                    return g
+                with patch('velocity_mux.time.monotonic', side_effect=lambda: instant[0]), \
+                     patch.object(rospy.Time, 'now', side_effect=now), \
+                     patch('velocity_mux.tf2_ros.Buffer') as buffer, \
+                     patch('velocity_mux.tf2_ros.TransformListener'), patch.object(rospy, 'Subscriber'), \
+                     patch.object(rospy, 'get_param', side_effect=lambda k, default=None:
+                                  .25 if k=='~grid_freshness_s' else default or '/offline'):
+                    buffer.return_value.lookup_transform.side_effect = transform
+                    guard = Guard(limits)
+                    guard.start_generation('first')
+                    guard.costmap(scan(10, 100., 0))
+                    guard.costmap(scan(11, 100.1, -1))
+                    if condition == 'replacement':
+                        guard.start_generation('replacement')
+                    if condition == 'expired':
+                        for seq in range(12, 23):
+                            guard.costmap(scan(seq, 100.+.1*(seq-10), -1))
+                    elif condition == 'map_change':
+                        guard.costmap(scan(12, 100.2, -1, .001))
                     elif condition == 'clock_reset':
-                        grid(1, 90., -1)
+                        guard.costmap(scan(1, 90., -1))
+                    else:
+                        guard.costmap(scan(14 if condition=='sequence_gap' else 12, 100.2, -1))
                     guard.lio = instant[0], now(), 'map', (0.,0.,0.), (-.02,0.,0.)
-                    trace = GuardTrace()
-                    output, reason = guard.command((.12,0.), ZERO, .05, trace)
-                    if condition == 'fresh':
+                    if condition == 'occupied_during_sweep':
+                        sweep = guard.motion.command
+                        def obstacle_arrives(*args):
+                            result = sweep(*args)
+                            if guard.grid[3]['sequence'] == 12:
+                                self.assertGreater(result[0][0], 0.)
+                                guard.costmap(scan(13, 100.21, 100))
+                            return result
+                        guard.motion.command = obstacle_arrives
+                    output, reason = guard.command((.12,0.), ZERO, .05, GuardTrace())
+                    self.assertEqual(guard.grid[3]['data'][rear], 100 if condition=='occupied_during_sweep' else -1)
+                    if condition in ('fresh', 'replacement'):
                         self.assertGreater(output[0], 0.)
-                        self.assertEqual(guard.grid[3]['data'][20*40+16], -1)
+                        self.assertEqual(reason, '')
                     else:
                         self.assertEqual(output, ZERO)
-                        self.assertIn('unknown', reason)
-                        expected = dict(two_unknown='previous_unknown',skip='sequence_gap',map_change='map_changed',
-                                        generation='generation_changed',expired='prior_expired',clock_reset='clock_reset')
-                        self.assertEqual(trace.prior_free['reason'], expected[condition])
-                        if condition == 'two_unknown':
-                            self.assertEqual(trace.prior_free['raw_value'], -1)
-                            self.assertAlmostEqual(trace.prior_free['stamp_age_s'], .10)
+                        self.assertIn('occupied' if condition=='occupied_during_sweep' else 'unknown', reason)
 
     def test_indoor_guard_rejects_stale_arrival_or_stale_scan_stamp(self):
         guard = Guard.__new__(Guard)
         guard.lock = Lock()
+        guard.stationary = Mock()
         guard.grid_freshness_s = .25
-        guard.previous = None
+        guard.generation = None
+        guard.free_memory = None
         guard.trace_previous = False
-        guard.previous_diagnostic = ('no_previous_observation', None)
         now = rospy.Time.from_sec(100.)
         guard.sample_clock = Mock(return_value=(100., now))
         guard.lio = 100., now, 'map', (0., 0., 0.), (0., 0., 0.)
@@ -96,6 +105,49 @@ class MuxPublicationTest(unittest.TestCase):
                 guard.command((.12, 0.), ZERO, .05)
                 guard.motion.sensor_stale.assert_called_with('Guard requires a fresh local costmap')
                 guard.buffer.lookup_transform.assert_not_called()
+
+    def test_guard_rechecks_standstill_revoked_during_sweep(self):
+        for lost in ('issued_motion', 'feedback', 'push'):
+            with self.subTest(lost=lost):
+                guard = Guard.__new__(Guard)
+                guard.lock = Lock()
+                guard.grid_freshness_s = .25
+                guard.generation = guard.free_memory = None
+                guard.trace_previous = False
+                now = rospy.Time.from_sec(100.)
+                raw = (-.02, .01, 0.)
+                guard.lio = 100., now, 'odom', (0., 0., 0.), raw
+                guard.grid = 100., now, 'map', {}
+                guard.sample_clock = Mock(return_value=(100., now))
+                transform = TransformStamped()
+                transform.header.stamp = now
+                transform.transform.rotation.w = 1.
+                guard.buffer = Mock()
+                guard.buffer.lookup_transform.return_value = transform
+                guard.stationary = StationaryMotion(.01, .05, 1., .5)
+                guard.stationary.observe(99.98, 'odom', (0.,0.,0.))
+                guard.stationary.feedback(99.98, 99.98, True)
+                guard.stationary.output(99.98, 99.98, True)
+                checked = []
+
+                def sweep(_req, _prev, _dt, _pose, observed, *_):
+                    checked.append(observed)
+                    if len(checked) == 1:
+                        if lost == 'issued_motion':
+                            guard.stationary.output(100., 100., False)
+                        elif lost == 'feedback':
+                            guard.stationary.feedback(100., 100., False)
+                        else:
+                            guard.stationary.observe(100., 'odom', (0.,.025,0.))
+                        return (.02, 0.), ''
+                    return ZERO, 'blocked measured sweep'
+
+                guard.motion = Mock()
+                guard.motion.command.side_effect = sweep
+                with patch.object(rospy.Time, 'now', return_value=now):
+                    self.assertEqual(guard.command((.12, 0.), ZERO, .05),
+                                     (ZERO, 'blocked measured sweep'))
+                self.assertEqual(checked, [(0.,0.,0.), raw])
 
     def test_indoor_unguarded_relative_can_only_revoke(self):
         node = MuxNode.__new__(MuxNode)

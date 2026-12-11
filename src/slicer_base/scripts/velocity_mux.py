@@ -17,7 +17,8 @@ import yaml
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import Control, ControlResponse, NavigationAuthority, NavigationAuthorityResponse
 from slicer_base.guard_debug import GuardDebug
-from slicer_base.motion_guard import MotionGuard, MotionLimits, RecentFreeCells, body_twist_between
+from slicer_base.motion_guard import LocalFreeSpaceMemory, MotionGuard, MotionLimits, body_twist_between
+from slicer_base.stationary_motion import StationaryMotion
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
@@ -39,15 +40,15 @@ def is_latched(message):
 class Guard:
     def __init__(self, limits, trace_previous=False):
         self.motion = MotionGuard(limits)
+        self.stationary = StationaryMotion(limits.stop_linear_mps, limits.stop_angular_rps,
+                                           limits.stop_window_s, limits.stop_freshness_s)
         self.buffer = tf2_ros.Buffer()
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.lock = Lock()
         self.grid = None
-        self.previous = None
+        self.free_memory = LocalFreeSpaceMemory(limits.free_memory_s, limits.footprint) if limits.free_memory_s else None
         self.trace_previous = trace_previous
-        self.previous_diagnostic = ('no_previous_observation', None)
         self.generation = None
-        self.generation_start = None
         self.grid_freshness_s = float(rospy.get_param("~grid_freshness_s", 1.5))
         if not isfinite(self.grid_freshness_s) or self.grid_freshness_s <= 0:
             raise ValueError("grid_freshness_s must be finite and positive")
@@ -59,20 +60,17 @@ class Guard:
     def sample_clock(self):
         now, stamp = time.monotonic(), rospy.Time.now()
         if self.clock_stamp is not None and stamp < self.clock_stamp:
-            self.grid = self.lio = self.previous = None
-            self.generation_start = now, stamp
-            self.previous_diagnostic = ('clock_reset', None)
+            self.stationary.reset()
+            self.grid = self.lio = None
+            if self.free_memory is not None:
+                self.free_memory.clear()
         self.clock_stamp = stamp
         return now, stamp
 
     def start_generation(self, token):
-        if self.motion.limits.use_previous_free:
-            with self.lock:
-                if self.generation != token:
-                    self.generation = token
-                    self.generation_start = self.sample_clock()
-                    self.previous = None
-                    self.previous_diagnostic = ('generation_changed', None)
+        # A goal changes command authority, not the age or position of a scan.
+        with self.lock:
+            self.generation = token
 
     def costmap(self, message):
         info = message.info
@@ -87,26 +85,53 @@ class Guard:
                 return
         except ValueError:
             return
-        grid = dict(origin=origin, width=info.width, height=info.height, resolution=info.resolution,
-                    sequence=message.header.seq, data=message.data)
+        frame, stamp = message.header.frame_id, message.header.stamp
+        grid = dict(frame=frame, origin=origin, width=info.width, height=info.height,
+                    resolution=info.resolution, sequence=message.header.seq, data=message.data)
+        received = time.monotonic()
+        observation = None
+        if self.free_memory is not None:
+            try:
+                laser = self.buffer.lookup_transform(frame, 'laser_link', stamp).transform.translation
+                base = self.buffer.lookup_transform(frame, 'base_link', stamp).transform
+                alignment = self.buffer.lookup_transform(frame, 'odom', stamp).transform
+                xy = laser.x, laser.y
+                pose = base.translation.x, base.translation.y, yaw_of(base.rotation)
+                correction = alignment.translation.x, alignment.translation.y, yaw_of(alignment.rotation)
+                if all(isfinite(v) for v in (*xy, *pose, *correction)):
+                    observation = xy, pose, correction
+            except (tf2_ros.TransformException, ValueError):
+                pass  # A fresh raw grid is still usable without historical evidence.
         with self.lock:
-            received, now = self.sample_clock()
-            if (age_valid(received, message.header.stamp, received, now, self.grid_freshness_s)
-                    and (self.grid is None or message.header.stamp > self.grid[1])):
-                self.previous = None
-                if self.motion.limits.use_previous_free and self.grid and self.generation_start:
-                    old_recv, old_stamp, old_frame, old = self.grid
-                    if old_recv < self.generation_start[0] or old_stamp < self.generation_start[1]:
-                        self.previous_diagnostic = ('generation_changed', None)
-                    elif old_frame != message.header.frame_id or any(
-                            old[k] != grid[k] for k in ('origin','width','height','resolution')):
-                        self.previous_diagnostic = ('map_changed', None)
-                    elif (grid['sequence'] - old['sequence']) % 2**32 != 1:
-                        self.previous_diagnostic = ('sequence_gap', self.grid if self.trace_previous else None)
+            now, ros_now = self.sample_clock()
+            if (age_valid(received, stamp, now, ros_now, self.grid_freshness_s)
+                    and (self.grid is None or stamp > self.grid[1])):
+                if self.free_memory is not None:
+                    if observation is None:
+                        self.free_memory.clear()
                     else:
-                        self.previous = self.grid
-                        self.previous_diagnostic = ('eligible_pair', self.grid if self.trace_previous else None)
-                self.grid = received, message.header.stamp, message.header.frame_id, grid
+                        self.free_memory.observe(grid, stamp.to_sec(), received, *observation)
+                self.grid = received, stamp, frame, grid
+
+    def note_output(self, velocity, stamp, now):
+        with self.lock:
+            self.stationary.output(stamp.to_sec(), now, velocity == ZERO)
+
+    def note_feedback(self, status, shadow=False):
+        with self.lock:
+            now, ros_now = self.sample_clock()
+            limit = self.motion.limits.stop_freshness_s
+            snapshot_fresh = age_valid(now, status.header.stamp, now, ros_now, limit)
+            vel = status.velocity
+            # Driver stop_valid/stopped is its existing MCU body/IMU and four-wheel window.
+            stopped = (snapshot_fresh and status.base_online and status.velocity_valid
+                       and status.stop_valid and status.stopped and vel.header.frame_id == "base_link"
+                       and age_valid(now, vel.header.stamp, now, ros_now, limit))
+            self.stationary.feedback(vel.header.stamp.to_sec(), now, stopped)
+            if shadow:
+                # Resident Mux status records 'zero' exactly when its issued body output is zero.
+                self.stationary.output(status.header.stamp.to_sec(), now,
+                                       snapshot_fresh and status.active_velocity_source == "zero")
 
     def odometry(self, message):
         if is_latched(message) or message.header.stamp.is_zero() or not message.header.frame_id:
@@ -134,14 +159,17 @@ class Guard:
                     if (not all(isfinite(value) for value in observed)
                             or abs(observed[0]) > 3 or abs(observed[1]) > 3 or abs(observed[2]) > 6):
                         observed = None
+            self.stationary.observe(stamp.to_sec(), message.header.frame_id, xy_yaw)
             self.lio = received, stamp, message.header.frame_id, xy_yaw, observed
 
     def command(self, requested, previous, dt, trace=None, retry_update=True):
         with self.lock:
             now, ros_now = self.sample_clock()
-            grid_sample, lio_sample, previous_grid = self.grid, self.lio, self.previous
-            diagnostic = self.previous_diagnostic
-        if (lio_sample is None or lio_sample[-1] is None
+            grid_sample, lio_sample, generation = self.grid, self.lio, self.generation
+            view = (self.free_memory.view(grid_sample[3], ros_now.to_sec(), now)
+                    if self.free_memory is not None and grid_sample else None)
+            observed = self.stationary.estimate(lio_sample[-1], ros_now.to_sec(), now) if lio_sample else None
+        if (lio_sample is None or observed is None
                 or not age_valid(*lio_sample[:2], now, ros_now, .5)):
             return self.motion.sensor_stale("Guard requires fresh advancing LIO odometry")
         if grid_sample is None or not age_valid(*grid_sample[:2], now, ros_now, self.grid_freshness_s):
@@ -159,52 +187,35 @@ class Guard:
             return self.motion.sensor_stale("Guard requires base TF in the local costmap frame")
         if trace is not None:
             trace.frame, trace.grid_stamp = frame, grid_stamp
-        prior_limit = min(.25, self.grid_freshness_s)
-        exclusion = 'prior_expired' if previous_grid else diagnostic[0]
-        def finish(result, view=None):
-            if self.trace_previous and trace is not None and trace.collision_cell:
-                x, y, _ = trace.collision_cell
-                k = y * grid['width'] + x
-                prior = previous_grid or diagnostic[1]
-                trace.prior_free = dict(reason=view.reason(k) if view else exclusion,
-                                        current_seq=grid['sequence'], previous_seq=None, raw_value=None,
-                                        stamp_age_s=None, receipt_age_s=None)
-                if prior:
-                    recv, stamp, _, old = prior
-                    trace.prior_free.update(previous_seq=old['sequence'], raw_value=old['data'][k],
-                                            stamp_age_s=(ros_now-stamp).to_sec(), receipt_age_s=now-recv)
+        checked_grid = dict(grid, data=view) if view is not None else grid
+        result = self.motion.command(requested, previous, dt, pose, observed, checked_grid, grid_stamp, trace)
+        if self.trace_previous and view is not None and trace is not None and trace.collision_cell:
+            x, y, _ = trace.collision_cell
+            trace.prior_free = dict(reason=view.reason(y*grid['width']+x), current_seq=grid['sequence'],
+                                    history_frames=len(view.scans), ttl_s=view.ttl_s)
+        if result[0] == ZERO:
             return result
-        if previous_grid and age_valid(*previous_grid[:2], now, ros_now, prior_limit):
-            exclusion = 'prior_transform_unavailable'
-            try:
-                laser = self.buffer.lookup_transform(frame, 'laser_link', grid_stamp).transform.translation
-                old_tf = self.buffer.lookup_transform(frame, 'base_link', previous_grid[1]).transform
-                old_pose = old_tf.translation.x, old_tf.translation.y, yaw_of(old_tf.rotation)
-                if all(isfinite(v) for v in (laser.x, laser.y, *old_pose)):
-                    cells = RecentFreeCells(grid, previous_grid[3], (laser.x,laser.y), old_pose,
-                                            self.motion.limits.footprint)
-                    result = self.motion.command(requested, previous, dt, pose, lio_sample[-1],
-                                                 dict(grid, data=cells), grid_stamp, trace)
-                    if result[0] == ZERO or not cells.used:
-                        return finish(result,cells)
-                    with self.lock:
-                        checked_at, checked_stamp = self.sample_clock()
-                        same_observations = self.grid is grid_sample and self.previous is previous_grid
-                    if same_observations and age_valid(*previous_grid[:2], checked_at, checked_stamp, prior_limit):
-                        return finish(result,cells)
-                    if trace is not None:
-                        trace.checks.clear()
-                        trace.trigger = ''
-                    if not same_observations:
-                        if retry_update:
-                            return self.command(requested, previous, dt, trace, retry_update=False)
-                        return self.motion.sensor_stale("Guard observations changed during evaluation")
-                    if not age_valid(*grid_sample[:2], checked_at, checked_stamp, self.grid_freshness_s):
-                        return self.motion.sensor_stale("Guard requires a fresh local costmap")
-                    exclusion = 'prior_expired_during_evaluation'
-            except (tf2_ros.TransformException, ValueError):
-                pass  # Without both stamped transforms, use only the current raw map.
-        return finish(self.motion.command(requested, previous, dt, pose, lio_sample[-1], grid, grid_stamp, trace))
+        with self.lock:
+            checked_at, checked_stamp = self.sample_clock()
+            if self.generation != generation:
+                return self.motion.sensor_stale("Guard command authority changed during evaluation")
+            valid = (self.grid is grid_sample
+                     and age_valid(*grid_sample[:2], checked_at, checked_stamp, self.grid_freshness_s)
+                     and (view is None or view.valid_at(checked_stamp.to_sec(), checked_at)))
+            if observed != lio_sample[-1]:
+                # A checked nonzero output may rely on MCU-confirmed rest. The
+                # issued command, feedback, or LIO displacement can revoke it.
+                valid = (valid and self.lio is not None and self.lio[-1] is not None
+                         and age_valid(*self.lio[:2], checked_at, checked_stamp, .5)
+                         and observed == self.stationary.estimate(lio_sample[-1], checked_stamp.to_sec(), checked_at))
+        if valid:
+            return result
+        if retry_update:
+            if trace is not None:
+                trace.checks.clear()
+                trace.trigger, trace.collision_cell, trace.prior_free = '', (), None
+            return self.command(requested, previous, dt, trace, retry_update=False)
+        return self.motion.sensor_stale("Guard observations changed or expired during evaluation")
 
 
 class MuxNode:
@@ -250,6 +261,7 @@ class MuxNode:
         message.header.stamp, message.header.frame_id = stamp, "base_link"
         message.twist.linear.x, message.twist.angular.z = velocity
         self.command_pub.publish(message)
+        self.guard.note_output(velocity, stamp, now)
 
     def driver_status(self, status):
         source = (getattr(status, "_connection_header", {}) or {}).get("callerid")
@@ -264,6 +276,7 @@ class MuxNode:
             if not 0 <= age <= self.status_timeout:
                 return
             self.driver = now, status
+            self.guard.note_feedback(status)
             previous = self.policy.online
             self.policy.set_online(status.base_online, now, stamp.to_sec())
             if previous and not status.base_online:

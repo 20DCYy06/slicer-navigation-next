@@ -3,7 +3,7 @@ footprint: [[-0.175, -0.180], [0.105, -0.180], [0.105, 0.180], [-0.175, 0.180]]
 max_linear_mps: 0.12
 max_angular_rps: 0.35
 quantize_c30d_output: true
-use_previous_free: true
+free_memory_s: 1.0
 wheel_speed_limit_mps: 0.55
 wheel_turn_arm_m: 0.16
 wheel_turn_slip_m_s: 0.32

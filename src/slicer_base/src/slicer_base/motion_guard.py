@@ -18,7 +18,9 @@ def c30d_body_velocity(v, w):
 class MotionLimits:
     def __init__(self, settings):
         self.quantize_c30d_output = settings.get("quantize_c30d_output", False)
-        self.use_previous_free = settings.get("use_previous_free", False)
+        self.free_memory_s = float(settings.get("free_memory_s", .25 if settings.get("use_previous_free") else 0.))
+        if not math.isfinite(self.free_memory_s) or self.free_memory_s < 0:
+            raise ValueError("free_memory_s must be finite and nonnegative")
         names = ("max_linear_mps", "max_angular_rps", "linear_acceleration_mps2",
                  "angular_acceleration_rps2", "linear_braking_mps2")
         for name in names:
@@ -27,7 +29,9 @@ class MotionLimits:
                 raise ValueError(f"{name} must be finite and positive")
             setattr(self, name, value)
         for name, default in (("normal_decel_mps2", self.linear_acceleration_mps2),
-                              ("guard_reaction_sec", .25)):
+                              ("guard_reaction_sec", .25),
+                              ("stop_linear_mps", .01), ("stop_angular_rps", .05),
+                              ("stop_window_s", 1.), ("stop_freshness_s", .5)):
             value = float(settings.get(name, default))
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
@@ -211,51 +215,154 @@ def _hull(points):
     return half(vertices) + half(reversed(vertices))
 
 
-class RecentFreeCells:
-    """Read-only, local one-scan evidence for cells actually queried by the sweep."""
-    def __init__(self, current, previous, laser_xy, previous_pose, footprint):
-        self.current = current
-        self.previous = previous['data']
-        self.laser = _grid_footprint((*laser_xy, 0.), [(0., 0.)], current)[0]
-        self.radius_sq = (.50 / current['resolution']) ** 2
-        self.old_body = _grid_footprint(previous_pose, footprint, current)
-        if _cross(*self.old_body[:3]) < 0:
-            self.old_body.reverse()
+LOCAL_EVIDENCE_RADIUS_M = .50
+
+
+class _FreeObservation:
+    """Measured evidence in the mapper's half-metre near field at one scan."""
+    def __init__(self, grid, stamp, received, laser_xy, base_pose, footprint, alignment):
+        self.stamp, self.received, self.alignment = stamp, received, alignment
+        self.sequence = grid['sequence']
+        self.laser = _grid_footprint((*laser_xy, 0.), [(0., 0.)], grid)[0]
+        r = LOCAL_EVIDENCE_RADIUS_M / grid['resolution']
+        self.radius_sq = r*r
+        self.free = set()
+        self.blockers = []
+        body = _grid_footprint(base_pose, footprint, grid)
+        if _cross(*body[:3]) < 0:
+            body.reverse()
+        # The minimum edge projection over the entire unit square is at a corner.
+        halfplanes = []
+        for a, b in zip(body, body[1:]+body[:1]):
+            nx, ny = a[1]-b[1], b[0]-a[0]
+            bound = nx*a[0]+ny*a[1]-min(0., nx)-min(0., ny)
+            halfplanes.append((nx, ny, bound))
+        lx, ly = self.laser
+        w, h = grid['width'], grid['height']
+        if not 0 <= lx < w or not 0 <= ly < h:
+            self.radius_sq = -1.
+            return
+        for y in range(max(0, math.floor(ly-r)-1), min(h, math.ceil(ly+r)+1)):
+            for x in range(max(0, math.floor(lx-r)-1), min(w, math.ceil(lx+r)+1)):
+                k = y*w+x
+                value = grid['data'][k]
+                if value > 0:
+                    self.blockers.append((x, y))
+                elif value == 0 and self.near(x, y):
+                    # The mapper also labels fully covered body-interior cells free.
+                    # Only an external measured traversal can clear a straddling cell.
+                    if any(nx*x+ny*y < bound-1e-9 for nx, ny, bound in halfplanes):
+                        self.free.add(k)
+
+    def near(self, x, y):
+        dx = abs(x+.5-self.laser[0])+.5
+        dy = abs(y+.5-self.laser[1])+.5
+        return dx*dx + dy*dy <= self.radius_sq
+
+    def occluded(self, x, y):
+        lx, ly = self.laser
+        blockers = [(i,j) for i,j in self.blockers if i <= max(lx,x+1) and i+1 >= min(lx,x)
+                    and j <= max(ly,y+1) and j+1 >= min(ly,y)]
+        if not blockers:
+            return False
+        cone = _hull([self.laser, *_cell_corners(x, y)])
+        return any(intersect(cone, _cell_corners(i, j)) for i, j in blockers)
+
+
+def _cell_corners(x, y):
+    return ((x,y), (x+1,y), (x+1,y+1), (x,y+1))
+
+
+def _alignment_shift(first, second, laser_xy):
+    """Maximum change of a near-field point under two map <- odom transforms."""
+    def in_odom(transform):
+        x, y, a = transform
+        dx, dy = laser_xy[0]-x, laser_xy[1]-y
+        return math.cos(a)*dx+math.sin(a)*dy, -math.sin(a)*dx+math.cos(a)*dy
+    a, b = in_odom(first), in_odom(second)
+    rotation_shift = 2*LOCAL_EVIDENCE_RADIUS_M*abs(math.sin((first[2]-second[2])/2))
+    return math.hypot(a[0]-b[0], a[1]-b[1]) + rotation_shift
+
+
+class LocalFreeSpaceMemory:
+    """Finite, continuous scan history in a fixed grid; never stores inferred free."""
+    def __init__(self, ttl_s, footprint):
+        self.ttl_s, self.footprint = ttl_s, footprint
+        self.clear()
+
+    def clear(self):
+        self.scans, self.geometry, self.grid = (), None, None
+
+    def observe(self, grid, stamp_s, received_s, laser_xy, base_pose, alignment=None):
+        geometry = (grid.get('frame'),grid['origin'],grid['resolution'],grid['width'],grid['height'])
+        scans = self.scans
+        if scans:
+            old = scans[-1]
+            if (self.geometry != geometry or (grid['sequence']-old.sequence) % 2**32 != 1
+                    or stamp_s <= old.stamp or received_s < old.received):
+                scans = ()
+        # A map-frame relocalization moves the entire old near field. Expire the
+        # prefix whose alignment differs by more than one physical grid cell.
+        first = len(scans)
+        for old in reversed(scans):
+            if stamp_s-old.stamp > self.ttl_s or received_s-old.received > self.ttl_s:
+                break
+            if (alignment is None) != (old.alignment is None) or (alignment is not None and
+                    _alignment_shift(old.alignment, alignment, laser_xy) > grid['resolution']):
+                break
+            first -= 1
+        current = _FreeObservation(grid, stamp_s, received_s, laser_xy, base_pose, self.footprint, alignment)
+        self.scans, self.geometry, self.grid = scans[first:]+(current,), geometry, grid
+
+    def view(self, grid, now_stamp_s, now_received_s):
+        scans = self.scans if self.grid is grid else ()
+        recent = tuple(s for s in scans if 0 <= now_stamp_s-s.stamp <= self.ttl_s and
+                       0 <= now_received_s-s.received <= self.ttl_s)
+        if recent and recent[-1] is not scans[-1]:
+            recent = ()  # Never bridge across a future-dated current observation.
+        return _LocalFreeView(grid, recent, self.ttl_s)
+
+
+class _LocalFreeView:
+    def __init__(self, grid, scans, ttl_s):
+        self.grid, self.scans, self.ttl_s = grid, scans, ttl_s
         self.cache = {}
-        self.used = False
+        self.oldest_used = None
 
     def __getitem__(self, k):
-        value = self.current['data'][k]
-        if value >= 0 or self.previous[k] != 0:
+        value = self.grid['data'][k]
+        if value >= 0:
             return value
-        if self.reason(k) == 'eligible':
-            self.used = True
-            return 0
-        return value
+        if k not in self.cache:
+            self.cache[k] = self._evidence(k)
+        return 0 if self.cache[k] == 'measured_free' else value
+
+    def _evidence(self, k):
+        x, y = k % self.grid['width'], k // self.grid['width']
+        # A measured endpoint anywhere on the intervening view invalidates
+        # older evidence. A later real traversal can establish it afresh.
+        for i in range(len(self.scans)-1, -1, -1):
+            scan = self.scans[i]
+            if not scan.near(x, y):
+                return 'outside_near_range'
+            if k in scan.free:
+                if any(s.occluded(x, y) for s in self.scans[i:]):
+                    return 'occluded'
+                if self.oldest_used is None or scan.stamp < self.oldest_used.stamp:
+                    self.oldest_used = scan
+                return 'measured_free'
+        return 'no_recent_free'
 
     def reason(self, k):
-        if self.current['data'][k] >= 0:
+        if self.grid['data'][k] >= 0:
             return 'current_observed'
-        if self.previous[k] != 0:
-            return 'previous_unknown' if self.previous[k] < 0 else 'previous_not_free'
-        if k not in self.cache:
-            self.cache[k] = self._visibility_reason(k)
+        self[k]
         return self.cache[k]
 
-    def _visibility_reason(self, k):
-        width = self.current['width']
-        x, y = k % width, k // width
-        cell = [(x,y), (x+1,y), (x+1,y+1), (x,y+1)]
-        lx, ly = self.laser
-        if any((a-lx)**2 + (b-ly)**2 > self.radius_sq for a,b in cell):
-            return 'outside_near_range'
-        if all(_cross(self.old_body[i-1], edge, vertex) >= -1e-10
-               for i, edge in enumerate(self.old_body) for vertex in cell):
-            return 'previous_body_interior'
-        # Include both edges of the viewing cone: an occupied cell touching
-        # any part of the view prevents reusing the old observation.
-        cone = _hull([self.laser] + cell)
-        return 'current_occlusion' if _grid_blockage(cone, self.current, 100, False) else 'eligible'
+    def valid_at(self, stamp_s, received_s):
+        old = self.oldest_used
+        return old is None or (0 <= stamp_s-old.stamp <= self.ttl_s and
+                               0 <= received_s-old.received <= self.ttl_s)
 
 
 def _outside_edge(polygon, a, b):

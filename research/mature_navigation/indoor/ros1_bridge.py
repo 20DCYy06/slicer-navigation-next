@@ -100,10 +100,6 @@ class Bridge:
         self.record(type='startup', worker_pid=self.proc.pid, shadow=shadow, footprint=limits.footprint,
                     max_v=limits.max_linear_mps,max_w=limits.max_angular_rps)
         rospy.on_shutdown(self.close)
-        self.inputs = [
-            rospy.Subscriber('/odom', Odometry, self.on_odom, queue_size=1, tcp_nodelay=True),
-            rospy.Subscriber(MAPPED, OccupancyGrid, self.on_grid, queue_size=1, buff_size=4194304),
-            rospy.Subscriber('/ugv/internal/base_status', UgvStatus, self.on_base, queue_size=1)]
         if shadow:
             from importlib.util import module_from_spec, spec_from_file_location
             spec = spec_from_file_location('research_mux_node', REPO/'src/slicer_base/scripts/velocity_mux.py')
@@ -113,6 +109,10 @@ class Bridge:
             rospy.set_param('~lio_topic', '/lio/odom')
             rospy.set_param('~grid_freshness_s', .25)
             self.guard = module.Guard(limits,trace_previous=True)
+        self.inputs = [
+            rospy.Subscriber('/odom', Odometry, self.on_odom, queue_size=1, tcp_nodelay=True),
+            rospy.Subscriber(MAPPED, OccupancyGrid, self.on_grid, queue_size=1, buff_size=4194304),
+            rospy.Subscriber('/ugv/internal/base_status', UgvStatus, self.on_base, queue_size=1)]
         threading.Thread(target=self.write_loop, daemon=True).start()
         threading.Thread(target=self.read_loop, daemon=True).start()
 
@@ -293,6 +293,11 @@ class Bridge:
         return warnings
 
     def on_base(self, msg):
+        if self.shadow:
+            connection = getattr(msg, '_connection_header', {}) or {}
+            if connection.get('callerid') != '/slicer_velocity_mux' or connection.get('latching','0') != '0':
+                return
+            self.guard.note_feedback(msg, shadow=True)
         with self.lock:
             self.base = msg
             if self.shadow and self.active is not None and not self.held():
