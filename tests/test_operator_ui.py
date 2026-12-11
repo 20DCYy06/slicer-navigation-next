@@ -180,6 +180,16 @@ class OperatorTaskTest(unittest.TestCase):
                   if isinstance(layout.itemAt(i).widget(), QtWidgets.QPushButton)]
         self.assertEqual(labels, ["启动RTK", "启动雷达", "启动底盘", "启动导航", "启动空地通信节点", "录包"])
 
+    def test_sidebar_geographic_navigation_uses_longitude_then_latitude(self):
+        self.ui.geo_longitude.setText("114.20001")
+        self.ui.geo_latitude.setText("22.30001")
+        self.ui.geo_navigation_button.click()
+        self.ui.client.send_goal.assert_called_once()
+        goal = self.ui.client.send_goal.call_args.args[0]
+        self.assertEqual(goal.mode, NavigateToPointGoal.WGS84)
+        self.assertEqual((goal.longitude_deg, goal.latitude_deg), (114.20001, 22.30001))
+        self.assertTrue(goal.require_geographic_verification)
+
     def test_navigation_service_control_is_available_when_hold_is_active(self):
         with patch.object(self.ui.services, "executable", "/bin/true"):
             self.status(hold=True)

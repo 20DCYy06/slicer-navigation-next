@@ -129,7 +129,8 @@ def target(mode, first, second, altitude, verify):
 STYLE = """
 QWidget { color: #e6f2f7; background: #16212d; font-size: 14px; }
 QWidget#OperatorSidebar, QWidget#OperatorSidebarContent { background: #edf0f2; }
-QScrollArea#LiveReadouts, QWidget#ReadoutCard { background: #182635; border-radius: 6px; }
+QScrollArea#LiveReadouts, QWidget#ReadoutCard, QWidget#GeographicInput { background: #182635; border-radius: 6px; }
+QWidget#GeographicInput QLabel { background: transparent; font-size: 13px; }
 QWidget#ReadoutCard QLabel { background: transparent; font-size: 13px; }
 QLabel#RtkHeadline { background: transparent; color: #804b15; font-size: 16px; font-weight: 600; }
 QLabel#RtkHeadline[tone="ok"] { color: #16654c; }
@@ -413,6 +414,7 @@ class Operator(QtWidgets.QWidget):
         side.setContentsMargins(9, 7, 9, 7)
         side.setSpacing(5)
         self.build_readouts(side)
+        self.build_geographic_input(side)
 
         self.tools = QtWidgets.QDialog(self, windowTitle="操作工具")
         self.tools.resize(370, 350)
@@ -523,6 +525,40 @@ class Operator(QtWidgets.QWidget):
         for label in (self.rtk_headline, self.mission_text, self.scan_text, self.base_text, self.rtk_pose):
             lines.addWidget(label)
         sidebar.addWidget(card)
+
+    def build_geographic_input(self, sidebar):
+        card = QtWidgets.QWidget(objectName="GeographicInput")
+        form = QtWidgets.QVBoxLayout(card)
+        form.setContentsMargins(10, 8, 10, 8)
+        form.setSpacing(4)
+        self.geo_longitude = QtWidgets.QLineEdit()
+        self.geo_latitude = QtWidgets.QLineEdit()
+        for label, field, hint in (
+                ("经度 (°)", self.geo_longitude, "请输入经度，东经为正"),
+                ("纬度 (°)", self.geo_latitude, "请输入纬度，北纬为正")):
+            form.addWidget(message(label))
+            field.setPlaceholderText(hint)
+            field.setInputMethodHints(QtCore.Qt.ImhFormattedNumbersOnly)
+            form.addWidget(field)
+        self.geo_navigation_button = QtWidgets.QPushButton("经纬度导航", objectName="FieldToggle")
+        self.geo_navigation_button.clicked.connect(self.send_geographic_navigation)
+        form.addWidget(self.geo_navigation_button)
+        sidebar.addWidget(card)
+
+    def send_geographic_navigation(self):
+        if not self.geo_longitude.text().strip() or not self.geo_latitude.text().strip():
+            caption(self.notice, "请输入经度和纬度", "stop")
+            return
+        try:
+            goal, _ = target("WGS84", self.geo_latitude.text(), self.geo_longitude.text(), "", True)
+        except ValueError as error:
+            caption(self.notice, str(error), "stop")
+            return
+        self.update_buttons()
+        if self.navigation_block:
+            caption(self.notice, self.navigation_block, "stop")
+            return
+        self.send_navigation(goal)
 
     def build_target_tab(self):
         nav = QtWidgets.QWidget(objectName="TargetForm")
