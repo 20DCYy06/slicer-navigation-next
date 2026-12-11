@@ -150,7 +150,9 @@ def exercise(folder, bridge_pid):
     r=result('resume_while_held')
     # SIGSTOP suspends the ROS1 feedback subscribers as well as the command
     # owner. Any of these independent gates can be the first terminal condition.
-    stale_feedback = (r.code==7 and 'stale' in r.reason) or (r.code==10 and r.reason=='Base feedback unavailable')
+    stale_feedback = ((r.code==7 and 'stale' in r.reason)
+                      or (r.code==10 and r.reason=='Base feedback unavailable')
+                      or (r.code==4 and r.reason=='Fresh localization, lidar scan and costmap are required'))
     assert r.stop_valid and r.stopped and (r.code==14 or stale_feedback),report
     wait(lambda:robot['base'].hold and not robot['base'].nav_goal_id,3,'old authority revoked')
     time.sleep(.25)

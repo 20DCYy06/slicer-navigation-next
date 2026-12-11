@@ -32,8 +32,9 @@ controller_server:
       stateful: false
     progress_checker_plugins: [progress]
     progress:
-      plugin: nav2_controller::SimpleProgressChecker
+      plugin: nav2_controller::PoseProgressChecker
       required_movement_radius: 0.05
+      required_movement_angle: 0.15
       movement_time_allowance: 6.0
     FollowPath:
       plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
@@ -42,7 +43,10 @@ controller_server:
       use_collision_detection: true
       lookahead_dist: 0.35
       rotate_to_heading_min_angle: 0.65
-      max_angular_accel: 0.65
+      rotate_to_heading_angular_vel: 0.15
+      # Native RPP bounds the request around measured odometry each cycle.
+      # At 15 Hz this allows a 0.15 rad/s request at rest; the Mux slews it.
+      max_angular_accel: 2.25
       approach_velocity_scaling_dist: 0.5
       min_approach_linear_velocity: 0.025
       regulated_linear_scaling_min_speed: 0.035

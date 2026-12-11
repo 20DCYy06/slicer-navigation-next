@@ -55,7 +55,8 @@ def render(motion, folder):
         cfg['footprint'] = json.dumps(motion['footprint'])
     plugin = params['controller_server']['ros__parameters']['FollowPath']
     plugin['desired_linear_vel'] = motion['max_linear_mps']
-    plugin['rotate_to_heading_angular_vel'] = motion['max_angular_rps']
+    plugin['rotate_to_heading_angular_vel'] = min(
+        plugin['rotate_to_heading_angular_vel'], motion['max_angular_rps'])
     primitive = Path(get_package_share_directory('nav2_smac_planner')) / (
         'sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json')
     # The stock Lattice planner's default orientation lookup is expensive to initialize.

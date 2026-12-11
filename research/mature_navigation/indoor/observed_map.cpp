@@ -12,6 +12,7 @@
 #include <message_filters/time_synchronizer.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <vector>
 #include "lidar_slice.hpp"
@@ -24,8 +25,10 @@ class ObservedMap {
     tf2_ros::TransformListener listener{tf};
     octomap::OcTree tree{res};
     nav_msgs::OccupancyGrid grid;
-    std::vector<bool> traversed, known;
+    std::vector<bool> traversed;
     std::vector<bool> hit;
+    std::vector<octomap::OcTreeNode> planning_belief;
+    std::vector<std::int8_t> planning_memory;
     ros::Publisher out, map_out;
     message_filters::Subscriber<sensor_msgs::LaserScan> scan, raw;
     message_filters::Subscriber<sensor_msgs::PointCloud2> cloud;
@@ -88,6 +91,7 @@ class ObservedMap {
         octomap::KeySet free, occupied;
         tree.computeUpdate(ends,{float(origin.x),float(origin.y),.025f},free,occupied,7.0);
         std::fill(traversed.begin(),traversed.end(),false);
+        std::vector<bool> frame_hit(width*width,false);
         for (const auto& k : free) {
             const int i=index(k);
             if (i<0 || occupied.count(k)) continue;
@@ -102,7 +106,9 @@ class ObservedMap {
         for (const auto& k : occupied) {
             int i=index(k);
             if (i>=0) {
+                frame_hit[i]=true;
                 hit[i]=true;
+                // The Guard retains a new obstacle until repeated measured clears.
                 tree.setNodeValue(k,tree.getClampingThresMaxLog());
             }
         }
@@ -115,11 +121,17 @@ class ObservedMap {
             map_from_base.inverse()*map_from_laser.getOrigin(),{xmin,xmax,ymin,ymax},.50,
             grid,hit,traversed,extra_hits);
         for (const auto k : extra_hits) {
+            frame_hit[k]=true;
             hit[k]=true;
             const auto x=grid.info.origin.position.x+(k%width+.5)*res;
             const auto y=grid.info.origin.position.y+(k/width+.5)*res;
             tree.setNodeValue(octomap::point3d(x,y,.025),tree.getClampingThresMaxLog());
         }
+        grid.header.stamp=s->header.stamp;
+        nav_msgs::OccupancyGrid history=grid;
+        // OctoMap's default 0.7 hit cannot confirm a persistent obstacle from
+        // an unknown prior in one frame. Two consistent hits reach 0.845.
+        const float confirmed=octomap::logodds(.8);
         const double half=res*(std::abs(c)+std::abs(sn))/2;
         for (int j=0;j<width;++j) for (int i=0;i<width;++i) {
             const double dx=grid.info.origin.position.x+(i+.5)*res-x;
@@ -128,19 +140,28 @@ class ObservedMap {
             const bool inside=bx-half>=xmin && bx+half<=xmax && by-half>=ymin && by+half<=ymax;
             int k=j*width+i;
             grid.data[k]=hit[k] ? 100 : ((traversed[k] || inside) ? 0 : -1);
-            if (grid.data[k]>=0) known[k]=true;
+            // Fuse at most once per scan and cell, even where 2D and 3D agree.
+            // Losing sight of a weak hit supplies no evidence of free space.
+            auto& belief=planning_belief[k];
+            if (frame_hit[k]) {
+                tree.integrateHit(&belief);
+                planning_memory[k]=belief.getLogOdds()>=confirmed ? 100 : -1;
+            } else if (traversed[k]) {
+                tree.integrateMiss(&belief);
+                if (belief.getLogOdds()>=confirmed) planning_memory[k]=100;
+                else planning_memory[k]=tree.isNodeOccupied(belief) ? -1 : 0;
+            } else if (inside && !hit[k] && belief.getLogOdds()==0.f) {
+                // The footprint can initialize its interior without adding ray evidence.
+                planning_memory[k]=0;
+            }
+            history.data[k]=frame_hit[k] ? 100 : planning_memory[k];
         }
-        grid.header.stamp=s->header.stamp;
         out.publish(grid);
-        // Planning retains previous observations. The Guard receives only the
-        // current scan's traversals and occupied body interior on its own topic.
-        nav_msgs::OccupancyGrid history=grid;
-        for (size_t k=0;k<known.size();++k)
-            if (known[k] && !hit[k]) history.data[k]=0;
         map_out.publish(history);
     }
 public:
-    ObservedMap() : traversed(width*width,false),known(width*width,false),hit(width*width,false) {
+    ObservedMap() : traversed(width*width,false),hit(width*width,false),
+                    planning_belief(width*width),planning_memory(width*width,-1) {
         const auto ns=priv.param<std::string>("motion_ns","/ugv/motion");
         XmlRpc::XmlRpcValue corners;
         if (!node.getParam(ns+"/footprint",corners) || corners.size()!=4)
