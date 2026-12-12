@@ -35,15 +35,23 @@ class CandidateNearFilter {
 public:
     const std::vector<CandidatePoint>& points() const { return points_; }
     const std::vector<uint8_t>& rejected() const { return rejected_points_; }
-    std::vector<bool> withheldBins(size_t bins, const Bounds& body) const {
-        std::vector<bool> blocked(bins);
-        // Use the unquantized XYZ of the actual return for both projections.
-        // On a range tie, skip the ambiguous ray. External hits still enter in 3-D.
+    struct ScanBin {
+        const tf2::Vector3* point=nullptr;
+        unsigned matches=0;
+        bool blocked=false;
+    };
+    // Pointers refer to this synchronized cloud and are valid until compute().
+    std::vector<ScanBin> scanBins(size_t bins, const Bounds& body) const {
+        std::vector<ScanBin> result(bins);
         for (const auto& [index,bin] : matches_) {
             const auto& p=points_[index];
-            if (rejected_points_[p.row] || body.contains(p.base)) blocked[bin]=true;
+            auto& b=result[bin];
+            b.point=&p.base;
+            ++b.matches;
+            // Never look past a rejected or self return, including range ties.
+            if (rejected_points_[p.row] || body.contains(p.base)) b.blocked=true;
         }
-        return blocked;
+        return result;
     }
 
     bool compute(const sensor_msgs::PointCloud2& cloud, const tf2::Transform& base_from_cloud,
@@ -96,17 +104,22 @@ public:
             // All support for an inner query is contained in 0.53 m. A small
             // floating-point margin keeps threshold ties on the outer boundary.
             constexpr double support_range = near + radius + 1e-6;
-            if (!(r2 > 0 && r2 <= support_range*support_range)) continue;
-            const int index = static_cast<int>(support->size());
-            support->points.push_back(d);
-            source_index.push_back(row);
-            if (r2 > near*near) continue;
-            queries->indices.push_back(index);
-            rejected_points_[row] = 1;
+            if (r2 > 0 && r2 <= support_range*support_range) {
+                const int index = static_cast<int>(support->size());
+                support->points.push_back(d);
+                source_index.push_back(row);
+                if (r2 <= near*near) {
+                    queries->indices.push_back(index);
+                    rejected_points_[row] = 1;
+                }
+            }
 
             // Match only the synchronized endpoint already selected by the legacy
             // projector (after its height and arm filters). Never reproject the
             // next point in a bin after rejecting its recorded nearest endpoint.
+            // The legacy scan height band applies at all distances. Only the
+            // spherical 50 cm region above is submitted to the PCL filter.
+            if (z < .05f || z > .50f) continue;
             const double range = std::hypot(double(x),double(y));
             if (range < raw.range_min || range > raw.range_max) continue;
             const double angle = std::atan2(double(y),double(x));

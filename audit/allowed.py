@@ -59,7 +59,8 @@ def check(root,version,decisions,memory=None):
         for timing,tr,row in zip(times,tf,replay(root,version,block)):
             if (root/'STOP').exists():raise SystemExit('offline work paused')
             rt,ts,seq,x,y,res=timing
-            grid=dict(frame='map',origin=(float(x),float(y),0.),width=200,height=200,resolution=float(res),
+            grid=dict(frame='map',origin=(float(x),float(y),0.),width=200,height=200,
+                      resolution=g.observation_resolution(float(res)),
                       sequence=int(seq),data=memoryview(row['maps'][0].reshape(-1)))
             mem.observe(grid,ts,rt,tr[9:11],pose(tr[2:9]),pose(tr[44:51]))
             for gen,t,p,dt,motions in decisions.get(round(ts*1e6),[]):

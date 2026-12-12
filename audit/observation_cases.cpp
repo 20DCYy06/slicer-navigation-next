@@ -49,4 +49,12 @@ int main() {
     shadow.step("slice_conflict",{bg,{.425f,.009f,.115f},far_floor},120,100);
     missing.step("slice_missing",{bg},120,100);
     endpoint.step("slice_clipped",{bg,far_floor},130,100);
+    // The lower edge of a -1 to -0.5 degree scan bin enters the adjacent
+    // row. The measured ray to y=-.049 m never crosses y=-.05 m.
+    Run tangent,history,face;
+    const XYZ distant{4.675f,-.049f,.115f};
+    tangent.step("grazing_unseen",{bg,distant},182,98);
+    face.step("grazing_face",{bg,distant},193,99);
+    for(int i=0;i<2;++i) history.step("grazing_old",{bg,{4.125f,-.060f,.115f}},182,98);
+    for(int i=0;i<15;++i) history.step("grazing_old",{bg,distant},182,98);
 }

@@ -151,11 +151,14 @@ public:
         }
         std::vector<tf2::Vector3> ends;
         ends.reserve(scan.ranges.size());
-        const auto withheld=filter.withheldBins(scan.ranges.size(),body);
+        const auto bins=filter.scanBins(scan.ranges.size(),body);
+        tf2::Transform grid_from_base, grid_from_laser;
+        tf2::fromMsg(base.transform,grid_from_base);
+        tf2::fromMsg(laser.transform,grid_from_laser);
         for (size_t i=0;i<scan.ranges.size();++i) {
             // Both legacy scans share this bearing. A rejected return supplies
             // neither a mark nor a ray to a more distant endpoint.
-            if (withheld[i]) continue;
+            if (bins[i].blocked) continue;
             double r=scan.ranges[i];
             const double angle=scan.angle_min+i*scan.angle_increment;
             // A body-masked return may be replaced by a farther wall on /scan.
@@ -166,15 +169,22 @@ public:
                 if ((bx<body.xmin || bx>body.xmax || by<body.ymin || by>body.ymax) &&
                     (!std::isfinite(r) || r<scan.range_min || raw_r<r)) r=raw_r;
             }
+            if (!std::isfinite(r) || r<scan.range_min || r>=scan.range_max) continue;
+            // A scan-bin edge can cut through a grazing wall several cm before
+            // the true endpoint. Restore the bearing only for a unique match.
+            if (bins[i].matches==1) {
+                const auto& p=*bins[i].point;
+                if (std::abs(std::hypot(p.x(),p.y())-r)<=1e-4) {
+                    const auto q=grid_from_base*p;
+                    ends.emplace_back(q.x(),q.y(),0.);
+                    continue;
+                }
+            }
             const double a=yaw+angle;
-            if (std::isfinite(r) && r>=scan.range_min && r<scan.range_max)
-                ends.emplace_back(x+r*std::cos(a),y+r*std::sin(a),0.);
+            ends.emplace_back(x+r*std::cos(a),y+r*std::sin(a),0.);
         }
         // No valid rays means no fresh obstacle evidence for the Guard.
         if (ends.empty()) return false;
-        tf2::Transform grid_from_base, grid_from_laser;
-        tf2::fromMsg(base.transform,grid_from_base);
-        tf2::fromMsg(laser.transform,grid_from_laser);
         octomap::KeySet free, occupied, occluded;
         for (const auto& sample:filter.points()) {
             if (!filter.rejected()[sample.row]) continue;

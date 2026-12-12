@@ -24,6 +24,7 @@ def test(root,source,variant):
     mem=g.LocalFreeSpaceMemory(lim.free_memory_s,lim.footprint)
     with Native() as spin,Native('pursuit.yaml') as pursuit,Native('gentle.yaml') as gentle:
         for d in blocks(root):
+            if (root/'STOP').exists():raise SystemExit('paused')
             with np.load(d/'bag.npz') as data:
                 timings=data['observed_timing'];ot=data['observed_odom_timing'];transforms=data['transforms']
             if not any(round(t*1e6) in rows for t in timings[:,1]):continue
@@ -31,7 +32,8 @@ def test(root,source,variant):
             for j,(timing,tr,snap) in enumerate(zip(timings,transforms,src)):
                 rt,ts,seq,x,y,res=timing
                 align=pose(tr[44:51])
-                grid=dict(frame='map',origin=(x,y,0.),width=200,height=200,resolution=res,sequence=int(seq),
+                grid=dict(frame='map',origin=(x,y,0.),width=200,height=200,
+                          resolution=g.observation_resolution(float(res)),sequence=int(seq),
                           data=memoryview(snap['maps'][0].reshape(-1)))
                 mem.observe(grid,ts,rt,tr[9:11],pose(tr[2:9]),align)
                 for gen,t,z,p in rows.get(round(ts*1e6),[]):
