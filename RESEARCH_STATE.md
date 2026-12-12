@@ -5,15 +5,10 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 21:16 UTC 仅离线
+## 2026-12-12 21:27 UTC 仅离线
 
-- 本次 boot ID `82d10c0c-4c3e-418d-b5e7-3bf25862e14a`。19:17 UTC 复核正式五项服务运行，current 保持 2004963，当时导航任务为空，反馈与目标速度零。未接管。换电通知先 touch "$E/STOP"，核实进程结束、提交和磁盘同步。供电恢复后只读复核，再改名保留 STOP。严禁 field/restore、自动恢复任务或运动。
-- 换电前 15cca72。9e150ac 是仅仿真的运动候选，9884db0 补充真实光心层射线，6b70241 防止拒点错误借用已过时的空闲。详见[复现步骤](audit/README.md)。E/mapping/uncertain、E/fake/uncertain20、angle-shift 两组、visibility-native 完成。同名批次按 stats.json 或 state.bin 跳过完成项，不混跑不同输入。
-- a7fedb6 保存贴墙十个格线相位。E/loops/phase-{metric20,metric30,command}、E/mapping/band、E/terminal/paths-band.csv、E/metric/turn/allowed-detail-uncertain.csv 已完成。实录原始 20–30 cm 直接补充有副作用，暂不采用。标尺修正仅对相切有益。
-- 13edab9 和 E/height、E/logs/height-*.log。分高度方案在临时挡板撤走后仍留下 9 格，提前停车有效，尚无统一收益，未采用。E/loops/{online-observed,online-navfn,route-handoff,check-rank} 已对比 NavFn 路程排序和提前交接。闸机轨迹复现，长墙和 U 形有回退。
-- 6da13f6 修正投影，E/mapping/endpoint-bearing.json 两实现 7421 帧等价。E/logs/{projection-real,endpoint-two,planner-frozen,matched}.log。20° 盲区假底盘指定朝向原先 104，关平滑后发现内外层角度差，诊断 XML 复现 105，见最后一节研究日志和 E/fake/*/fake.*/{margins,review,refused}.json。重跑用 strict20.py 断言动作码。
-- E/routes/{frozen,path_area,reuse,turn_using}.py，E/logs/{matched-cost,turn-consuming}.log 和 E/logs/rows-stall.csv，end-rough、end-rough-cost、end-rough-straight。原生限制解析代价并关闭平滑有收益。多排楼群保速降曲率有效。E/align 和 E/loops/yaw-* 中转向改低速弧线 15/16，但 panel_late 碰撞，否决。
-- **换电暂停，E/STOP 已存在，所有本轮进程已退出**。上次 boot 82d10c0c-4c3e-418d-b5e7-3bf25862e14a。供电恢复先只读核实 boot、current、正式服务、任务及 MCU 反馈，确认后将 STOP 改名归档。只续离线，禁止自动运动或切换实车服务。
-- 本地 ca8a6ea、c777929。E/loops/{arc-straight,heading-turn,heading-reissue} 已完成，外推和内层 4 cm 不采用。E/terminal_heading/{probe,reissue,positive}.py，工作器 E/terminal_heading/build/nav2_worker。
-- E/mapping/positive 已完成 25 块 7421 帧及 bearing-positive.json，勿重跑。待续 audit/allowed.py . positive。E/static_band 已完成原始与注册对齐及两版本 5 个场景建图，measure.py 按 inputs/*/marks.json 续跑，已完成 board。用 audit 与研究目录为 PYTHONPATH，Noetic 环境。候选只在 E/bin/positive。
-- E/loops/heading-positive 续跑 terminal_heading/positive.py heading-positive native current,split panel_late panel_seen panel_static panel_open panel_wide room00 room01。温启 10 帧，射线偏移 0，隔离同 README，bin/positive 只读映射 bin/edge，缺失的 cloud_probe.so 已补齐。仅 current/panel_late 完成。
+- 本次 boot ID `1fd5e4c5-9de5-48e2-a715-21df101bdb66`。12 月 12 日 21:22 UTC 复核正式五项服务运行，current 保持 2004963，任务为空，MCU 反馈与目标速度均零。未接管。换电先 `touch "$E/STOP"`、核实进程结束、保存提交和同步。下次供电先只读复核再改名保留 STOP，严禁切换服务、恢复任务或运动。
+- 换电断点 15cca72、7672ceb，旧暂停文件已归档。详细复现见 [audit/README.md](audit/README.md)，研究结论见[日志](research/mature_navigation/RESEARCH_LOG.md)。大回放按块的 state.bin 和仿真的 stats.json 跳过完成项，不要混用输入或覆盖旧成果。
+- 6da13f6、ca8a6ea、c777929 是目前研究版投影、原生前向跟踪参数与终向传递。E/loops/{arc-straight,heading-turn,heading-reissue} 已完成。备用直行、提前交接仅仿真。E/fake/heading-order 通过，heading-strict 末段仍有 105。保留 E/loops/{yaw-challenge,heading-turn}/ 下 panel_late 反例，拒绝直接加前进速度和一律收紧内层容差。
+- 已完成 E/mapping/positive 的 7421 帧、E/turn/allowed-detail-positive.csv、E/static_band/{measure,trace}.log 的五组静态对照和 E/loops/heading-positive。否决把原始近场命中直接写入现有 5 cm 持续保护图。E/bin/positive 为实验副本。
+- E/monitor 下为已装 Nav2 Collision Monitor 直接查询，E/monitor/{controls,six}.csv 已完成。下一步用同一横板反例看真实采样方向下的提前制动。
