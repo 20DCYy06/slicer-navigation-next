@@ -28,4 +28,13 @@ int main() {
     s.step("conflict", {bg,wall,adjacent},108,100);
     s.step("shadow", {bg,wall,adjacent},109,100);
     s.step("later", {bg,adjacent},108,100);
+    // Outside the near-field mark radius, only the actual part inside the optical
+    // height layer is eligible. A missing, high, or occluded ray is not evidence.
+    const XYZ far_floor{8.f,.20f,.02f};
+    Run level,tilt,shadow,missing,endpoint;
+    level.step("slice_valid",{bg,far_floor},120,100);
+    tilt.step("slice_left_layer",{bg,{8.f,.20f,.9f}},120,100);
+    shadow.step("slice_conflict",{bg,{.425f,.009f,.115f},far_floor},120,100);
+    missing.step("slice_missing",{bg},120,100);
+    endpoint.step("slice_clipped",{bg,far_floor},130,100);
 }

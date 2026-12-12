@@ -74,17 +74,25 @@ class Sensor:
     def close(self):
         if self.state:self.lib.delete_map(self.state);self.state=None
 
-    def observe(self,seq,stamp):
-        p=np.array(self.sim.pose,dtype='f8')
-        laser=p[0]+.06*math.cos(p[2]),p[1]+.06*math.sin(p[2])
+    def samples(self,seq,p,laser):
         phase=np.deg2rad(.5*((.618033989*seq+.5)%1-.5)) if self.vary else 0.
         angles=self.angles+phase
         r=self.sim.raycast(*laser,angles+p[2])[0]
         xy=np.column_stack([.06+r*np.cos(angles),r*np.sin(angles)]).astype('f4')
         assert np.isfinite(xy).all()  # indoor rooms have surrounding walls
+        return xy
+
+    def observe(self,seq,stamp):
+        p=np.array(self.sim.pose,dtype='f8')
+        laser=p[0]+.06*math.cos(p[2]),p[1]+.06*math.sin(p[2])
+        xy=self.samples(seq,p,laser)
         obs=np.empty((200,200),'i1');belief=np.empty_like(obs)
-        rc=self.lib.virtual_frame(self.state,seq,p.ctypes.data,len(xy),xy.ctypes.data,obs.ctypes.data,
-                                   belief.ctypes.data,self.origin.ctypes.data)
+        frame=self.lib.virtual_frame
+        if xy.shape[1]==3:
+            frame=self.lib.virtual_xyz_frame
+            frame.argtypes=self.lib.virtual_frame.argtypes
+        rc=frame(self.state,seq,p.ctypes.data,len(xy),xy.ctypes.data,obs.ctypes.data,
+                 belief.ctypes.data,self.origin.ctypes.data)
         if rc:raise RuntimeError('failed to create virtual scan')
         res=float(np.float32(.05))
         self.grid=dict(frame='map',origin=(*self.origin.tolist(),0.),resolution=res,width=200,height=200,

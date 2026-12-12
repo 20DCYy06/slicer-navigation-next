@@ -65,6 +65,7 @@ public:
 };
 int main(int argc,char**argv) {
     if (argc<3) return 2;
+    const auto pause = fs::path(argv[1]).parent_path().parent_path()/"STOP";
     ObservationGrid map("map",true),odom("odom",false);
     const indoor::Bounds footprint{-.175,.105,-.18,.18};
     indoor::CandidateNearFilter filter;
@@ -86,6 +87,10 @@ int main(int argc,char**argv) {
         size_t rows=0;
         auto start=Clock::now();
         while(in.read(reinterpret_cast<char*>(&ts),8)) {
+            if (rows%10==0 && fs::exists(pause)) {
+                std::cerr<<"Paused before committing "<<dest.filename()<<std::endl;
+                return 9;
+            }
             double values[49];in.read(reinterpret_cast<char*>(values),sizeof(values));
             sensor_msgs::LaserScan scan,raw;
             sensor_msgs::PointCloud2 cloud;

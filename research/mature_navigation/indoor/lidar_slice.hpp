@@ -14,7 +14,7 @@ namespace indoor {
 inline void addLidarSlice(const CandidateNearFilter& observation,
                           const tf2::Transform& map_from_base,
                           const tf2::Vector3& laser_in_base, const Bounds& body,
-                          double near_range_m, const nav_msgs::OccupancyGrid& grid,
+                          double near_range_m, double ray_limit_m, const nav_msgs::OccupancyGrid& grid,
                           const std::vector<bool>& occupied, std::vector<bool>& traversed,
                           std::vector<size_t>& extra_hits) {
     extra_hits.clear();
@@ -23,7 +23,7 @@ inline void addLidarSlice(const CandidateNearFilter& observation,
     constexpr double res = .05;
     if (w <= 0 || h <= 0 || occupied.size() != size_t(w)*h ||
         traversed.size() != occupied.size() || std::abs(grid.info.resolution-res) > 1e-8 ||
-        !(near_range_m > 0)) return;
+        !(near_range_m > 0 && ray_limit_m > 0)) return;
     const tf2::Vector3 origin = map_from_base*laser_in_base;
     const auto& corner = grid.info.origin.position;
     const auto col = [&](double x) { return int(std::floor((x-corner.x)/res)); };
@@ -61,7 +61,9 @@ inline void addLidarSlice(const CandidateNearFilter& observation,
     const double inf = std::numeric_limits<double>::infinity();
     for (const auto& d : rays) {
         const double length = d.length();
-        double stop = std::min(1.,near_range_m/length);
+        // A measured ground or overhead return can traverse the optical layer
+        // beyond the supplemental marking radius. Stop at the first boundary.
+        double stop = std::min(1.,ray_limit_m/length);
         if (d.z() > 0) stop = std::min(stop,(high-laser_in_base.z())/d.z());
         if (d.z() < 0) stop = std::min(stop,(low-laser_in_base.z())/d.z());
         // A body-straddling cell needs a measured segment beyond the vehicle outline.

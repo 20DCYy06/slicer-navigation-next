@@ -46,6 +46,7 @@ bool cellInsideBody(double bx,double by,double half,const indoor::Bounds& body) 
 // Both frames integrate the same rays independently on their own 5 cm lattice.
 class ObservationGrid {
     static constexpr double res = .05;
+    static constexpr double max_range = 7.;
     static constexpr int width = 200;
     octomap::OcTree tree{res};
     octomap::KeyRay scan_keys;
@@ -64,7 +65,6 @@ class ObservationGrid {
                       double x,double y,double c,double sn,const indoor::Bounds& body,
                       const octomap::KeySet& occluded,
                       octomap::KeySet& free,octomap::KeySet& occupied) {
-        constexpr double max_range=7.;
         const auto to_body = [&](const tf2::Vector3& v) {
             return tf2::Vector3(c*v.x()+sn*v.y(),-sn*v.x()+c*v.y(),0.);
         };
@@ -209,7 +209,7 @@ public:
         }
         std::vector<size_t> extra_hits;
         indoor::addLidarSlice(filter,grid_from_base,
-            grid_from_base.inverse()*grid_from_laser.getOrigin(),body,.50,
+            grid_from_base.inverse()*grid_from_laser.getOrigin(),body,.50,max_range,
             grid,hit,traversed,extra_hits);
         for (const auto k : extra_hits) {
             frame_hit[k]=true;

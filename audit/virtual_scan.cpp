@@ -1,4 +1,4 @@
-// Feed simulated, horizontal first echoes through the research mapper core.
+// Feed simulated first echoes through the research mapper core.
 #include "observed_map_core.cpp"
 #include <memory>
 #include <map>
@@ -33,8 +33,8 @@ extern "C" void* new_cache() { return new Checkpoint; }
 extern "C" void delete_cache(Checkpoint* p) { delete p; }
 extern "C" void slide(Checkpoint* p,ObservationGrid* g,double x,double y) {p->slide(*g,x,y);}
 
-extern "C" int virtual_frame(ObservationGrid* p, unsigned seq, const double* pose,
-                            int n, const float* xy, int8_t* now, int8_t* belief, double* origin) {
+static int frame(ObservationGrid* p, unsigned seq, const double* pose,
+                 int n, const float* samples, int8_t* now, int8_t* belief, double* origin, int stride) {
     const indoor::Bounds body{-.175,.105,-.18,.18};
     const tf2::Vector3 optical(.06,0.,.115);
     sensor_msgs::LaserScan scan;
@@ -49,15 +49,21 @@ extern "C" int virtual_frame(ObservationGrid* p, unsigned seq, const double* pos
         c.datatype=c.FLOAT32;c.count=1;points.fields.push_back(c);
     }
     for (int i=0;i<n;++i) {
-        const float q[3]={xy[2*i],xy[2*i+1],.115f};
+        const float q[3]={samples[stride*i],samples[stride*i+1],stride==3?samples[stride*i+2]:.115f};
         std::memcpy(points.data.data()+12*i,q,12);
+        if (q[2]<.05f || q[2]>.50f) continue;
+        if (q[0]>=-.10f && q[0]<=.17f && std::abs(q[1])<=.11f && q[2]>=.23f) continue;
         const auto a=std::atan2(double(q[1]),double(q[0]));
         const float r=std::hypot(q[0],q[1]);
         auto j=size_t((a-scan.angle_min)/scan.angle_increment);
         if (j<720 && r>=scan.range_min && r<scan.range_max) scan.ranges[j]=std::min(scan.ranges[j],r);
     }
-    // No self returns or overhead arm points in this synthetic scene.
     const auto raw=scan;
+    if (stride==3) for (int i=0;i<720;++i) {
+        const double a=scan.angle_min+double(scan.angle_increment)*i;
+        const float d=raw.ranges[i];
+        if (std::abs(d*std::cos(a))<=.125 && std::abs(d*std::sin(a))<=.113) scan.ranges[i]=NAN;
+    }
     indoor::CandidateNearFilter filter;
     if (!filter.compute(points,tf2::Transform::getIdentity(),optical,scan,raw)) return 1;
     geometry_msgs::TransformStamped base,sensor;
@@ -72,4 +78,13 @@ extern "C" int virtual_frame(ObservationGrid* p, unsigned seq, const double* pos
     std::memcpy(now,p->grid.data.data(),p->grid.data.size());
     std::memcpy(belief,p->history.data.data(),p->history.data.size());
     return 0;
+}
+
+extern "C" int virtual_frame(ObservationGrid* p, unsigned seq, const double* pose,
+                            int n, const float* xy, int8_t* now, int8_t* belief, double* origin) {
+    return frame(p,seq,pose,n,xy,now,belief,origin,2);
+}
+extern "C" int virtual_xyz_frame(ObservationGrid* p, unsigned seq, const double* pose,
+                                int n, const float* xyz, int8_t* now, int8_t* belief, double* origin) {
+    return frame(p,seq,pose,n,xyz,now,belief,origin,3);
 }

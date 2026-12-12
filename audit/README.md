@@ -167,3 +167,16 @@ env -i PATH=/usr/bin:/bin bwrap --die-with-parent --new-session --unshare-all \
     /usr/bin/python3 "$A/exploration.py" visibility-native "$V+straight,$V+checked" \
       direction60 direction90 direction-90 direction120 direction150 direction-150 direction180 blocked close_front blind_turn temporary near_crossing detour barrier obstacle >>../logs/visibility-native.log 2>&1'
 ```
+
+## 光心高度层的有效射线
+
+同一段登记点云的前 100 帧只用于提取水平和俯仰角，时间在首次任务前。按模拟车位姿重算到垂墙、地面或 2.5 m 天花板的首次交点，只保留光心距离在 0.30–20 m 的有限回波。注册云方向受原场景与设备遮挡影响，这只是采样分布的近似。姿态、测距、材质与后续障碍均不来自原始轨迹。使用虚拟水平投影为正对照。
+
+按前文编译 shadowcells 和 slice7 的 libvirtual.so，再复制为各自的 libpages.so。源文件取同一版本 audit/virtual_scan.cpp，头文件取对应的 bin 子目录。shadowcells 以 d3e3fb4 的地图为基准，slice7 仅将补充射线在光心高度层内的有效上限与二维 7 m 对齐。沿用前文的 bwrap 和工作目录，把读挂载源替换成要测的目录，目标仍是 bin/edge。用以下命令取代原命令，其中批次名不能跨版本复用。
+
+```bash
+V=native-gentle-valid+phase+visible
+WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A/angle_rooms.py" angle-reproduced "$V" corridor_085 corridor_100 corridor_130 soft_escape
+```
+
+WARM_FRAMES 为发目标前静止观察帧数，0 对应首帧发点。START_RAYS 是激光角分布的起始帧。早期批次 angle-near 和 angle-slice 未预热，angle-ready-near 与 angle-ready-slice 预热 10 帧。E/profiles 中保留了最初使用的独立夹具。
