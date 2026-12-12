@@ -71,7 +71,7 @@ def check(root,version,decisions,memory=None):
                     return ''
                 view=mem.view(grid,t,t)
                 tr=g.GuardTrace()
-                current=first(dict(grid,trace=tr))
+                current=first(dict(grid,data=g._LocalFreeView(grid,(),0.),trace=tr))
                 with_history=first(dict(grid,data=view,trace=tr)) if current else ''
                 age=t-view.oldest_used.stamp if view.oldest_used is not None else ''
                 ix=iy=bx=by=cause=''

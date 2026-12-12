@@ -235,6 +235,15 @@ public:
                 history.data[k]=indoor::planningCell(tree,planning_belief[k],frame_hit[k],
                                                      traversed[k],inside && !hit[k]);
         }
+        // Only the private map-frame observation carries the neutral (50%)
+        // observation. It invalidates visibility, not a positive obstacle or
+        // the planning posterior. Both Nav2 inputs remain trinary.
+        if (grid.header.frame_id=="map") {
+            for (const auto& key : occluded) {
+                const int i=index(key);
+                if (i>=0 && grid.data[i]<0) grid.data[i]=50;
+            }
+        }
         return true;
     }
 };

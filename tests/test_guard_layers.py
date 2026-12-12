@@ -319,6 +319,19 @@ class GuardLayersTest(unittest.TestCase):
                 self.assertEqual(sample(4, {})[near], -1)
                 self.assertEqual(sample(5, {near:0})[near], 0)
                 self.assertEqual(sample(6, {})[near], 0)
+                # The observation topic uses 50 for a withheld, unconfirmed
+                # return. It invalidates older visibility without creating a hit.
+                view = sample(7, {obstruction:50})
+                self.assertEqual(view[obstruction], -1)
+                self.assertEqual(view[near], -1)
+                self.assertEqual(sample(8, {})[near], -1)
+                self.assertEqual(sample(9, {near:0})[near], 0)
+                self.assertEqual(sample(10, {})[near], 0)
+                memory = motion_guard.LocalFreeSpaceMemory(0., profile['footprint'])
+                self.assertEqual(sample(11, {near:0})[near], 0)
+                self.assertEqual(sample(12, {})[near], -1)
+                self.assertEqual(sample(13, {near:50})[near], -1)
+                self.assertEqual(sample(14, {near:100})[near], 100)
 
     def test_indoor_unknown_front_and_unseen_rotation_corner_stop(self):
         self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))

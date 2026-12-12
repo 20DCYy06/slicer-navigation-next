@@ -19,6 +19,9 @@ class MotionLimits:
     def __init__(self, settings):
         self.quantize_c30d_output = settings.get("quantize_c30d_output", False)
         self.free_memory_s = float(settings.get("free_memory_s", .25 if settings.get("use_previous_free") else 0.))
+        # A profile with explicit observation memory consumes raw measurements.
+        # A zero duration disables borrowing while preserving their semantics.
+        self.observation_grid = "free_memory_s" in settings or self.free_memory_s > 0.
         if not math.isfinite(self.free_memory_s) or self.free_memory_s < 0:
             raise ValueError("free_memory_s must be finite and nonnegative")
         names = ("max_linear_mps", "max_angular_rps", "linear_acceleration_mps2",
@@ -315,7 +318,7 @@ class LocalFreeSpaceMemory:
         self.scans, self.geometry, self.grid = scans[first:]+(current,), geometry, grid
 
     def view(self, grid, now_stamp_s, now_received_s):
-        scans = self.scans if self.grid is grid else ()
+        scans = self.scans if self.grid is grid and self.ttl_s > 0 else ()
         recent = tuple(s for s in scans if 0 <= now_stamp_s-s.stamp <= self.ttl_s and
                        0 <= now_received_s-s.received <= self.ttl_s)
         if recent and recent[-1] is not scans[-1]:
@@ -331,6 +334,10 @@ class _LocalFreeView:
 
     def __getitem__(self, k):
         value = self.grid['data'][k]
+        # A neutral observation already obstructs older lines of sight in
+        # _FreeObservation. Never borrow for the return itself either.
+        if 0 < value < 100:
+            return -1
         if value >= 0:
             return value
         if k not in self.cache:
@@ -354,6 +361,8 @@ class _LocalFreeView:
         return 'no_recent_free'
 
     def reason(self, k):
+        if 0 < self.grid['data'][k] < 100:
+            return 'unconfirmed'
         if self.grid['data'][k] >= 0:
             return 'current_observed'
         self[k]

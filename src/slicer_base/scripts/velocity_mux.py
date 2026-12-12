@@ -46,7 +46,7 @@ class Guard:
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.lock = Lock()
         self.grid = None
-        self.free_memory = LocalFreeSpaceMemory(limits.free_memory_s, limits.footprint) if limits.free_memory_s else None
+        self.free_memory = LocalFreeSpaceMemory(limits.free_memory_s, limits.footprint) if limits.observation_grid else None
         self.trace_previous = trace_previous
         self.generation = None
         self.grid_freshness_s = float(rospy.get_param("~grid_freshness_s", 1.5))
@@ -90,7 +90,7 @@ class Guard:
                     resolution=info.resolution, sequence=message.header.seq, data=message.data)
         received = time.monotonic()
         observation = None
-        if self.free_memory is not None:
+        if self.free_memory is not None and self.free_memory.ttl_s > 0:
             try:
                 laser = self.buffer.lookup_transform(frame, 'laser_link', stamp).transform.translation
                 base = self.buffer.lookup_transform(frame, 'base_link', stamp).transform

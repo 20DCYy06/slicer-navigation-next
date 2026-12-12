@@ -99,7 +99,7 @@ class Sensor:
                        data=memoryview(obs.ravel()),sequence=seq)
         self.memory.observe(self.grid,stamp,stamp,laser,self.sim.pose,(0.,0.,0.))
         self.dims=(*self.origin,res)
-        def cost(a):return np.where(a<0,255,np.where(a>0,254,0)).astype('u1')
+        def cost(a):return np.where(a==0,0,np.where(a==100,254,255)).astype('u1')
         self.plan,self.now=cost(belief),cost(obs)
 
     def view(self,t):
