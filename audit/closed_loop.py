@@ -110,6 +110,12 @@ def params(label, alternatives=False):
     p=config['/**']['ros__parameters']
     if alternatives:p['bench_alternatives']=True
     primitive,follow,refresh=label.split('-')
+    if follow=='indoor':
+        # Reuse live candidate parameters, retaining the recorded primitive file and speed.
+        settings=Path(__file__).resolve().parents[1]/'research/mature_navigation/indoor/jazzy_nav.yaml'
+        indoor=yaml.safe_load(settings.read_text())
+        p['Grid'].update(indoor['planner_server']['ros__parameters']['GridBased'])
+        p['Follow'].update(indoor['controller_server']['ros__parameters']['FollowPath'])
     p['Grid'].update(variants(primitive))
     if follow=='arc':p['Follow']['use_rotate_to_heading']=False
     elif follow=='front':p['Follow']['rotate_to_heading_min_angle']=math.pi/2
@@ -118,7 +124,7 @@ def params(label, alternatives=False):
         # Retain native goal alignment and in-place rotation for a carrot almost directly behind.
         p['Follow']['rotate_to_heading_min_angle']=3*math.pi/4
         if follow=='gentle':p['Follow']['lookahead_dist']=.50
-    elif follow!='spin':raise ValueError(label)
+    elif follow not in ('spin','indoor'):raise ValueError(label)
     file='sim-'+label+'.yaml'
     Path(file).write_text(yaml.safe_dump(config))
     return file,refresh

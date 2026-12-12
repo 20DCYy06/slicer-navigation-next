@@ -118,7 +118,7 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
         preview=yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']['Follow']['lookahead_dist']
         # Independent factors. Keep the old combined "potential" trial reproducible.
         ranking=next((f for f in flags if f in ('route','potential')),'visible' in flags)
-        with Native(file) as nav:
+        with Native(file,xy=.04 if 'split' in flags else .08) as nav:
             for name in names:
                 if Path('../STOP').exists():raise SystemExit('Paused')
                 dest=folder/label/name

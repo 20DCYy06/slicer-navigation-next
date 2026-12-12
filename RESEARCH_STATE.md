@@ -5,12 +5,12 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 20:51 UTC 仅离线
+## 2026-12-12 21:00 UTC 仅离线
 
 - 本次 boot ID `82d10c0c-4c3e-418d-b5e7-3bf25862e14a`。19:17 UTC 复核正式五项服务运行，current 保持 2004963，当时导航任务为空，反馈与目标速度零。未接管。换电通知先 touch "$E/STOP"，核实进程结束、提交和磁盘同步。供电恢复后只读复核，再改名保留 STOP。严禁 field/restore、自动恢复任务或运动。
 - 换电前 15cca72。9e150ac 是仅仿真的运动候选，9884db0 补充真实光心层射线，6b70241 防止拒点错误借用已过时的空闲。详见[复现步骤](audit/README.md)。E/mapping/uncertain、E/fake/uncertain20、angle-shift 两组、visibility-native 完成。同名批次按 stats.json 或 state.bin 跳过完成项，不混跑不同输入。
 - a7fedb6 保存贴墙十个格线相位。E/loops/phase-{metric20,metric30,command}、E/mapping/band、E/terminal/paths-band.csv、E/metric/turn/allowed-detail-uncertain.csv 已完成。实录原始 20–30 cm 直接补充有副作用，暂不采用。标尺修正仅对相切有益。
 - 13edab9 和 E/height、E/logs/height-*.log。分高度方案在临时挡板撤走后仍留下 9 格，提前停车有效，尚无统一收益，未采用。E/loops/{online-observed,online-navfn,route-handoff,check-rank} 已对比 NavFn 路程排序和提前交接。闸机轨迹复现，长墙和 U 形有回退。
 - 6da13f6 修正投影，E/mapping/endpoint-bearing.json 两实现 7421 帧等价。E/logs/{projection-real,endpoint-two,planner-frozen,matched}.log。20° 盲区假底盘指定朝向原先 104，关平滑后发现内外层角度差，诊断 XML 复现 105，见最后一节研究日志和 E/fake/*/fake.*/{margins,review,refused}.json。重跑用 strict20.py 断言动作码。
-- E/routes/{frozen,path_area,reuse,turn_using}.py，E/logs/{matched-cost,turn-consuming,rows-stall}.log（最后一个为 rows-stall.csv），end-rough、end-rough-cost、end-rough-straight。原生限制解析代价并关闭平滑有收益。多排楼群保速降曲率有效。E/align 和 E/loops/yaw-* 中转向改低速弧线 15/16，但 panel_late 碰撞，否决。
-- E/loops/end-arc-cost 测试 RPP 阈值 π。E/terminal_pose 试用仅姿态目标行为树节点，E/fake/{rough-cost20,rough-cost-pose20} 走公开接口。均在私有目录，未改现场配置。
+- E/routes/{frozen,path_area,reuse,turn_using}.py，E/logs/{matched-cost,turn-consuming}.log 和 E/logs/rows-stall.csv，end-rough、end-rough-cost、end-rough-straight。原生限制解析代价并关闭平滑有收益。多排楼群保速降曲率有效。E/align 和 E/loops/yaw-* 中转向改低速弧线 15/16，但 panel_late 碰撞，否决。
+- E/loops/end-arc-cost、E/fake/native-checked 后仅研究 YAML 采用原生不平滑、解析代价上限 95、初始原地转向阈值 π。E/loops/arc-straight 在同参数加已存在的仅仿真备用直行。E/terminal_pose 试验姿态 BT，E/fake/{order-quantized,order-goal,rough-cost20,rough-cost-pose20}，公开终向 0.22 反复规划的对照。

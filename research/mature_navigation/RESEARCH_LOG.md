@@ -178,3 +178,9 @@
 
 - E/align/{worker.cpp,trial.py,test.py,challenge.py,panel.py}，E/loops/yaw-{admissible,challenge,current,near}。原地请求因输出扫入未知而失败时，试用 RPP 自身最小接近速度配合原角速度，原生碰撞和 Guard 仍须通过。合成终向任务 9/16→15/16，但同坐标较大转角偏离位置范围。最初工作器沿用 SimpleGoalChecker 默认 stateful=true，公开位置容差另算，超差均计失败。accurate.py 对齐现场 false 后问题仍在。
 - panel_late 是故意构造的压力条件。14.25 s 时在前方 23 mm 处突然加入横板，原控制停在板前 20.9 mm，弧线候选 14.9 s 后右前角与板重叠 0.39 mm。E/logs/panel.log 中对应格六次用历史空闲，一次本帧空闲。在 0.30 m 观测下板面可见，角点附近一直没有回波。取消所有历史可停住，三个现场起终点的合成任务却均中断。假设能看到 0.20 m 的方向采样也能停住，尚无相应实车保证。**否决原地转向直接加前进速度**。不以此为由降低碰撞保护或全局取消记忆。
+
+### 研究配置采用原生前进跟踪与解析连接约束
+
+- 只有研究树的 jazzy_nav.yaml 改为不平滑、解析连接代价上限 95、进入初始原地转向阈值 π。原生终点对向、预测碰撞、Guard 和停稳确认继续生效。end-arc-cost 用约 95.05，代价整数取值下与 95 等同。小房间 u_exit 相比 end-rough-cost 由静止 12.1 s 拒绝 242 次，变为沿曲线 8.169 m 到达、拒绝 1 次。pair1/3/6、两种大角度、gate_occlusion、wall 和临时挡板到达，no_exit、barrier、close_front 返回无路。多排楼群仍停 2 次。实验含仅仿真的前沿交接和 4 cm 内层容差。不能据此推定实车中的传感器、起转或反向短目标同样成功。
+- E/fake/native-checked 是隔离环境 ./run fake 原套件。公开位置目标到达，速度源丢失约 238 ms 首个零指令。取消、Hold、人工接管、急停首零分别约 19、6、1、2 ms，后续反馈均停稳。人工接管返回的一刻仍有残速。未测实车延迟。原 Guard 与 Mux 48 项通过。
+- E/loops/yaw-fresh 只允许以当前观测支持替代小弧线，仍有同点转身偏离 1.745 m 的反例。维持否决。

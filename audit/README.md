@@ -202,3 +202,11 @@ WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A"/angle_rooms.py independent-ran
 ```
 
 分支保存前的三组结果分别在 E/loops/online-observed、online-navfn、route-handoff，各自原目录标签仍写 +visible。后两组曾分别只读替换 E/routes/cost.py 和附加的 E/routes/handoff.py。可比较闸机轨迹与 E/loops/check-rank。
+
+用 E/bin/endpoint 映射为 bin/edge 后，native-indoor-valid 从当前研究树的 jazzy_nav.yaml 读两组原生插件参数，沿用原有原语文件和录制的速度。+split 只在离线实验中把内层平移阈值设为 4 cm，外层仍按请求的 8 cm 评价。以下为两个独立批次，大小场景不要混传。
+
+```bash
+V=native-indoor-valid+phase+route+handoff+split
+WARM_FRAMES=10 START_RAYS=0 SYNTHETIC_MIN_M=.30 /usr/bin/python3 "$A"/angle_rooms.py inner-small "$V" u_exit wall no_exit direction180 pair1 pair3 pair6
+WARM_FRAMES=10 START_RAYS=0 SYNTHETIC_MIN_M=.30 /usr/bin/python3 "$A"/angle_rooms.py inner-large "$V" gate_occlusion building_rows long_wall
+```
