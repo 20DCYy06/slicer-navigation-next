@@ -5,17 +5,16 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 21:57 UTC 室内现场
+## 2026-12-12 22:26 UTC 现场已结束，研究暂停
 
-- boot ID `1fd5e4c5-9de5-48e2-a715-21df101bdb66`。用户 21:55 UTC 明确授权本次切换到 Hold。交接前正式 navigation 已 inactive，正式底盘原本在 Hold。已通过临时用户单元 `slicer-indoor-1212-checkpoint.service` 运行原有 `./run field`，Restart=no。检查时研究底盘在线、Hold、无任务，正式 current 仍为 2004963。发点和确认只由用户操作。不能据记录猜测后续车辆状态，重连后先只读核对会话、任务与反馈，不重复启动。
-- 现场目录 `/home/ugv/workspace/data/slicer-indoor-20261212/field.Rm8HJdAp`，封口前为 navigation.bag.active。收尾先确认用户结束试验、底盘停车，再用原入口 ./run restore、核实录包已封口并恢复正式导航，保持 Hold。换电前先安全结束现场、核实停稳、同步记录。重启不得自行恢复任何任务。
-- 候选目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/indoor-1212/research/mature_navigation/indoor` 是独立 detached c777929。39fe8d3 在 mature-navigation-eval。操作卡和版本清单在 `/home/ugv/workspace/data/slicer-indoor-20261212/OPS.md` 同目录。验证数据在 E/indoor-1212，stock 为原样 ./run fake，sides 为假底盘替换房间与任务、仿照现场参数映射。两侧到达，左侧同帧两次短制动。实车第 1 段前进 0.65 m 已返回成功并恢复 Hold。第 2 段右后方起转成功，后因 stale pose or observed scan 返回 7。22:01 UTC Hold，传感器已恢复。现场优先保留版本和实时证据。后续状态以实时查询为准。
-- 只读预检留在 E/indoor-1212/site-initial.txt，34 组同步观测，五个动作状态均无活动目标。正式宽 32 cm，研究 remap 宽 36 cm。本次实时复核见 data/slicer-indoor-20261212/hand-over-215556.txt 及研究日志。
-- 离线任务因实车检查点已停，暂停标记归档为 E/STOP.pause-indoor-1212。测试结束后先核对现场结果，再恢复 public-radius 缺项。E/logs/public-radius.log 中小场景前 15+7 完成。E/loops/revisit 与 E/fake/shutter-* 不进入候选，未合入探索、临时等待、备用直行、20–30 cm 补点和更严格容差。
+- 用户 22:22 UTC 要求先到这里。E/STOP 已保存。无现场任务。下次用户要求继续后只恢复离线研究，不自动运行 field 或发送目标。先核实当时的服务与真实车况。
+- 归档入口 `/home/ugv/workspace/data/slicer-indoor-20261212/README.md`。同目录 field.Rm8HJdAp/navigation.bag 已封口，逐条读取 490205 条与索引一致。goals.csv 有 7 对公开任务及结果，4 次成功，全部确认停车。field.sha256、archive.sha256 和 candidate.sha256 已留存。实车候选固定在 build/worktrees/indoor-1212 的 detached c777929。原基线及正式 current 未改。
+- 本次 boot 1fd5e4c5-9de5-48e2-a715-21df101bdb66 的现场入口已通过 ./run restore 正常退出。22:24 UTC 研究会话和任务均空，正式底盘及 Guard 已恢复 Hold，四轮和目标速度零。正式 navigation 于交接之前已停，保留原状态。参见 verified-restore.log。
+- 继续时优先对照第 5、7 次在 8 cm 边界触发的微调与绕行。第 4 次通道末段新增占用，普通 RViz 目标的就近安全停车需求仅有冻结图对照，未部署。第 2 次观测时效中止、第 6 次中途制动续行仍需分开研究。结果和证据在归档的 evidence 及 E/indoor-1212。
+- E/logs/public-radius.log 中小场景前 15+7 完成。E/loops/revisit 与 E/fake/shutter-* 未入现场，未合入探索、临时等待、备用直行、20–30 cm 补点和更严格容差。
+
+## 先前断点
+
 - 换电断点 15cca72、7672ceb，旧暂停文件已归档。详细复现见 [audit/README.md](audit/README.md)，研究结论见[日志](research/mature_navigation/RESEARCH_LOG.md)。大回放按块的 state.bin 和仿真的 stats.json 跳过完成项，不要混用输入或覆盖旧成果。
 - 6da13f6、ca8a6ea、c777929 是目前研究版投影、原生前向跟踪参数与终向传递。E/loops/{arc-straight,heading-turn,heading-reissue} 已完成。备用直行、提前交接仅仿真。E/fake/heading-order 通过，heading-strict 末段仍有 105。保留 E/loops/{yaw-challenge,heading-turn}/ 下 panel_late 反例，拒绝直接加前进速度和一律收紧内层容差。
 - 已完成 E/mapping/positive 的 7421 帧、E/turn/allowed-detail-positive.csv、E/static_band/{measure,trace}.log 的五组静态对照和 E/loops/heading-positive。否决把原始近场命中直接写入现有 5 cm 持续保护图。E/bin/positive 为实验副本。
-
-## 22:19 UTC 现场追加
-
-- 第 3 次位置目标抵达。第 4 次通道末段新占用与旧路径冲突，固定方向重算 208。第 5 次贴边到达，停稳误差略超过 8 cm。现场仍使用原 c777929。E/indoor-1212/passage 保留冻结图、关键点及原生 Smac 对照。用户补充普通点位希望能在附近安全停车，仅作为离线研究目标。之后继续按公开 Action ID 计数，外层同一任务可有多次私有调度，不改 current。
