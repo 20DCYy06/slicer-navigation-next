@@ -9,7 +9,7 @@
 
 - boot ID `1fd5e4c5-9de5-48e2-a715-21df101bdb66`。用户 21:55 UTC 明确授权本次切换到 Hold。交接前正式 navigation 已 inactive，正式底盘原本在 Hold。已通过临时用户单元 `slicer-indoor-1212-checkpoint.service` 运行原有 `./run field`，Restart=no。检查时研究底盘在线、Hold、无任务，正式 current 仍为 2004963。发点和确认只由用户操作。不能据记录猜测后续车辆状态，重连后先只读核对会话、任务与反馈，不重复启动。
 - 现场目录 `/home/ugv/workspace/data/slicer-indoor-20261212/field.Rm8HJdAp`，封口前为 navigation.bag.active。收尾先确认用户结束试验、底盘停车，再用原入口 ./run restore、核实录包已封口并恢复正式导航，保持 Hold。换电前先安全结束现场、核实停稳、同步记录。重启不得自行恢复任何任务。
-- 候选目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/indoor-1212/research/mature_navigation/indoor` 是独立 detached c777929。39fe8d3 在 mature-navigation-eval。操作卡和版本清单在 `/home/ugv/workspace/data/slicer-indoor-20261212/OPS.md` 同目录。验证数据在 E/indoor-1212，stock 为原样 ./run fake，sides 为假底盘替换房间与任务、仿照现场参数映射。两侧到达，左侧同帧两次短制动。未验证真实完成。
+- 候选目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/indoor-1212/research/mature_navigation/indoor` 是独立 detached c777929。39fe8d3 在 mature-navigation-eval。操作卡和版本清单在 `/home/ugv/workspace/data/slicer-indoor-20261212/OPS.md` 同目录。验证数据在 E/indoor-1212，stock 为原样 ./run fake，sides 为假底盘替换房间与任务、仿照现场参数映射。两侧到达，左侧同帧两次短制动。实车第 1 段前进 0.65 m 已返回成功并恢复 Hold。21:58 UTC 核对时左后目标未知且邻近占用，已提示先核实右侧。后续状态以实时查询为准。
 - 只读预检留在 E/indoor-1212/site-initial.txt，34 组同步观测，五个动作状态均无活动目标。正式宽 32 cm，研究 remap 宽 36 cm。本次实时复核见 data/slicer-indoor-20261212/hand-over-215556.txt 及研究日志。
 - 离线任务因实车检查点已停，暂停标记归档为 E/STOP.pause-indoor-1212。测试结束后先核对现场结果，再恢复 public-radius 缺项。E/logs/public-radius.log 中小场景前 15+7 完成。E/loops/revisit 与 E/fake/shutter-* 不进入候选，未合入探索、临时等待、备用直行、20–30 cm 补点和更严格容差。
 - 换电断点 15cca72、7672ceb，旧暂停文件已归档。详细复现见 [audit/README.md](audit/README.md)，研究结论见[日志](research/mature_navigation/RESEARCH_LOG.md)。大回放按块的 state.bin 和仿真的 stats.json 跳过完成项，不要混用输入或覆盖旧成果。
