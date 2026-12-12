@@ -208,3 +208,10 @@
 - E/monitor/probe.cpp 调原生 CollisionMonitor::processApproach。限速后仍过原 MotionGuard，输入只有 20–30 cm 补充命中，不提供空闲。E/loops/mark-{latency,held}-{0,20,40,60,80} 是五组起始扫描序号，分别即时和延迟一帧。合成 panel_late 的危险反例用 4 cm 内层阈值，研究入口仍是 8 cm。原 4 cm 对照末端车身角点穿过平面 0.709 mm，只看当前帧的第 40 组仍穿过 0.239 和 0.400 mm。丢点后又起速。
 - 只保留 0.65 s 内的 odom 命中，十组末端角点距板 4.407–4.564 mm，均因无进展停车，无法据此证明可安全运动。E/monitor/velocity.csv 严格对齐 1667 次历史速度查询，当前帧和短保留都零额外预警。E/monitor/held.csv 的静态真实观测中，假设前进 0.12 m/s 时，挡板、拔线、拆模块分别增加 24、9、8 帧预警。风险由同一额外支路的回波放大。未纳入现场，保留原保护和容差。
 - E/monitor/revisit.log 有效路径保持、变长再确认、周期重算同输入。临时挡板 direct_resume 下额外确认使 4.510 m / 68.45 s 降为 2.222 m / 24.35 s。周期重算却使静态 detour 从 3.222 m / 36 s 恶化至 5.461 m / 70 s 超时，放弃周期重算。此处只模拟树的决策，E/fake/shutter-native 的真实行为树在近距离先获无路，原本就能恢复。
+
+### 2026-12-12 21:47 UTC 固定室内候选
+
+- 暂停 public-radius。临时宽板的隔离真行为树 E/fake/shutter-span、shutter-review-span、shutter-pause-span 从私有分发到结果约 65.0、65.6、25.2 秒。最后一组 CancelControl 等 2 s 再算。永久短板 shutter-pause-fixed 仍触发 105，已确认模拟停车。未引入候选；该试验 XML 还有第二个算路点，不适合作为指定终向的通用方案。
+- 版本 c7779291b2ade468af1620b4f926e392acd4a270，固定于独立目录 build/worktrees/indoor-1212。与 8c80cd9 的运行文件相同。保留前进弧线、有效路径沿用、扫描端点方位修正、制动过渡检查和指定航向传递。不加待验证的探索或近场支路。E/indoor-1212/candidate.sha256 含两个新编译二进制。旧基线和正式 current 未改。
+- 同一份候选的 stock/fake.TTowCDFI 中 0.65 m 位置目标实走模拟 0.572 m。桥接失联后约 0.229 s 首次零速，旧命令隔离、取消、Hold、接管、急停和停稳通过。31 个话题有数据，6 对目标与结果均在包。仅模拟底盘。另在 sides/fake.Ku2Rt6hW 用空室、假底盘和现场参数映射复现正式宽 32 cm 与研究宽 36 cm 并存。两张 Nav2 图和 Guard 实际扫掠边长均为 28 × 36 cm。左、右各相对后 0.70 m、侧 1.40 m，首个车体输出为 (0.022,±0.050)，约 32.5 和 32.9 s 内先后返回成功并确认停稳。左弧在相同的观测时间戳出现两次 observed braking sweep unknown，零输出后自行续行。动态制动、当前实车、通道和严格终向均未验证。
+- 部署前只读核对 ROS、TF、底盘、任务、正式服务、屏幕与空间。E/indoor-1212/OPS.md 和版本清单已复制至 data/slicer-indoor-20261212。现场检查优先空场启停、左右转、斜向收尾与挡板，保留自选场景。
