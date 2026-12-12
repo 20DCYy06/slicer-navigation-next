@@ -10,3 +10,5 @@
 2026-12-12 E/history 25 段完整，B 已保留。六任务车尾历史、原始云遮挡、原生 RPP 首步与近终点原生 Smac 对照已完成。参见 E/mapping/base-edge.json、E/turn、E/terminal/result-*.json 和研究日志。现有插件程序 E/terminal/build/nav2_worker，原生生成的短直行文件 E/terminal/primitives/short-lines.json。下一步做闭环验证、感知审查和陌生环境任务。重启后按 [离线命令](audit/README.md) 继续，未完成临时文件不算成功。
 
 已完成 E/loops/indoor-1（64 趟）与 indoor-2（28 趟）合成闭环。保留原生原语，优先核实感知冲突、目的地语义与自主恢复。小房间实验可用 E/STOP 暂停。每个场景的 stats.json 作为完成标记。
+
+E/paired、E/turn/allowed-{base,edge}.csv 及 E/fake/edge 已完成。原始云直接替换暂否，B 在已放行样本有 126/1667 条代价。接着审查车尾外部证据、不同高度与拒点遮挡，并验证原生 BT 保持路径。

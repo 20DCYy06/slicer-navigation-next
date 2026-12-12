@@ -68,3 +68,20 @@ env -i PATH=/usr/bin:/bin bwrap --die-with-parent --new-session --unshare-all \
 ```
 
 每一趟落盘到 E/loops/批次/参数/场景/，只有写完 trace.json 并原子替换 stats.json 后才算完整。需要暂停时在 E 建空文件 STOP。恢复时先移走该标记，重复同批命令，跳过已有结果。改代码或输入后另取批次名。
+
+## 近场配对与获准运动
+
+在上述主机 Noetic 环境下执行。cloud_probe 复用同一 PCL 3 cm、至少 3 个其他邻居、光心 50 cm 内查询。真实面标签、对应时标来自 D/nearfield-ror-study 的既有测量。paired/ground 是最终对照，paired 下同名早期文件不含相位复核。
+
+```bash
+cd "$E"
+g++ -std=c++17 -O2 -fPIC -shared -Ibin/edge "$A/cloud_probe.cpp" -o bin/edge/cloud_probe.so \
+  $(pkg-config --cflags --libs roscpp pcl_filters-1.10 eigen3)
+/usr/bin/python3 "$A/paired_cloud.py" . "$D/field.u7667UZT"
+/usr/bin/python3 "$A/near_report.py" .
+/usr/bin/python3 "$A/board_ground.py" . "$(dirname "$D")"
+/usr/bin/python3 "$A/allowed.py" . capture "$D/field.u7667UZT" "$R/recovery/session.bag"
+/usr/bin/python3 "$A/allowed.py" . base edge
+```
+
+paired/*.npz 按段保存筛选前后样本，off 是逐帧边界，raw、reg 各列为原始光心坐标 xyz 和拒绝标志。board_ground 每个录包保存一个 CSV。allowed 每个版本一个文件，time_only 是只用当前帧时首次不通过的扫掠，history 是含 1 秒记忆时的结果。两项为空表示复算允许，仅应用已记录的速度及检查项。
