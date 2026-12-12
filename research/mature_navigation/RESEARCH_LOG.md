@@ -190,3 +190,8 @@
 - Jazzy 1.3.14 的 NodeLattice 取最近航向，Controller Server 校验路径末姿态，ROS1 到达检查核对请求原值。E/fake/order-quantized 实际闭环中 (0.90, 0, 0.22) 的末端被取整到 0。内层多次成功，外层超 0.20 rad 容差，29 条路径后超时。原型 order-goal 对同目标一次完成。保留小型原生 BT.CPP 动作，只有姿态目标在成功规划后把末姿态方向换回请求值，坐标、路径中间点、原生预测碰撞、进展判据和 ROS1 接口不变。位姿语义仍以停稳后的公开结果为准。/plan 仍记录规划器原始朝向。
 - 研究树从空插件目录编译。E/fake/heading-order 通过，位置差 7.71 cm，角差 0.186 rad，随后只要位置的目标差 7.78 cm，两者各 1 次规划，确认停稳。E/fake/heading-strict 取消和重发后的位置任务通过，第三个姿态任务仅 1 条路径但 105，误差 7.70 cm、0.235 rad。110 条输出转动因后部未知被拒，不能算成功。假底盘不是实车。固定快照复算用 E/terminal_heading/worker.cpp 对应的 bench_restore_goal_heading，显式回放的路径保持原样。
 - E/fake/recent.py 只在有试验时刻之前数据的同一次运行内，核对进入后沿在历史车体中最好的包含余量。rough-cost-pose20 的 109 次、heading-strict 的 110 次均无一次在前一秒完全覆盖。discrete-tail20 与 unsmoothed-tail-reserve20 仅早期 19/119 与 20/103 次符合，加入 25 mm 定位余量后为零。E/metric/turn/uncertain.csv 中实车 1/3/6 次的相应 357 次初始转动，直接用以前位置会说有 237 次覆盖，要求 10 mm 余量则为零。静止漂移可制造假证据，未给 Guard 加规则。
+
+### 2026-12-12 21:16 UTC 第二次换电
+
+- arc-straight 多排楼群 127→1 次拒绝。heading-reissue 仅沿用假底盘首条路径、其后仿真，hold00 同样在终向被拒。heading-turn 的 RPP 外推在同点单姿态路径报控制不可用。横板 14.25 s 加入，4 cm 内层阈值试验末姿态角点穿板 0.709 mm，原阈值余 20.89 mm。两者均不推广。
+- 原始 20–30 cm 仅补充有效标障。静态 board 首组 297 帧的十种假想运动查询中 995 个由通过变成占用拒绝，尚需核对真实位置。未部署。E/STOP 已暂停全部研究。
