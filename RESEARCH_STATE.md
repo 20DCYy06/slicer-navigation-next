@@ -5,9 +5,10 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 19:35 UTC 仅离线
+## 2026-12-12 19:51 UTC 仅离线
 
 - 本次 boot ID `82d10c0c-4c3e-418d-b5e7-3bf25862e14a`。19:17 UTC 复核正式五项服务运行，current 保持 2004963，当时导航任务为空，反馈与目标速度零。未接管。换电通知先 touch "$E/STOP"，核实进程结束、提交和磁盘同步。供电恢复后只读复核，再改名保留 STOP。严禁 field/restore、自动恢复任务或运动。
 - 换电前 15cca72。9e150ac 是仅仿真的运动候选，9884db0 补充真实光心层射线，6b70241 防止拒点错误借用已过时的空闲。详见[复现步骤](audit/README.md)。E/mapping/uncertain、E/fake/uncertain20、angle-shift 两组、visibility-native 完成。同名批次按 stats.json 或 state.bin 跳过完成项，不混跑不同输入。
 - a7fedb6 保存贴墙十个格线相位。E/loops/phase-{metric20,metric30,command}、E/mapping/band、E/terminal/paths-band.csv、E/metric/turn/allowed-detail-uncertain.csv 已完成。实录原始 20–30 cm 直接补充有副作用，暂不采用。标尺修正仅对相切有益。
-- 正在验证 A 的第一版高度实验。查 E/logs/column-replay.log、{column,uncertain}-levels.log 及 metric-turn.log。断点可用 E/bin/column/replay mapping/column history/*/inputs.bin 续跑。仍无本轮实车验证。
+- 8b7ae59 为标尺修正。不同高度消障对照查 E/bin/{column,levels,voxel,columnrange,columnfixed}、E/logs/{column-history,height-clusters,height-controls}.log、E/height。7421 帧、历史 Smac、RPP 墙面复查均完成。columnfixed 保留强制动记忆，暂限独立实验，需查闭环动态残留。
+- 大场景仿真正运行 E/loops/online-observed、online-navfn。后者只读覆盖 E/routes/cost.py 为 mission.py。先查 logs/online-*.log 和每例 stats.json，核对闸机及建筑布局。

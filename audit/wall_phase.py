@@ -8,7 +8,6 @@ from angle_rooms import Floor,worlds,evaluate
 class Phase(Floor):
     minimum_range=float(os.environ.get("SYNTHETIC_MIN_M",".30"))
     def __init__(self,sim,*args):
-        sim.observed.fill(-1)
         self.offset=np.array(sim.world.start[:2])-[8.,15.]
         super().__init__(sim,*args)
     def samples(self,seq,p,laser):

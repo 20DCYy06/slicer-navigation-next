@@ -59,4 +59,5 @@ if __name__=='__main__':
     names=sys.argv[3:]
     if all(k in local for k in names):cases,sensor=local,Small
     else:sensor=Floor
-    evaluate(Path('../loops')/sys.argv[1],sys.argv[2],cases,names,limit=250.,sensor=sensor)
+    evaluate(Path('../loops')/sys.argv[1],sys.argv[2],cases,names,
+             limit=780. if sensor is Floor else 250.,sensor=sensor)

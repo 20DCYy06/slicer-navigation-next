@@ -19,6 +19,18 @@ int main() {
     ageing("no_view",wall,{bg});
     ageing("higher_beam",wall,{bg,above});
     ageing("lower_beam",high,{bg,low});
+    const XYZ behind_high{.745f,.047f,.490f}; // crosses x=.425 near z=.315
+    ageing("through_high",high,{bg,behind_high});
+    auto both=dense(wall);
+    const auto upper=dense(high);
+    both.insert(both.end(),upper.begin()+1,upper.end());
+    for(bool alternate:{false,true}) {
+        Run s;
+        const char *name=alternate ? "alternating_heights":"lower_only";
+        for(int i=0;i<2;++i) s.step(name,both,108,100);
+        for(int i=0;i<30;++i)
+            s.step(name,{bg,alternate && i%2 ? behind_high : low},108,100);
+    }
     ageing("sparse_and_adjacent",wall,{bg,wall,adjacent});
     ageing("sparse_alone",wall,{bg,wall});
     ageing("independent_clear",wall,{bg,adjacent});

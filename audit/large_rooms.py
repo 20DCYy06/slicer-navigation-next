@@ -10,6 +10,8 @@ import worlds
 class Rolling(Sensor):
     def __init__(self,sim,lib,blind,vary):
         super().__init__(sim,lib.with_name('libpages.so'),blind,vary)
+        # Simulator constructs its own planar scan. The mapper must be the only source.
+        sim.observed.fill(-1)
         # Real surfaces for the ray caster, supplied to the synthetic plant only.
         w,h=worlds.FIELD_SIZE
         sim._obstacles=np.vstack((sim._obstacles,[(-.25,0.,0.,h),(w,w+.25,0.,h),
