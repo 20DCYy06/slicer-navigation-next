@@ -1,9 +1,37 @@
 // Feed simulated, horizontal first echoes through the research mapper core.
 #include "observed_map_core.cpp"
 #include <memory>
+#include <map>
 
 extern "C" void* new_map() { return new ObservationGrid("map",true); }
 extern "C" void delete_map(ObservationGrid* p) { delete p; }
+
+// Lab-only paging to assess missions larger than the field node's 10 m grid.
+// Preserve the same world lattice, protection tree, hit flags and planning log odds.
+// Untouched positions are unknown. The caller supplies no obstacle labels.
+class Checkpoint {
+    std::map<std::pair<int,int>,std::pair<bool,float>> storage;
+public:
+    void slide(ObservationGrid& g,double x,double y) {
+        if (!g.initialized) return;
+        auto& o=g.grid.info.origin.position;
+        if (std::abs(x-o.x-5.)<1.5 && std::abs(y-o.y-5.)<1.5) return;
+        const int ox=std::lround(o.x/.05), oy=std::lround(o.y/.05);
+        const int nx=int(std::floor(x/.05))-100, ny=int(std::floor(y/.05))-100;
+        for (int k=0;k<40000;++k)
+            storage[{ox+k%200,oy+k/200}]={g.hit[k],g.planning_belief[k].getLogOdds()};
+        o.x=nx*.05;o.y=ny*.05;
+        for (int k=0;k<40000;++k) {
+            auto v=storage.find({nx+k%200,ny+k/200});
+            g.hit[k]=v!=storage.end() && v->second.first;
+            g.planning_belief[k].setLogOdds(v==storage.end()?0.f:v->second.second);
+        }
+    }
+};
+
+extern "C" void* new_cache() { return new Checkpoint; }
+extern "C" void delete_cache(Checkpoint* p) { delete p; }
+extern "C" void slide(Checkpoint* p,ObservationGrid* g,double x,double y) {p->slide(*g,x,y);}
 
 extern "C" int virtual_frame(ObservationGrid* p, unsigned seq, const double* pose,
                             int n, const float* xy, int8_t* now, int8_t* belief, double* origin) {

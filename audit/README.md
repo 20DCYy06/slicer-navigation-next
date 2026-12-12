@@ -105,3 +105,19 @@ bash "$A/observation_cases.sh" bin/self "$R/research"
 ```
 
 从 E/terminal 隔离环境运行 `/usr/bin/python3 "$A/map_paths.py" self shadowcells`，对照最新已到的观测图。E/mapping/self-shadowcells.json 用 compare_grid 生成。分别用 `allowed.py . shadowcells` 和 observation_cases.sh 检验旧命令及合成冲突。
+
+## 前沿与观测窗
+
+E/bin/edge 取自 B。本轮仿真使用 B。按前面命令编译 virtual_scan.cpp 为 libvirtual.so 和 libpages.so。在研究目录 `research/mature_navigation` 执行 `bash build_frontier.sh "$N/m-explore"`，N 为 slicer-mature-navigation-20261211 目录。请在隔离的 E/terminal 中按下述批次复跑，同时运行多个进程须分开 grid.bin、配置和日志工作目录。
+
+```bash
+V=native-gentle-valid+phase
+S="u_exit wall obstacle behind no_exit blind_turn blocked close_front"
+/usr/bin/python3 "$A/exploration.py" frontier-1 "$V" $S
+/usr/bin/python3 "$A/exploration.py" frontier-2 "$V+visible" $S
+/usr/bin/python3 "$A/exploration.py" frontier-3 "$V+potential" $S
+/usr/bin/python3 "$A/large_rooms.py" survey-1 "$V+visible" corridor_085 u_trap long_wall building_rows open_far gate_occlusion soft_escape
+/usr/bin/python3 "$A/large_rooms.py" survey-2 "$V+potential" corridor_085 u_trap long_wall
+```
+
+far-1 使用仅替换 virtual_scan.cpp 中 scan.range_max=20. 为 60. 后的 libpages.so，隔离挂载，不影响原文件。其它输入同 survey-1，场景为 corridor_085 soft_escape long_wall u_trap。只表示仿真有回波时的距离上界。

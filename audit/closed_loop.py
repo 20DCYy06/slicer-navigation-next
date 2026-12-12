@@ -40,7 +40,22 @@ def indoor_cases():
     worlds_.append(room('narrow',(.01,.025,0.),(2.8,.025,0.),[(.6,2.3,.425,1.2),(.6,2.3,-1.2,-.425)]))
     worlds_.append(room('close_front',(.01,.025,0.),(-.65,1.4,2.),[(.265,.32,-.32,.32)]))
     worlds_.append(room('blocked',(.01,.025,0.),(2.,.025,0.),[(.55,.62,-4.,4.)]))
+    for name in ('temporary','detour','barrier','near_crossing'):
+        worlds_.append(room(name,(.01,.025,0.),(2.8,.025,0.)))
+    worlds_.append(room('heading',(.01,.025,0.),(1.3,.025,math.pi/2),yaw=.20))
+    worlds_.append(room('aligned',(.01,.025,0.),(1.3,.025,0.),yaw=.20))
     return {w.name:w for w in worlds_}
+
+def change_world(t,sim,sensor):
+    # The plant injects obstacles. The planner learns about them only from subsequent scans.
+    scenario=sim.world.name
+    if t==3.:
+        box={'temporary':(.66,.72,-.27,.32),'near_crossing':(.54,.58,-.27,.32),
+             'detour':(1.55,1.66,-.38,.32),
+             'barrier':(1.55,1.66,-4.,4.)}.get(scenario)
+        if box:sim._obstacles=np.vstack((sim._obstacles,box))
+    if scenario=='temporary' and t==3.5:sim._obstacles=sim._obstacles[:-1]
+    if scenario=='near_crossing' and t==3.2:sim._obstacles=sim._obstacles[:-1]
 
 class Sensor:
     def __init__(self,sim,lib,blind=(-11.,9.),vary=False):
@@ -103,9 +118,9 @@ def constrain(prev,cmd,budget):
     return prev+min(budget,max(-budget,cmd-prev))
 
 def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=False,vary=False,
-        first_path=None):
+        first_path=None,mission=None,sensor_factory=Sensor):
     sim=Simulator(world)
-    sensor=Sensor(sim,Path('../bin/edge/libvirtual.so'),blind,vary)
+    sensor=sensor_factory(sim,Path('../bin/edge/libvirtual.so'),blind,vary)
     start=world.start;goal=world.goal
     path=[];log=[];events=[];control=[];plan=[]
     substitutions=0;last=(0.,0.);request=(0.,0.);stuck=None
@@ -113,7 +128,7 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
     margin=body_distance(start,sim._obstacles);rejects=pauses=0
     check=start;since=0.;arrived=False
     recompute=True;cycle=-1;probe=0.;moving=False
-    dt=.05
+    dt=.05;failure=None
     try:
         for k in range(round(limit/dt)):
             if k%20==0 and Path('../STOP').exists():
@@ -121,16 +136,21 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
             t=k*dt; q=sim.pose
             if stepper:stepper(t,sim,sensor)
             if k%2==0:sensor.observe(k//2,t)
-            if not arrived and k*3//4!=cycle:
+            if not arrived and not failure and k*3//4!=cycle:
                 cycle=k*3//4
                 change=dist(check,q)>.05 or abs(delta(q[2],check[2]))>.15
                 if change:check=q;since=t
                 if t-since>6.:
-                    reason='no_progress';break
+                    if mission and mission.stalled(t,q):
+                        recompute=True;check=q;since=t
+                    else:failure='no_progress'
                 replan=recompute or (refresh=='periodic' and k%20==0)
                 if not recompute and refresh=='valid' and k%20==0:replan=3
-                n=nav.step(sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,plan=replan,
-                           path=first_path if k==0 else None)
+                if mission:
+                    n=mission.step(t,nav,sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,replan)
+                else:
+                    n=nav.step(sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,plan=replan,
+                               path=first_path if k==0 else None)
                 if n['refreshed']:
                     probe=t
                     path=n['global_plan']
@@ -139,16 +159,19 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
                     recompute=False
                 control.append(n['control_ms'])
                 if not n['global_valid']:
-                    reason='no_path';break
-                if not n['valid']:
+                    failure='no_path'
+                elif not n['valid']:
                     if stuck is None:stuck=t
-                    if t-stuck>=1.:reason='controller_unavailable';break
+                    if t-stuck>=1.:failure='controller_unavailable'
                     if t-probe>=.5:recompute=True
                 else:stuck=None
                 if n['goal_reached']:
                     arrived=True
                     events.append([t,'controller_arrival',dist(goal,q)])
                 request=(n['vx'],n['wz']) if n['valid'] and not arrived else (0.,0.)
+                if failure:
+                    events.append([t,'brake',failure])
+                    request=(0.,0.)
             v,w=sim.velocity
             view=sensor.view(t)
             out,why=cfg.command(request,last,dt,q,(v,0.,w),view,t)
@@ -184,6 +207,8 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
             log.append([round(t,3),*q,v,w,*request,*out,dist(q,goal),clear,why])
             if clear<=0:
                 reason='contact_or_unresolved';break
+            if failure and not any(sim.velocity):
+                reason=failure;break
             if arrived and not any(sim.velocity):
                 reason='arrived' if dist(sim.pose,goal)<=world.xy_tol and (world.yaw_tol<0 or
                          abs(delta(sim.pose[2],goal[2]))<=world.yaw_tol) else 'endpoint_error'
@@ -196,6 +221,9 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
                plan_p95=float(np.percentile(plan,95)) if plan else None,
                control_p95=float(np.percentile(control,95)) if control else None)
     folder.mkdir(parents=True,exist_ok=True)
+    if mission:
+        stats.update(mission.stats())
+        events=sorted(events+mission.events,key=lambda e:e[0])
     (folder/'trace.json').write_text(json.dumps(dict(log=log,events=events)))
     (folder/'stats.tmp').write_text(json.dumps(stats))
     (folder/'stats.tmp').replace(folder/'stats.json')
@@ -207,8 +235,9 @@ if __name__=='__main__':
     for label in sys.argv[2].split(','):
         mode,*flags=label.split('+')
         file,refresh=params(mode)
-        with Native(file) as nav:
-            for name in sys.argv[3:] or cases:
+        with Native(file,angle=.20 if 'pose' in flags else -1.) as nav:
+            for name in sys.argv[3:] or list(cases)[:16]:
+                assert ('pose' in flags)==(cases[name].yaw_tol>=0)
                 if Path('../STOP').exists():raise SystemExit('Offline work paused')
                 dest=out/label/name
                 if (dest/'stats.json').exists():continue
@@ -218,5 +247,5 @@ if __name__=='__main__':
                     first=next(c['recorded'] for c in json.loads(Path('cases.json').read_text())
                                if name=='pair'+str(c['gen']))
                 r=run(cases[name],nav,refresh,dest,project='project' in flags,vary='phase' in flags,
-                      first_path=first)
+                      first_path=first,stepper=change_world)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),r['guard'],flush=True)

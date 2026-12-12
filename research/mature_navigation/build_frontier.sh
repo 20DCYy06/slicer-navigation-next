@@ -6,5 +6,5 @@ test "$(git -C "$src" rev-parse HEAD)" = 712bdd41027b645c9c876a4c0071478f090825e
 source /opt/ros/noetic/setup.bash
 mkdir -p build
 g++ -O3 -std=c++17 -fPIC -shared frontier_adapter.cpp "$src/explore/src/frontier_search.cpp" \
-  -I"$src/explore/include" $(pkg-config --cflags --libs costmap_2d roscpp) \
+  -I"$src/explore/include" $(pkg-config --cflags --libs costmap_2d roscpp navfn) \
   -Wl,-rpath,/opt/ros/noetic/lib -o build/libfrontiers.so

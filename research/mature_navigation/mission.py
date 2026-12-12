@@ -15,23 +15,36 @@ class FrontierTargets:
             np.ctypeslib.ndpointer(np.uint8, flags='C_CONTIGUOUS'), ct.c_int, ct.c_int,
             *([ct.c_double] * 5), np.ctypeslib.ndpointer(np.int32, flags='C_CONTIGUOUS')]
         self.search.restype = ct.c_int
+        self.potential = native.travel_potential
+        self.potential.argtypes = [np.ctypeslib.ndpointer(np.uint8, flags='C_CONTIGUOUS'),
+                                   ct.c_int,ct.c_int,ct.c_double,ct.c_int,ct.c_int,
+                                   np.ctypeslib.ndpointer(np.float32, flags='C_CONTIGUOUS')]
+        self.potential.restype = None
         self.recent = []
 
     def exclude(self, target, until):
         self.recent.append((target[0], target[1], until))
 
-    def candidates(self, observed, resolution, x0, y0, pose, goal, now):
+    def candidates(self, observed, resolution, x0, y0, pose, goal, now, visible=False):
         raw = np.where(observed < 0, 255, np.where(observed == 0, 0, 254)).astype(np.uint8)
         groups = np.zeros(raw.shape, np.int32)
         count = self.search(raw, raw.shape[1], raw.shape[0], resolution, x0, y0,
                             pose[0], pose[1], groups)
         if count == 0:
             return []
+        if visible:
+            # The inscribed radius is a necessary clearance at the frontier.
+            # A frontier behind a wall cannot be observed through that wall.
+            to_wall = ndimage.distance_transform_edt(observed != 100) * resolution
+            groups[to_wall < .105] = 0
+            if not groups.any():
+                return []
         # Frontier points are unknown, often forming a single long curved rim.
         # Select a known observation pose inset from one of the actual frontiers.
         frontier_distance, nearest = ndimage.distance_transform_edt(groups == 0, return_indices=True)
         clearance = ndimage.distance_transform_edt(observed == 0) * resolution
-        fy, fx = np.nonzero((raw == 0) & (clearance >= .28)
+        reaches = to_wall > frontier_distance * resolution if visible else True
+        fy, fx = np.nonzero((raw == 0) & (clearance >= .28) & reaches
                             & (frontier_distance * resolution >= .35)
                             & (frontier_distance * resolution <= .9))
         if not len(fx):
@@ -42,7 +55,26 @@ class FrontierTargets:
         gain = np.bincount(groups.ravel())[groups[nearest[0, fy, fx], nearest[1, fy, fx]]]
         # Distances and the capped visible frontier length are in metres.
         score = np.hypot(x - goal[0], y - goal[1]) + .25 * travel - .08 * np.minimum(gain * resolution, 3)
-        score[travel < .55] = np.inf
+        if visible:
+            rx = x0 + (nearest[1, fy, fx] + .5) * resolution
+            ry = y0 + (nearest[0, fy, fx] + .5) * resolution
+            score = (np.hypot(rx - goal[0], ry - goal[1]) + .25 * travel
+                     + frontier_distance[fy, fx] * resolution - .08 * np.minimum(gain * resolution, 3))
+        if visible == 'potential':
+            def field(cost,source):
+                out=np.empty(cost.shape,np.float32)
+                self.potential(cost,cost.shape[1],cost.shape[0],resolution,
+                               math.floor((source[0]-x0)/resolution),math.floor((source[1]-y0)/resolution),out)
+                return out
+            # Reuse native NavFn for distance ranking. A metre of unseen travel costs about
+            # two clear metres. Unknown is still impassable for the actual approach.
+            soft=np.where(to_wall<=.45,252*np.exp(-5*np.maximum(0,to_wall-.105)),0)
+            cost=np.where(to_wall<.105,254,soft).astype('u1')
+            here=field(np.where(observed<0,254,cost).astype('u1'),pose)
+            remaining=field(np.maximum(cost,np.where(observed<0,64,0)).astype('u1'),goal)
+            score=(here[fy,fx]+frontier_distance[fy,fx]*resolution+
+                   remaining[nearest[0,fy,fx],nearest[1,fy,fx]]-.08*np.minimum(gain*resolution,3))
+        score[travel < (.08+resolution if visible=='potential' else .55)] = np.inf
         self.recent = [point for point in self.recent if point[2] > now]
         for bx, by, _ in self.recent:
             score[(x-bx)**2 + (y-by)**2 < .85**2] = np.inf

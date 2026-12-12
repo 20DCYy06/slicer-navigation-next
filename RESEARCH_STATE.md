@@ -5,14 +5,9 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 当前检查点
+## 当前检查点 2026-12-12
 
-2026-12-12 E/history 25 段完整，B 已保留。六任务车尾历史、原始云遮挡、原生 RPP 首步与近终点原生 Smac 对照已完成。参见 E/mapping/base-edge.json、E/turn、E/terminal/result-*.json 和研究日志。现有插件程序 E/terminal/build/nav2_worker，原生生成的短直行文件 E/terminal/primitives/short-lines.json。下一步做闭环验证、感知审查和陌生环境任务。重启后按 [离线命令](audit/README.md) 继续，未完成临时文件不算成功。
-
-已完成 E/loops/indoor-1（64 趟）与 indoor-2（28 趟）合成闭环。保留原生原语，优先核实感知冲突、目的地语义与自主恢复。小房间实验可用 E/STOP 暂停。每个场景的 stats.json 作为完成标记。
-
-E/paired、E/turn/allowed-{base,edge}.csv 及 E/fake/edge 已完成。原始云直接替换暂否，B 在已放行样本有 126/1667 条代价。接着审查车尾外部证据、不同高度与拒点遮挡，并验证原生 BT 保持路径。
-
-完成路径快照复用、车体占据上界和 indoor-3/4。indoor-5 按 audit/README.md 断点续跑。E/bin/self 为统一车体掩膜的离线候选，E/bin/edge 和 E/bin/self 下 probes.csv 保存相同合成观测对照。
-
-自车掩膜候选 E/bin/self 与 edge 逐帧相同，合成有效。保留独立提交。下一项检查同格多高度、疑似回波遮挡与误清除，不改变正式 current。
+- E/history 已完成 25 段、7421 帧。E/mapping 的 base、edge、self、shadowcells，E/turn 的首帧与已放行命令，E/paired 的原始云及注册云，E/terminal 的 120 次原生规划和路径延用，E/fake/edge 的假底盘已保存。B 对旧命令有 126/1667 条额外拒绝。未放宽 Guard。
+- E/loops 的 indoor-1 至 5、counter-1/2、frontier-1 至 3、survey-1/2 已完成。详见日志和 [离线复现命令](audit/README.md)。按场景 stats.json 和各段 state.bin 识别已完成项，未完成的临时输出不算成功。重复同一批命令会跳过已完成场景，不要混用不同条件的批次名。
+- 正在对照 20 m 有限回波截断 E/loops/far-1。下一步核查贴边与转角失败、原生路径保持与姿态语义、假底盘和误清障反例。没有上车版本。
+- 计划停机用 `touch /home/ugv/workspace/data/slicer-autonomy-20261212/STOP` 暂停闭环仿真，其余任务按进程检查和结束。保存提交并 `sync -f .`。重启核实后若有 STOP，将它改名保留再按对应批次续跑。无自动启动项。
