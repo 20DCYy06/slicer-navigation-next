@@ -1,0 +1,207 @@
+"""Small indoor counterfactuals, physical start/goal pairs in artificial rooms.
+Use only generated observations. No future bag poses, paths or obstacle labels."""
+import ctypes as ct
+import json,math,sys
+from pathlib import Path
+import numpy as np
+import yaml
+from terminal import Native,variants
+from turn_replay import ROOT,lim,g,cfg
+sys.path.insert(0,str(ROOT/'research/mature_navigation'))
+import worlds
+from worlds import World,Simulator,body_distance,integrate
+
+def dist(p,q):
+    return math.hypot(p[0]-q[0],p[1]-q[1])
+
+def delta(a,b):
+    return math.remainder(a-b,2*math.pi)
+
+def room(name,start,goal,boxes=(),yaw=-1):
+    x,y=start[:2]
+    wall=[(x-4.1,x-4,y-4.1,y+4.1),(x+4,x+4.1,y-4.1,y+4.1),
+          (x-4,x+4,y-4.1,y-4),(x-4,x+4,y+4,y+4.1)]
+    worlds._GEOMETRY[name]=np.array([*wall,*boxes],dtype=float)
+    return World(name,tuple(start),tuple(goal),.08,yaw)
+
+def indoor_cases():
+    cases=json.loads(Path('cases.json').read_text())
+    worlds_=[]
+    for gen in [1,2,3,4,5,6]:
+        case=next(c for c in cases if c['gen']==gen)
+        worlds_.append(room(f'pair{gen}',case['loc'],[*case['goal'],case['fixed']]))
+    for i in [67,69,74]:
+        c=cases[i]
+        worlds_.append(room('near'+str(i),[*c['start'][:2],c['loc'][2]],[*c['goal'],c['fixed']]))
+    worlds_.append(room('straight',(0.,.025,0.),(2.,.025,0.)))
+    worlds_.append(room('oblique',(.015,.025,0.),(2.,1.,.46)))
+    worlds_.append(room('behind',(.015,.025,0.),(-2.,.025,math.pi)))
+    worlds_.append(room('obstacle',(.014,.025,0.),(2.8,.025,0.),[(1.,1.3,-.55,.4)]))
+    worlds_.append(room('narrow',(.01,.025,0.),(2.8,.025,0.),[(.6,2.3,.425,1.2),(.6,2.3,-1.2,-.425)]))
+    worlds_.append(room('close_front',(.01,.025,0.),(-.65,1.4,2.),[(.265,.32,-.32,.32)]))
+    worlds_.append(room('blocked',(.01,.025,0.),(2.,.025,0.),[(.55,.62,-4.,4.)]))
+    return {w.name:w for w in worlds_}
+
+class Sensor:
+    def __init__(self,sim,lib,blind=(-11.,9.),vary=False):
+        self.sim=sim
+        self.vary=vary
+        self.lib=ct.CDLL(str(lib))
+        self.lib.new_map.restype=ct.c_void_p
+        self.lib.delete_map.argtypes=[ct.c_void_p]
+        self.lib.virtual_frame.argtypes=[ct.c_void_p,ct.c_uint,ct.c_void_p,ct.c_int,ct.c_void_p,
+                                       ct.c_void_p,ct.c_void_p,ct.c_void_p]
+        self.state=self.lib.new_map()
+        self.angles=np.deg2rad(np.arange(-180-blind[0],180-blind[1],.5)+.25)
+        self.origin=np.zeros(2)
+        self.memory=g.LocalFreeSpaceMemory(lim.free_memory_s,lim.footprint)
+
+    def close(self):
+        if self.state:self.lib.delete_map(self.state);self.state=None
+
+    def observe(self,seq,stamp):
+        p=np.array(self.sim.pose,dtype='f8')
+        laser=p[0]+.06*math.cos(p[2]),p[1]+.06*math.sin(p[2])
+        phase=np.deg2rad(.5*((.618033989*seq+.5)%1-.5)) if self.vary else 0.
+        angles=self.angles+phase
+        r=self.sim.raycast(*laser,angles+p[2])[0]
+        xy=np.column_stack([.06+r*np.cos(angles),r*np.sin(angles)]).astype('f4')
+        assert np.isfinite(xy).all()  # indoor rooms have surrounding walls
+        obs=np.empty((200,200),'i1');belief=np.empty_like(obs)
+        rc=self.lib.virtual_frame(self.state,seq,p.ctypes.data,len(xy),xy.ctypes.data,obs.ctypes.data,
+                                   belief.ctypes.data,self.origin.ctypes.data)
+        if rc:raise RuntimeError('failed to create virtual scan')
+        res=float(np.float32(.05))
+        self.grid=dict(frame='map',origin=(*self.origin.tolist(),0.),resolution=res,width=200,height=200,
+                       data=memoryview(obs.ravel()),sequence=seq)
+        self.memory.observe(self.grid,stamp,stamp,laser,self.sim.pose,(0.,0.,0.))
+        self.dims=(*self.origin,res)
+        def cost(a):return np.where(a<0,255,np.where(a>0,254,0)).astype('u1')
+        self.plan,self.now=cost(belief),cost(obs)
+
+    def view(self,t):
+        return dict(self.grid,data=self.memory.view(self.grid,t,t))
+
+def params(label):
+    config=yaml.safe_load(Path('field.yaml').read_text())
+    p=config['/**']['ros__parameters']
+    primitive,follow,refresh=label.split('-')
+    p['Grid'].update(variants(primitive))
+    if follow=='arc':p['Follow']['use_rotate_to_heading']=False
+    elif follow!='spin':raise ValueError(label)
+    file='sim-'+label+'.yaml'
+    Path(file).write_text(yaml.safe_dump(config))
+    return file,refresh
+
+def constrain(prev,cmd,budget):
+    return prev+min(budget,max(-budget,cmd-prev))
+
+def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=False,vary=False):
+    sim=Simulator(world)
+    sensor=Sensor(sim,Path('../bin/edge/libvirtual.so'),blind,vary)
+    start=world.start;goal=world.goal
+    path=[];log=[];events=[];control=[];plan=[]
+    substitutions=0;last=(0.,0.);request=(0.,0.);stuck=None
+    reason='timeout';distance=rotation=0.;dmin=dist(start,goal)
+    margin=body_distance(start,sim._obstacles);rejects=pauses=0
+    check=start;since=0.;arrived=False
+    recompute=True;cycle=-1;probe=0.;moving=False
+    dt=.05
+    try:
+        for k in range(round(limit/dt)):
+            if k%20==0 and Path('../STOP').exists():
+                raise SystemExit('Offline work paused. Rerun the same batch to finish this trial.')
+            t=k*dt; q=sim.pose
+            if stepper:stepper(t,sim,sensor)
+            if k%2==0:sensor.observe(k//2,t)
+            if not arrived and k*3//4!=cycle:
+                cycle=k*3//4
+                change=dist(check,q)>.05 or abs(delta(q[2],check[2]))>.15
+                if change:check=q;since=t
+                if t-since>6.:
+                    reason='no_progress';break
+                replan=recompute or (refresh=='periodic' and k%20==0)
+                n=nav.step(sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,plan=replan)
+                if replan:
+                    probe=t
+                    path=n['global_plan']
+                    plan.append(n['plan_ms'])
+                    events.append([t,'plan',path])
+                    recompute=False
+                control.append(n['control_ms'])
+                if not n['global_valid']:
+                    reason='no_path';break
+                if not n['valid']:
+                    if stuck is None:stuck=t
+                    if t-stuck>=1.:reason='controller_unavailable';break
+                    if t-probe>=.5:recompute=True
+                else:stuck=None
+                if n['goal_reached']:
+                    arrived=True
+                    events.append([t,'controller_arrival',dist(goal,q)])
+                request=(n['vx'],n['wz']) if n['valid'] and not arrived else (0.,0.)
+            v,w=sim.velocity
+            view=sensor.view(t)
+            out,why=cfg.command(request,last,dt,q,(v,0.,w),view,t)
+            # Counterfactual only. Reduce curvature while keeping the RPP speed.
+            # Never replace a stopped controller, a measured hazard or an occupied sweep.
+            if project and why and request[0]>0 and request[1]:
+                tr=g.GuardTrace()
+                cfg.command(request,last,dt,q,(v,0.,w),view,t,tr)
+                if tr.trigger=='output' and tr.checks['output'].cause=='unknown':
+                    for scale in (.5,0.):
+                        alt=(request[0],request[1]*scale)
+                        u,reason_alt=cfg.command(alt,last,dt,q,(v,0.,w),view,t)
+                        if not reason_alt and u[0]>0:
+                            substitutions+=1
+                            events.append([t,'curvature_trial',alt])
+                            out,why=u,''
+                            break
+            if why:
+                rejects+=1
+                if not log or why!=log[-1][-1]:events.append([t,'guard',why])
+            last=out
+            vn=constrain(v,out[0],lim.linear_braking_mps2*dt)
+            wn=constrain(w,out[1],lim.angular_acceleration_rps2*dt)
+            ds,da=(vn+v)*.5*dt,(wn+w)*.5*dt
+            clear=sim._sweep_clearance(q,ds,da)
+            margin=min(margin,clear)
+            sim.pose=integrate(q,ds,da)
+            sim.velocity=(vn,wn)
+            distance+=abs(ds);rotation+=abs(da)
+            dmin=min(dmin,dist(sim.pose,goal))
+            was=moving;moving=abs(vn)>.01 or abs(wn)>.05
+            if was and not moving and not arrived:pauses+=1
+            log.append([round(t,3),*q,v,w,*request,*out,dist(q,goal),clear,why])
+            if clear<=0:
+                reason='contact_or_unresolved';break
+            if arrived and not any(sim.velocity):
+                reason='arrived' if dist(sim.pose,goal)<=world.xy_tol and (world.yaw_tol<0 or
+                         abs(delta(sim.pose[2],goal[2]))<=world.yaw_tol) else 'endpoint_error'
+                break
+    finally:sensor.close()
+    # Unsuccessful runs terminate the virtual trial; a moving failure is never counted as arrival.
+    stats=dict(scene=world.name,status=reason,t=round(t,3),goal=goal,final=sim.pose,
+               error=dist(sim.pose,goal),best=dmin,length=distance,turn=rotation,stops=pauses,guard=rejects,
+               clearance_lower=margin,plans=len(plan),still=not any(sim.velocity),alternatives=substitutions,
+               plan_p95=float(np.percentile(plan,95)) if plan else None,
+               control_p95=float(np.percentile(control,95)) if control else None)
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/'trace.json').write_text(json.dumps(dict(log=log,events=events)))
+    (folder/'stats.tmp').write_text(json.dumps(stats))
+    (folder/'stats.tmp').replace(folder/'stats.json')
+    return stats
+
+if __name__=='__main__':
+    out=Path('../loops')/sys.argv[1]
+    cases=indoor_cases()
+    for label in sys.argv[2].split(','):
+        mode,*flags=label.split('+')
+        file,refresh=params(mode)
+        with Native(file) as nav:
+            for name in sys.argv[3:] or cases:
+                if Path('../STOP').exists():raise SystemExit('Offline work paused')
+                dest=out/label/name
+                if (dest/'stats.json').exists():continue
+                r=run(cases[name],nav,refresh,dest,project='project' in flags,vary='phase' in flags)
+                print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),r['guard'],flush=True)

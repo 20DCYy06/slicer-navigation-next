@@ -47,3 +47,24 @@ bash "$M/nav2_in_image.sh" "$PWD" /bin/bash -c 'cmake -S /study/nav2_worker -B b
 ```
 
 每种设置完成后单独保存 result-*.json。已有的结果不会覆盖。固定终向比较看 control=map、heading=fixed。open 是清空环境的合成负对照，不能用于运动。速度判断以 rpp_turn 的重新对齐为准，terminal 的首点航向已被规划器量化。
+
+## 小房间闭环
+
+先在 E 下用上面的 Noetic 环境和 edge 提取出的核心生成模拟传感器。原生插件在隔离环境使用。一个 terminal 目录一次只跑一个进程。只读代码和外部数据，E 内写结果。
+
+```bash
+cd "$E"
+d=bin/edge
+g++ -std=c++17 -O2 -fPIC -shared -I"$d" "$A/virtual_scan.cpp" -Wl,-rpath,/opt/ros/noetic/lib \
+  -o "$d/libvirtual.so" $(pkg-config --cflags --libs roscpp tf2_ros tf2_geometry_msgs message_filters octomap pcl_filters-1.10 eigen3)
+# 宿主机用下列隔离环境。c30d 等设备不可见，不连接现场网络。
+env -i PATH=/usr/bin:/bin bwrap --die-with-parent --new-session --unshare-all \
+ --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs /dev/shm --bind "$E" "$E" \
+ --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv OMP_NUM_THREADS 1 \
+ --setenv OPENBLAS_NUM_THREADS 1 --setenv PYTHONDONTWRITEBYTECODE 1 --setenv NAV2_ROOTFS "$NAV2_ROOTFS" \
+ --setenv A "$A" --setenv LD_LIBRARY_PATH /opt/ros/noetic/lib --chdir "$E/terminal" /bin/bash
+/usr/bin/python3 "$A/closed_loop.py" indoor-1 native-spin-periodic,native-arc-periodic,native-arc-keep,lines_discrete-arc-periodic
+/usr/bin/python3 "$A/closed_loop.py" indoor-2 native-arc-keep+project,native-arc-keep+phase,native-arc-keep+project+phase,native-spin-keep+phase pair3 pair6 pair1 close_front pair5 narrow oblique
+```
+
+每一趟落盘到 E/loops/批次/参数/场景/，只有写完 trace.json 并原子替换 stats.json 后才算完整。需要暂停时在 E 建空文件 STOP。恢复时先移走该标记，重复同批命令，跳过已有结果。改代码或输入后另取批次名。

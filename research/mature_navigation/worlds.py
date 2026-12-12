@@ -149,14 +149,8 @@ class Simulator:
             self.x0 -= left * r
             self.y0 -= bottom * r
 
-    def observe(self):
-        """First-return ray casting with 90 degrees of rear occlusion. No-hit rays clear to 5 m."""
-        if self._last_scan_pose == self.pose:
-            return self.observed
-        self._expand()
-        self._last_scan_pose = self.pose
-        x, y, yaw = self.pose
-        angles = ANGLES + yaw
+    def raycast(self, x, y, angles):
+        """Return first-hit distances from a given optical origin. Geometry stays in the plant."""
         dx, dy = np.cos(angles), np.sin(angles)
         # Actual zero ray components use a negligible denominator for slab intersections.
         sx = np.where(abs(dx) > 1e-12, dx, 1e-12)
@@ -168,6 +162,16 @@ class Simulator:
             entry = np.maximum(np.minimum(tx0, tx1), np.minimum(ty0, ty1))
             exit_at = np.minimum(np.maximum(tx0, tx1), np.maximum(ty0, ty1))
             ranges = np.minimum(ranges, np.where((entry >= 0) & (entry <= exit_at), entry, np.inf))
+        return ranges, dx, dy
+
+    def observe(self):
+        """First-return ray casting with 90 degrees of rear occlusion. No-hit rays clear to 5 m."""
+        if self._last_scan_pose == self.pose:
+            return self.observed
+        self._expand()
+        self._last_scan_pose = self.pose
+        x, y, yaw = self.pose
+        ranges, dx, dy = self.raycast(x, y, ANGLES + yaw)
         hit = ranges <= SENSOR_RANGE
         length = np.minimum(ranges + 1.e-7, SENSOR_RANGE)
         ex = np.floor((x + length * dx - self.x0) / self.resolution).astype(int)
