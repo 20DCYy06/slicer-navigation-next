@@ -41,7 +41,8 @@ def analyze(folder):
         twist=(v,0.,w)
         tr=g.GuardTrace()
         check=g._stopping_sweep(p,twist,twist,lim,dict(grid,trace=tr),dt)
-        if not tr.collision_cell:continue
+        if not check.cause:continue
+        assert tr.collision_cell
         x,y,val=tr.collision_cell
         r=grid['resolution']
         dx=(x+.5)*r+grid['origin'][0]-p[0];dy=(y+.5)*r+grid['origin'][1]-p[1]
@@ -57,7 +58,8 @@ def analyze(folder):
     if rows:
         with (folder/'cells.csv').open('w') as f:
             w=csv.DictWriter(f,fieldnames=rows[0]);w.writeheader();w.writerows(rows)
-    print(folder.name,'plans',np.round(paths,3).tolist()[:4],'final pose',np.round(poses[-1][1:],3))
+    print(folder.name,'plans',np.round(paths,3).tolist()[:4],'final pose',np.round(poses[-1][1:],3),
+          'still blocked',len(rows),'of',len(diagnostics))
     for gen in range(1,len(goals)+1):
         s=[r for r in rows if r['gen']==gen]
         if not s:continue

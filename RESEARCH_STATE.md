@@ -13,3 +13,5 @@
 - 计划停机用 `touch /home/ugv/workspace/data/slicer-autonomy-20261212/STOP` 暂停闭环仿真，其余任务按进程检查和结束。保存提交并 `sync -f .`。重启核实后若有 STOP，将它改名保留再按对应批次续跑。无自动启动项。
 
 - E/fake/retain 与另外两个转向反例，E/turn/rpp-shadowcells.csv，E/loops/far-1 均已完成。下一步核查几何扫掠的保守误差，重点看左后侧跨界格。假底盘的额外测试程序只运行 E/fake/*.py 在隔离环境绑定到 indoor/fake.py，不得运行 field。
+
+- 临时对照 E/flux/constant-turn.patch 与 E/flux/check.csv 已保存。仓库正在改进变速段的几何包络，未完成前不得上车。按 git status 检查未提交变更，不要套用旧补丁覆盖当前文件。
