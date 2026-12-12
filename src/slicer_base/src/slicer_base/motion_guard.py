@@ -384,7 +384,58 @@ def _outside_edge(polygon, a, b):
     return result
 
 
-def _grid_blockage(polygon, grid, threshold, unknown, outside_is_blocked=True, original=None):
+def _entering_faces(first, directions, enclosure):
+    """Bound just the moving boundary that can admit previously exterior points."""
+    for i, b in enumerate(first):
+        a = first[i-1]
+        # Outward normal speed is affine along a rigid edge. Interpolating its
+        # two endpoint maxima bounds it for all twists in this interval.
+        v = max(-_cross(a, b, d[i-1]) for d in directions)
+        w = max(-_cross(a, b, d[i]) for d in directions)
+        if max(v, w) <= 0.:
+            continue
+        section = []
+        for points in enclosure:
+            p, q = points[i-1], points[i]
+            if min(v, w) < 0.:
+                fraction = v / (v-w)
+                cut = (p[0]+fraction*(q[0]-p[0]), p[1]+fraction*(q[1]-p[1]))
+                if v < 0.:
+                    p = cut
+                else:
+                    q = cut
+            section.extend((p, q))
+        yield _hull(section)
+
+
+def _variable_step(first, before, footprint, grid, duration, twists):
+    # A point has body velocity u = (v - w*y, lateral + w*x). For |angle| < pi/2,
+    # R(angle)u = cos(angle)*(u + tan(angle)*J*u), with J the 90 degree rotation.
+    # Its integral lies in the hull of zero and the extremes of twist and tangent,
+    # scaled by duration. This also covers each intermediate mean-twist arc.
+    angle = before[2]-grid['origin'][2]
+    scale = duration/grid['resolution']
+    c, s = math.cos(angle)*scale, math.sin(angle)*scale
+    turn = [t[2]*duration for t in twists] + [0.]
+    slopes = {math.tan(min(turn)), math.tan(max(turn))}
+    directions, envelope = [], [first]
+    for v, l, w in twists:
+        if v == l == w == 0.:
+            continue  # The zero displacement is already in first.
+        speed = [(v-w*y, l+w*x) for x, y in footprint]
+        delta = [(c*dx-s*dy, s*dx+c*dy) for dx, dy in speed]
+        directions.append([(x+dx, y+dy) for (x, y), (dx, dy) in zip(first, delta)])
+        for k in slopes:
+            envelope.append([(x+dx-k*dy, y+dy+k*dx) for (x, y), (dx, dy) in zip(first, delta)])
+    return directions, envelope
+
+
+def _new_caps(sections, original):
+    return [_cell_overlap_test(cut) for section in sections for i, p in enumerate(original)
+            for cut in [_outside_edge(section, original[i-1], p)] if cut]
+
+
+def _grid_blockage(polygon, grid, threshold, unknown, outside_is_blocked=True, original=None, faces=None):
     """Occupied cells block the entire body, unknown cells block newly swept area."""
     xmin, xmax = min(x for x, _ in polygon), max(x for x, _ in polygon)
     ymin, ymax = min(y for _, y in polygon), max(y for _, y in polygon)
@@ -408,13 +459,19 @@ def _grid_blockage(polygon, grid, threshold, unknown, outside_is_blocked=True, o
                     return "occupied" if value >= threshold else "unknown"
                 continue
             if caps is None:
-                pieces = (_outside_edge(polygon, original[i-1], a) for i, a in enumerate(original))
-                caps = [_cell_overlap_test(piece) for piece in pieces if piece]
-            for overlaps in caps:
-                if overlaps(ix, iy):
-                    if grid.get("trace") is not None:
-                        grid["trace"].collision_cell = (ix, iy, value)
-                    return "unknown"
+                caps = _new_caps((polygon,), original)
+            if not any(overlaps(ix, iy) for overlaps in caps):
+                continue
+            if faces is not None:
+                # Only the unknown-space query needs a tighter bound on newly entered
+                # space. Occupied cells still use the whole swept footprint above.
+                caps = _new_caps(faces, original)
+                faces = None
+                if not any(overlaps(ix, iy) for overlaps in caps):
+                    continue
+            if grid.get("trace") is not None:
+                grid["trace"].collision_cell = (ix, iy, value)
+            return "unknown"
     return ""
 
 
@@ -531,7 +588,28 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     def pose_at(t):
         return sample_at(t)[0]
 
-    collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps, current_body_known=True)
+    def velocity(t):
+        if t < reaction:
+            return tuple(a+(b-a)*(t/reaction) for a, b in zip(entry, twist))
+        elapsed = t-reaction
+        v = max(0., 1.-elapsed/linear_stop) if linear_stop else 0.
+        w = max(0., 1.-elapsed/angular_stop) if angular_stop else 0.
+        return linear*v, lateral*v, angular*w
+
+    # The speed law is piecewise linear, with independent translation and yaw stops.
+    breaks = reaction, reaction+linear_stop, reaction+angular_stop
+    def changes(a, b):
+        # With no curvature change, even a varying speed follows the same segment.
+        if entry == twist and (b <= reaction or not angular or not speed):
+            return ()
+        if a >= reaction+min(linear_stop, angular_stop):
+            return ()
+        samples = {velocity(a), velocity(b)}
+        samples.update(velocity(t) for t in breaks if a < t < b)
+        return samples if len(samples) > 1 else ()
+
+    collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps,
+                                              current_body_known=True, changes=changes)
     distance = math.inf if collision is None else sample_at(collision)[1]
     budget = samples[-1][1]
     turns = angular or entry[2]
@@ -541,7 +619,7 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
 
 
 def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, unknown=True,
-                     current_body_known=False):
+                     current_body_known=False, changes=None):
     start = pose_at(0.)
     initial = _grid_footprint(start, footprint, grid)
     if _cross(initial[0], initial[1], initial[2]) < 0:
@@ -553,9 +631,8 @@ def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, un
         first = _grid_footprint(before, footprint, grid)
         last = _grid_footprint(after, footprint, grid)
         turn = after[2] - before[2]
-        # Each integrated SE(2) segment has a shared instantaneous center.
-        # Both tangents plus the chord enclose each corner arc (< pi).
-        if abs(turn) > math.pi/2:
+        twists = changes(begin, end) if changes else ()
+        if abs(turn) > math.pi/2 or any(abs(w)*(end-begin) >= math.pi/2 for _, _, w in twists):
             mid = (begin+end)*.5
             return blockage(begin, mid) or blockage(mid, end)
         tangents = []
@@ -564,18 +641,37 @@ def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, un
             for a, b in zip(first, last):
                 tangents.append(((a[0]+b[0])*.5 + k*(b[1]-a[1]),
                                  (a[1]+b[1])*.5 - k*(b[0]-a[0])))
-        swept = _hull(first + last + tangents)
-        return _grid_blockage(swept, grid, threshold, unknown, original=initial if current_body_known else None)
+        faces = None
+        bounds = first + last + tangents
+        if twists:
+            directions, envelope = _variable_step(first, before, footprint, grid, end-begin, twists)
+            bounds.extend(p for section in envelope[1:] for p in section)
+            faces = _entering_faces(first, directions, envelope)
+        elif turn and current_body_known:
+            # Constant twist. Tangent displacement is proportional to corner velocity.
+            faces = _entering_faces(first, [tangents], (first, tangents, last))
+        swept = _hull(bounds)
+        return _grid_blockage(swept, grid, threshold, unknown,
+                               original=initial if current_body_known else None, faces=faces)
 
     cause = _grid_blockage(initial, grid, threshold, unknown and not current_body_known)
     if cause:
         return 0., cause, 0.
     if horizon == 0.:
         return None, "", 0.
-    previous = 0.
-    for step in range(1, steps + 1):
-        t = horizon * step / steps
-        cause = blockage(previous, t)
+    # The velocity envelope can certify entire intervals. Subdivide an uncertain
+    # one down to the same time steps used to integrate the braking law.
+    index, previous = 0, 0.
+    while index < steps:
+        step = steps if changes else index+1
+        while True:
+            t = horizon * step / steps
+            cause = blockage(previous, t)
+            if not cause or step == index+1:
+                break
+            step = (index+step)//2
+            if grid.get("trace") is not None:
+                grid["trace"].collision_cell = ()
         if cause:
             for _ in range(7):
                 middle = (previous + t) / 2
@@ -586,7 +682,7 @@ def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, un
                 else:
                     previous = middle
             return previous, cause, t
-        previous = t
+        index, previous = step, t
     return None, "", horizon
 
 

@@ -15,3 +15,5 @@
 - E/fake/retain 与另外两个转向反例，E/turn/rpp-shadowcells.csv，E/loops/far-1 均已完成。下一步核查几何扫掠的保守误差，重点看左后侧跨界格。假底盘的额外测试程序只运行 E/fake/*.py 在隔离环境绑定到 indoor/fake.py，不得运行 field。
 
 - 临时对照 E/flux/constant-turn.patch 与 E/flux/check.csv 已保存。仓库正在改进变速段的几何包络，未完成前不得上车。按 git status 检查未提交变更，不要套用旧补丁覆盖当前文件。
+
+- 完整的变速制动候选已在 E/variable、E/bounded、E/fake/bounded20{,-solo} 核对。后续续跑请用当前提交，E/flux/constant-turn.patch 只作对照。查 E/logs/indoor-bounded.log、counter-bounded.log 和 E/incidents/results.csv。

@@ -249,6 +249,34 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(self.command(grid, **forward)[0], ZERO)
         self.assertIn('occupied', self.command(grid, **forward)[1])
 
+    def test_receding_side_during_turn_does_not_sweep_unknown(self):
+        # A single hull between the front and back corners bridges over the inside of a turn.
+        # The two poses place the exterior sliver beside the left rear and the right front.
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        grid = dict(origin=(-5.,-5.,0.), width=200, height=200, resolution=.05, data=[0]*40000)
+        def check(pose, w):
+            motion = (.02, 0., w)
+            return motion_guard._stopping_sweep(pose, motion, motion, self.guard.limits, grid, .045).cause
+        for pose, cell in [((.184585616, .06320465, .647411203), 102*200+100),
+                           ((.28758335, .71250816, 1.84606684), 115*200+108)]:
+            grid['data'][cell] = -1
+            self.assertFalse(check(pose, .045))
+            self.assertEqual(check(pose, -.045), 'unknown')
+            grid['data'][cell] = 100
+            self.assertEqual(check(pose, .045), 'occupied')
+            grid['data'][cell] = 0
+
+    def test_velocity_transition_can_touch_a_wall_between_samples(self):
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        # Linear change from +0.10 to -0.05 in .30 s. Peak displacement is .010 m
+        # at .20 s, between two integration times. The wall starts at x=.11496.
+        grid = dict(origin=(-.88504,-1.,0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20*40+20] = 100
+        stop = motion_guard._stopping_sweep(POSE, (.10,0.,0.), (-.05,0.,0.),
+                                            self.guard.limits, grid, .05)
+        self.assertAlmostEqual(stop.pose_at(.2)[0], .01)
+        self.assertEqual(stop.cause, "occupied")
+
     def test_indoor_guard_checks_c30d_encoded_ramp(self):
         profile = yaml.safe_load((ROOT / 'research/mature_navigation/indoor/motion.yaml').read_text())
         grid = dict(origin=(-.8876, -1., 0.), width=40, height=40, resolution=.05, data=[0] * 1600)
