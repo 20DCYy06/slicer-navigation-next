@@ -23,6 +23,7 @@ def pattern():
     return bank
 
 class Angles:
+    minimum_range=.30  # Synthetic visibility bound only. FAST-LIO is never reconfigured.
     def __init__(self,sim,lib,blind,vary):
         super().__init__(sim,lib,blind,vary)
         self.lo,self.hi=np.deg2rad([-180-blind[0],180-blind[1]])
@@ -46,15 +47,16 @@ class Angles:
         r=np.minimum(wall,cover)
         xyz=u*r[:,None]
         d2=np.einsum('ij,ij->i',xyz,xyz)
-        valid=(d2>.30**2)&(d2<20.**2)
+        valid=(d2>self.minimum_range**2)&(d2<20.**2)
         return np.ascontiguousarray((xyz[valid]+[.06,0.,.115]),'f4')
 
 class Floor(Angles,Rolling):pass
 class Small(Angles,Sensor):pass
 bank=pattern()
-cases={k:replace(w,xy_tol=.08) for k,w in {**worlds.WORLDS,**worlds.WORLDS_HOLDOUT}.items()}
-local=rooms()
-names=sys.argv[3:]
-if all(k in local for k in names):cases,sensor=local,Small
-else:sensor=Floor
-evaluate(Path('../loops')/sys.argv[1],sys.argv[2],cases,names,limit=250.,sensor=sensor)
+if __name__=='__main__':
+    cases={k:replace(w,xy_tol=.08) for k,w in {**worlds.WORLDS,**worlds.WORLDS_HOLDOUT}.items()}
+    local=rooms()
+    names=sys.argv[3:]
+    if all(k in local for k in names):cases,sensor=local,Small
+    else:sensor=Floor
+    evaluate(Path('../loops')/sys.argv[1],sys.argv[2],cases,names,limit=250.,sensor=sensor)

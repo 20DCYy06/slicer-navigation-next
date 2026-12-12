@@ -180,3 +180,15 @@ WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A/angle_rooms.py" angle-reproduce
 ```
 
 WARM_FRAMES 为发目标前静止观察帧数，0 对应首帧发点。START_RAYS 是激光角分布的起始帧。早期批次 angle-near 和 angle-slice 未预热，angle-ready-near 与 angle-ready-slice 预热 10 帧。E/profiles 中保留了最初使用的独立夹具。
+
+## 隐藏墙面的栅格相位
+
+沿用上方 bwrap 的隔离运行方法。bin/uncertain 使用 6b70241 地图核心和 libvirtual.so 及其副本 libpages.so。先在独立建图目录编译它们，再把该目录只读绑定到 bin/edge。在 /tmp/lab/terminal 中执行。
+
+```bash
+V=native-gentle-valid+phase+visible
+WARM_FRAMES=10 SYNTHETIC_MIN_M=.30 /usr/bin/python3 "$A/wall_phase.py" reproduce-current "$V"
+WARM_FRAMES=10 SYNTHETIC_MIN_M=.20 /usr/bin/python3 "$A/wall_phase.py" reproduce-coverage "$V"
+```
+
+场景由模拟器统一移动内外障碍、目标与车体，物理关系不变。十个起点偏移是 x 方向 0、25 mm 和 y 方向 0、10、20、30、40 mm 的组合。剔除模拟器内置的初始二维观测。相同的方向样本仅改变模拟近端截断，仍过 ROR，不能当作从实车原始云实测到了这些点。输入保存于每个新批次的 initial，早期相同数据位于 E/soft/phase-*。插件源程序取 E/alternative/build/nav2_worker。
