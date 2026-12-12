@@ -18,6 +18,7 @@ for v in base edge; do
   "$E/bin/$v/replay" "$E/mapping/$v" "$E"/history/*/inputs.bin
 done
 /usr/bin/python3 audit/compare_grid.py "$E" base edge
+/usr/bin/python3 audit/turn_replay.py "$E" "$D/field.u7667UZT" edge base
 bash audit/run_edge_free_regression.sh
 # 对照命令 bash audit/run_edge_free_regression.sh --baseline 应返回非零
 ```
