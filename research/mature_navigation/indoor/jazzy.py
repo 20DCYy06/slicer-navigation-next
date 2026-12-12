@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
@@ -46,6 +47,23 @@ def stamp(msg):
 def orient(quaternion, yaw):
     quaternion.z = math.sin(yaw/2)
     quaternion.w = math.cos(yaw/2)
+
+
+def pose_tree(folder):
+    """Only pose goals need the exact heading after successful lattice planning."""
+    tree = ET.parse(STUDY/'jazzy_follow.xml')
+    tree.getroot().set('main_tree_to_execute', 'IndoorPose')
+    tree.find('BehaviorTree').set('ID', 'IndoorPose')
+    fallback = tree.find('.//Fallback')
+    plan = fallback.find('ComputePathToPose')
+    fallback.remove(plan)
+    sequence = ET.SubElement(fallback, 'Sequence')
+    plan.set('path', '{lattice_path}')
+    sequence.append(plan)
+    ET.SubElement(sequence, 'RestoreGoalHeading', plan='{lattice_path}', goal='{goal}', path='{path}')
+    file = folder/'pose.xml'
+    tree.write(file)
+    return str(file)
 
 
 def render(motion, folder):
@@ -259,6 +277,8 @@ class Endpoint(Node):
 
     def run(self, folder):
         config = render(self.motion,folder)
+        self.pose_bt = pose_tree(folder)
+        os.environ['LD_LIBRARY_PATH'] = '/study/build/indoor/heading:' + os.environ.get('LD_LIBRARY_PATH','')
         for package,role in SERVERS:
             binary = Path(get_package_prefix(package))/'lib'/package/role
             with (folder/(role+'.log')).open('w') as log:
@@ -301,6 +321,8 @@ class Endpoint(Node):
             self.emit('result',gen=goal['gen'],status='canceled',detail='canceled before dispatch')
             return
         req = NavigateToPose.Goal()
+        if goal['has_yaw']:
+            req.behavior_tree = self.pose_bt
         req.pose.header.frame_id = 'map'
         # Nav2 must use the most recent TF to transform the fixed map goal.
         req.pose.pose.position.x,req.pose.pose.position.y = gx,gy

@@ -54,6 +54,14 @@ if [[ ! -x "$bin" || "$here/observed_map.cpp" -nt "$bin" || "$here/lidar_slice.h
     mv -- "$candidate" "$bin"
     trap - EXIT
 fi
+# Build the BT plugin against the same Jazzy libraries used by the navigator.
+heading="$here/../build/indoor/heading"
+plugin="$heading/libslicer_bt_heading.so"
+if [[ ! -f "$plugin" || "$here/heading/goal_heading.cpp" -nt "$plugin" || "$here/heading/CMakeLists.txt" -nt "$plugin" ]]; then
+    mkdir -p "$heading"
+    bash "$here/../nav2_in_image.sh" "$heading" /bin/bash -ec \
+        'cmake -S /study/indoor/heading -B . -DCMAKE_BUILD_TYPE=Release && cmake --build . -j1'
+fi
 case "$mode" in
 fake)
     work=$(mktemp -d "$out/fake.XXXXXXXX")

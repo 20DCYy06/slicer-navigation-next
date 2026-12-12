@@ -116,6 +116,8 @@ def params(label, alternatives=False):
         indoor=yaml.safe_load(settings.read_text())
         p['Grid'].update(indoor['planner_server']['ros__parameters']['GridBased'])
         p['Follow'].update(indoor['controller_server']['ros__parameters']['FollowPath'])
+        p['Goal']={'stateful':indoor['controller_server']['ros__parameters']['arrival']['stateful']}
+        p['bench_restore_goal_heading']=True
     p['Grid'].update(variants(primitive))
     if follow=='arc':p['Follow']['use_rotate_to_heading']=False
     elif follow=='front':p['Follow']['rotate_to_heading_min_angle']=math.pi/2

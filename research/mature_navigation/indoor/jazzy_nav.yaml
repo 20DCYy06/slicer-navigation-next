@@ -6,6 +6,7 @@ bt_navigator:
     navigate_to_pose:
       plugin: nav2_bt_navigator::NavigateToPoseNavigator
     default_nav_to_pose_bt_xml: /study/indoor/jazzy_follow.xml
+    plugin_lib_names: [slicer_bt_heading]
     # Reset the path-validity condition even when a canceled goal is sent again.
     always_reload_bt_xml: true
     error_code_names: [compute_path_error_code, follow_path_error_code]

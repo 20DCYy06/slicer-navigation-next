@@ -130,6 +130,8 @@ int main(int argc, char** argv) {
           "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"});
     param("Follow.CostCritic.consider_footprint", true);
     param("controller_frequency", 10.0);
+    const bool restore_yaw = indoor && yaw >= 0.0 &&
+      node->declare_parameter<bool>("bench_restore_goal_heading", false);
     pluginlib::ClassLoader<nav2_core::GlobalPlanner> planners("nav2_core","nav2_core::GlobalPlanner");
     pluginlib::ClassLoader<nav2_core::Controller> controllers("nav2_core","nav2_core::Controller");
     pluginlib::ClassLoader<nav2_core::GoalChecker> goals("nav2_core","nav2_core::GoalChecker");
@@ -207,6 +209,10 @@ int main(int argc, char** argv) {
             }
           } else {
             path = planner->createPlan(robot,target,[]{return false;});
+            // Offline equivalent of RestoreGoalHeading. Leave explicitly replayed paths intact.
+            if (restore_yaw && !path.poses.empty()) {
+              path.poses.back().pose.orientation = target.pose.orientation;
+            }
           }
           if (!path.poses.empty()) controller->setPlan(path);
         } catch (const std::exception & e) { std::cerr << e.what() << '\n'; }
