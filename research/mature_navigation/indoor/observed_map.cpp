@@ -19,11 +19,36 @@
 #include "lidar_slice.hpp"
 #include "planning_belief.hpp"
 
+namespace {
+struct RayInterval {
+    double enter=0., leave=1.;
+
+    bool clipAxis(double start,double delta,double lo,double hi) {
+        if (delta==0.) return lo<=start && start<=hi;
+        double first=(lo-start)/delta, last=(hi-start)/delta;
+        if (first>last) std::swap(first,last);
+        enter=std::max(enter,first);
+        leave=std::min(leave,last);
+        return enter<leave;
+    }
+
+    bool clip(const tf2::Vector3& start,const tf2::Vector3& delta,const indoor::Bounds& bounds) {
+        return clipAxis(start.x(),delta.x(),bounds.xmin,bounds.xmax) &&
+               clipAxis(start.y(),delta.y(),bounds.ymin,bounds.ymax);
+    }
+};
+
+bool cellInsideBody(double bx,double by,double half,const indoor::Bounds& body) {
+    return bx-half>=body.xmin && bx+half<=body.xmax && by-half>=body.ymin && by+half<=body.ymax;
+}
+} // namespace
+
 // Both frames integrate the same rays independently on their own 5 cm lattice.
 class ObservationGrid {
     static constexpr double res = .05;
     static constexpr int width = 200;
     octomap::OcTree tree{res};
+    octomap::KeyRay scan_keys;
     std::vector<bool> traversed, hit;
     std::vector<octomap::OcTreeNode> planning_belief;
     bool initialized=false;
@@ -33,6 +58,64 @@ class ObservationGrid {
         const int x=std::floor((p.x()-grid.info.origin.position.x)/res);
         const int y=std::floor((p.y()-grid.info.origin.position.y)/res);
         return x>=0 && x<width && y>=0 && y<width ? y*width+x : -1;
+    }
+
+    void scanEvidence(const std::vector<tf2::Vector3>& ends,const tf2::Vector3& origin,
+                      double x,double y,double c,double sn,const indoor::Bounds& body,
+                      octomap::KeySet& free,octomap::KeySet& occupied) {
+        constexpr double max_range=7.;
+        const auto to_body = [&](const tf2::Vector3& v) {
+            return tf2::Vector3(c*v.x()+sn*v.y(),-sn*v.x()+c*v.y(),0.);
+        };
+        const tf2::Vector3 base_position(x,y,0.);
+        const auto start_in_body=to_body(origin-base_position);
+        const double half=res*(std::abs(c)+std::abs(sn))/2;
+        const double mx=(body.xmin+body.xmax)/2, my=(body.ymin+body.ymax)/2;
+        const double body_x=x+c*mx-sn*my, body_y=y+sn*mx+c*my;
+        const double hx=(body.xmax-body.xmin)/2, hy=(body.ymax-body.ymin)/2;
+        const double extent_x=std::abs(c)*hx+std::abs(sn)*hy+res/2;
+        const double extent_y=std::abs(sn)*hx+std::abs(c)*hy+res/2;
+        const octomap::point3d start(origin.x(),origin.y(),.025f);
+        for (const auto& end : ends) {
+            // Keep OctoMap's original endpoint, range cap and endpoint exclusion.
+            octomap::point3d stop(end.x(),end.y(),.025f);
+            const auto displacement=stop-start;
+            if (displacement.norm()<=max_range) {
+                octomap::OcTreeKey k;
+                if (tree.coordToKeyChecked(stop,k)) occupied.insert(k);
+            } else {
+                stop=start+displacement.normalized()*float(max_range);
+            }
+            if (!tree.computeRayKeys(start,stop,scan_keys)) continue;
+
+            const auto delta=end-origin;
+            const double length=std::hypot(delta.x(),delta.y());
+            const double limit=length>max_range ? max_range/length : 1.;
+            RayInterval in_body{0.,limit};
+            const bool crosses_body=in_body.clip(start_in_body,to_body(delta),body);
+            for (const auto& k : scan_keys) {
+                if (free.count(k)) continue;
+                const double cx=tree.keyToCoord(k[0]), cy=tree.keyToCoord(k[1]);
+                // Check overlap along the axes of both rectangles.
+                if (std::abs(cx-body_x)<extent_x && std::abs(cy-body_y)<extent_y) {
+                    const auto center=to_body(tf2::Vector3(cx,cy,0.)-base_position);
+                    const double bx=center.x(), by=center.y();
+                    const bool overlaps_body=bx+half>body.xmin && bx-half<body.xmax &&
+                                             by+half>body.ymin && by-half<body.ymax;
+                    if (overlaps_body && !cellInsideBody(bx,by,half,body)) {
+                        // Qualify each ray before combining evidence across beams.
+                        const indoor::Bounds cell{cx-res/2,cx+res/2,cy-res/2,cy+res/2};
+                        RayInterval in_cell{0.,limit};
+                        if (!in_cell.clip(origin,delta,cell)) continue;
+                        const double before=std::min(in_cell.leave,in_body.enter)-in_cell.enter;
+                        const double after=in_cell.leave-std::max(in_cell.enter,in_body.leave);
+                        const double outside=crosses_body ? std::max(before,after) : in_cell.leave-in_cell.enter;
+                        if (outside*length<=1e-7) continue;
+                    }
+                }
+                free.insert(k);
+            }
+        }
     }
 public:
     nav_msgs::OccupancyGrid grid, history;
@@ -62,7 +145,8 @@ public:
             grid.info.origin.position.y=std::floor(y/res)*res-width*res*.5;
             initialized=true;
         }
-        octomap::Pointcloud ends;
+        std::vector<tf2::Vector3> ends;
+        ends.reserve(scan.ranges.size());
         for (size_t i=0;i<scan.ranges.size();++i) {
             // Both legacy scans share this bearing. A rejected return supplies
             // neither a mark nor a ray to a more distant endpoint.
@@ -79,12 +163,12 @@ public:
             }
             const double a=yaw+angle;
             if (std::isfinite(r) && r>=scan.range_min && r<scan.range_max)
-                ends.push_back(x+r*std::cos(a),y+r*std::sin(a),.025);
+                ends.emplace_back(x+r*std::cos(a),y+r*std::sin(a),0.);
         }
         // No valid rays means no fresh obstacle evidence for the Guard.
-        if (ends.size()==0) return false;
+        if (ends.empty()) return false;
         octomap::KeySet free, occupied;
-        tree.computeUpdate(ends,{float(origin.x),float(origin.y),.025f},free,occupied,7.0);
+        scanEvidence(ends,tf2::Vector3(origin.x,origin.y,0.),x,y,c,sn,body,free,occupied);
         std::fill(traversed.begin(),traversed.end(),false);
         std::vector<bool> frame_hit(width*width,false);
         for (const auto& k : free) {
@@ -131,8 +215,7 @@ public:
             const double dx=grid.info.origin.position.x+(i+.5)*res-x;
             const double dy=grid.info.origin.position.y+(j+.5)*res-y;
             const double bx=c*dx+sn*dy, by=-sn*dx+c*dy;
-            const bool inside=bx-half>=body.xmin && bx+half<=body.xmax &&
-                              by-half>=body.ymin && by+half<=body.ymax;
+            const bool inside=cellInsideBody(bx,by,half,body);
             int k=j*width+i;
             grid.data[k]=hit[k] ? 100 : ((traversed[k] || inside) ? 0 : -1);
             if (!planning_belief.empty())

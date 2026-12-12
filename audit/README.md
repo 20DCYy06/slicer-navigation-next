@@ -17,6 +17,9 @@ bash audit/build_grid.sh "$E/bin/edge" "$(git log -1 --format=%H --grep='Qualify
 for v in base edge; do
   "$E/bin/$v/replay" "$E/mapping/$v" "$E"/history/*/inputs.bin
 done
+/usr/bin/python3 audit/compare_grid.py "$E" base edge
+bash audit/run_edge_free_regression.sh
+# 对照命令 bash audit/run_edge_free_regression.sh --baseline 应返回非零
 ```
 
 每个版本的 replay 必须从首段顺序输入，完整块的 grids.bin 与 state.bin 配对存在即可跳过，继续使用上段的占用和规划历史。不要在已有版本目录更换输入或代码。输入只含当时已到的扫描和相应 TF。对照日志检查 tf_after_observation，若有晚到变换须单列。每帧输出为小端 uint64 时标和 4 张 200×200 的 int8 图，依次为保护图、规划图、实际穿越标记和 odom 保护图。只有最后一张图用于局部控制器，第一张送 Guard。
