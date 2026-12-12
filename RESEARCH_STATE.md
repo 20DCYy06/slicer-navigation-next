@@ -15,3 +15,7 @@
 - 换电断点 15cca72、7672ceb，旧暂停文件已归档。详细复现见 [audit/README.md](audit/README.md)，研究结论见[日志](research/mature_navigation/RESEARCH_LOG.md)。大回放按块的 state.bin 和仿真的 stats.json 跳过完成项，不要混用输入或覆盖旧成果。
 - 6da13f6、ca8a6ea、c777929 是目前研究版投影、原生前向跟踪参数与终向传递。E/loops/{arc-straight,heading-turn,heading-reissue} 已完成。备用直行、提前交接仅仿真。E/fake/heading-order 通过，heading-strict 末段仍有 105。保留 E/loops/{yaw-challenge,heading-turn}/ 下 panel_late 反例，拒绝直接加前进速度和一律收紧内层容差。
 - 已完成 E/mapping/positive 的 7421 帧、E/turn/allowed-detail-positive.csv、E/static_band/{measure,trace}.log 的五组静态对照和 E/loops/heading-positive。否决把原始近场命中直接写入现有 5 cm 持续保护图。E/bin/positive 为实验副本。
+
+## 22:19 UTC 现场追加
+
+- 第 3 次位置目标抵达。第 4 次通道末段新占用与旧路径冲突，固定方向重算 208。第 5 次贴边到达，停稳误差略超过 8 cm。现场仍使用原 c777929。E/indoor-1212/passage 保留冻结图、关键点及原生 Smac 对照。用户补充普通点位希望能在附近安全停车，仅作为离线研究目标。之后继续按公开 Action ID 计数，外层同一任务可有多次私有调度，不改 current。
