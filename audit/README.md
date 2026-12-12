@@ -24,3 +24,26 @@ bash audit/run_edge_free_regression.sh
 ```
 
 每个版本的 replay 必须从首段顺序输入，完整块的 grids.bin 与 state.bin 配对存在即可跳过，继续使用上段的占用和规划历史。不要在已有版本目录更换输入或代码。输入只含当时已到的扫描和相应 TF。对照日志检查 tf_after_observation，若有晚到变换须单列。每帧输出为小端 uint64 时标和 4 张 200×200 的 int8 图，依次为保护图、规划图、实际穿越标记和 odom 保护图。只有最后一张图用于局部控制器，第一张送 Guard。
+
+## 原生插件
+
+使用已解包 Jazzy，nav2_in_image.sh 仅有回环、虚拟设备和一个可写的计算目录。Rtree 1.3.0 aarch64 wheel 的 SHA256 为 037130d3ce1fc029de81941ec416ba5546f66228380ba19bb41f2ea1294e8423，仅解开到 E/deps/rtree-lib。先按上文准备环境和分段。下列命令不启动实车服务。
+
+```bash
+A=$PWD/audit
+M=$PWD/research/mature_navigation
+N=/home/ugv/workspace/data/slicer-mature-navigation-20261211
+export NAV2_ROOTFS="$N/nav2-bundle/rootfs"
+export MPLBACKEND=Agg MPLCONFIGDIR="$E/deps/mpl"
+/usr/bin/python3 "$A/rear_visibility.py" "$E"
+/usr/bin/python3 "$A/terminal.py" prepare "$E" "$D/field.u7667UZT"
+cd "$E/terminal"
+PYTHONPATH="$E/deps/rtree-lib" /usr/bin/python3 "$A/short_primitives.py" \
+ "$N/nav2-source/nav2_smac_planner/lattice_primitives" \
+ "$NAV2_ROOTFS/root/nav2_ws/install/nav2_smac_planner/share/nav2_smac_planner/sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json" primitives
+bash "$M/nav2_in_image.sh" "$PWD" /bin/bash -c 'cmake -S /study/nav2_worker -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j1'
+/usr/bin/python3 "$A/terminal.py" native discrete short tol unsmoothed no_penalty turn backward lines compact lines_discrete
+/usr/bin/python3 "$A/rpp_turn.py" "$E" "$D/field.u7667UZT" edge
+```
+
+每种设置完成后单独保存 result-*.json。已有的结果不会覆盖。固定终向比较看 control=map、heading=fixed。open 是清空环境的合成负对照，不能用于运动。速度判断以 rpp_turn 的重新对齐为准，terminal 的首点航向已被规划器量化。

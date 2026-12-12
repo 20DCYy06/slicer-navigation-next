@@ -7,4 +7,4 @@
 
 ## 当前检查点
 
-2026-12-12 E/history 25 段完整，7,421 组三路地图、7,425 帧原始云、120 条路径。B 已复核并保留，E/mapping/base-edge.json 完整。第 5 次首条异常长路已用原生插件复现，E/terminal/smoke.json。继续核查终向与连接机制，车尾运动及感知。若中断，按 [离线命令](audit/README.md) 继续，未完成临时文件不算成功。
+2026-12-12 E/history 25 段完整，B 已保留。六任务车尾历史、原始云遮挡、原生 RPP 首步与近终点原生 Smac 对照已完成。参见 E/mapping/base-edge.json、E/turn、E/terminal/result-*.json 和研究日志。现有插件程序 E/terminal/build/nav2_worker，原生生成的短直行文件 E/terminal/primitives/short-lines.json。下一步做闭环验证、感知审查和陌生环境任务。重启后按 [离线命令](audit/README.md) 继续，未完成临时文件不算成功。
