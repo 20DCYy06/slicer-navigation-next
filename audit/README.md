@@ -85,3 +85,12 @@ g++ -std=c++17 -O2 -fPIC -shared -Ibin/edge "$A/cloud_probe.cpp" -o bin/edge/clo
 ```
 
 paired/*.npz 按段保存筛选前后样本，off 是逐帧边界，raw、reg 各列为原始光心坐标 xyz 和拒绝标志。board_ground 每个录包保存一个 CSV。allowed 每个版本一个文件，time_only 是只用当前帧时首次不通过的扫掠，history 是含 1 秒记忆时的结果。两项为空表示复算允许，仅应用已记录的速度及检查项。
+
+记录指令的详细复算用 allowed.py . edge edge+0 edge+0.025，文件名前缀为 allowed-detail-。后两个只用于分析整格历史几何的上界。原生工作器重新编译后在 E/terminal 的隔离环境里执行以下命令。+record 只使用实录第一条路径，自下一次起由模拟车自身运动决定后续输入。
+
+```bash
+/usr/bin/python3 "$A/path_reuse.py"
+/usr/bin/python3 "$A/closed_loop.py" indoor-3 native-spin-keep+record+phase,native-front-keep+record+phase,native-arc-keep+record+phase,native-front-periodic+record+phase,native-front-keep+record+phase+project pair1 pair3 pair6
+/usr/bin/python3 "$A/closed_loop.py" indoor-4 native-track-valid+record+phase,native-front-valid+record+phase,native-track-periodic+record+phase pair1 pair3 pair6 pair5 pair2 pair4
+/usr/bin/python3 "$A/closed_loop.py" indoor-5 native-wide-valid+record+phase,native-gentle-valid+record+phase pair3 pair6 pair1 pair5 pair4 pair2
+```

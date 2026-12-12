@@ -13,6 +13,7 @@
 #include "nav2_core/controller.hpp"
 #include "nav2_core/global_planner.hpp"
 #include "nav2_core/goal_checker.hpp"
+#include "nav2_costmap_2d/footprint_collision_checker.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
@@ -63,6 +64,26 @@ void copyMap(Costmap & map, const std::vector<unsigned char> & cells,
     std::copy_n(cells.data() + (row+y)*r.width+x, w, m->getCharMap()+row*w);
   for (auto & layer : *map.getLayeredCostmap()->getPlugins())
     layer->updateCosts(*m, 0, 0, w, h);
+}
+
+// Offline analogue of the pinned planner_server/IsPathValid polygon branch.
+// This is a replan hint only. A non-lethal sample does not certify the sweep.
+bool stillValid(Costmap & map, const nav_msgs::msg::Path & path, const Pose & robot) {
+  if (path.poses.empty()) return false;
+  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *> checker(map.getCostmap());
+  const auto footprint = map.getRobotFootprint();
+  const auto & r = robot.pose.position;
+  auto distance = [&](const Pose & p) {
+    return std::hypot(p.pose.position.x - r.x, p.pose.position.y - r.y);
+  };
+  auto first = std::min_element(path.poses.begin(), path.poses.end(),
+    [&](const Pose & a, const Pose & b) { return distance(a) < distance(b); });
+  for (auto it = first; it != path.poses.end(); ++it) {
+    const auto & p = it->pose;
+    if (checker.footprintCostAtPose(p.position.x, p.position.y, tf2::getYaw(p.orientation), footprint)
+        == nav2_costmap_2d::LETHAL_OBSTACLE) return false;
+  }
+  return true;
 }
 
 int main(int argc, char** argv) {
@@ -159,7 +180,8 @@ int main(int argc, char** argv) {
       geometry_msgs::msg::Twist speed;
       speed.linear.x = r.v; speed.angular.z = r.w;
       double plan_ms = 0, control_ms = 0;
-      if (r.replan) {
+      const bool refresh = r.replan && !(indoor && r.replan == 3 && stillValid(*global,path,robot));
+      if (refresh) {
         path.poses.clear();
         auto before = Clock::now();
         try {
@@ -197,10 +219,12 @@ int main(int argc, char** argv) {
       }
       rusage u{}; getrusage(RUSAGE_SELF,&u);
       const double cpu = u.ru_utime.tv_sec+u.ru_stime.tv_sec+(u.ru_utime.tv_usec+u.ru_stime.tv_usec)*1.e-6;
-      fprintf(reply,"{\"valid\":%d,\"global_valid\":%d,\"goal_reached\":%d,\"vx\":%.9g,\"wz\":%.9g,"
+      fprintf(reply,"{\"refreshed\":%d,\"path_valid\":%d,",refresh,
+              indoor && r.replan==2 ? int(stillValid(*global,path,robot)) : -1);
+      fprintf(reply,"\"valid\":%d,\"global_valid\":%d,\"goal_reached\":%d,\"vx\":%.9g,\"wz\":%.9g,"
               "\"plan_ms\":%.8f,\"control_ms\":%.8f,\"cpu_s\":%.6f,\"rss_kib\":%ld,\"global_plan\":[",
               valid,!path.poses.empty(),reached,command.linear.x,command.angular.z,plan_ms,control_ms,cpu,u.ru_maxrss);
-      if (r.replan) for (size_t i=0;i<path.poses.size();++i) {
+      if (refresh) for (size_t i=0;i<path.poses.size();++i) {
         const auto & p=path.poses[i].pose;
         fprintf(reply,"%s[%.9f,%.9f",i?",":"",p.position.x,p.position.y);
         if (indoor) fprintf(reply,",%.9f",tf2::getYaw(p.orientation));

@@ -88,6 +88,12 @@ def params(label):
     primitive,follow,refresh=label.split('-')
     p['Grid'].update(variants(primitive))
     if follow=='arc':p['Follow']['use_rotate_to_heading']=False
+    elif follow=='front':p['Follow']['rotate_to_heading_min_angle']=math.pi/2
+    elif follow=='track':p['Follow']['rotate_to_heading_min_angle']=math.pi
+    elif follow in ('wide','gentle'):
+        # Retain native goal alignment and in-place rotation for a carrot almost directly behind.
+        p['Follow']['rotate_to_heading_min_angle']=3*math.pi/4
+        if follow=='gentle':p['Follow']['lookahead_dist']=.50
     elif follow!='spin':raise ValueError(label)
     file='sim-'+label+'.yaml'
     Path(file).write_text(yaml.safe_dump(config))
@@ -96,7 +102,8 @@ def params(label):
 def constrain(prev,cmd,budget):
     return prev+min(budget,max(-budget,cmd-prev))
 
-def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=False,vary=False):
+def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=False,vary=False,
+        first_path=None):
     sim=Simulator(world)
     sensor=Sensor(sim,Path('../bin/edge/libvirtual.so'),blind,vary)
     start=world.start;goal=world.goal
@@ -121,8 +128,10 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
                 if t-since>6.:
                     reason='no_progress';break
                 replan=recompute or (refresh=='periodic' and k%20==0)
-                n=nav.step(sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,plan=replan)
-                if replan:
+                if not recompute and refresh=='valid' and k%20==0:replan=3
+                n=nav.step(sensor.plan,q,goal,sensor.dims,sim.velocity,sensor.now,plan=replan,
+                           path=first_path if k==0 else None)
+                if n['refreshed']:
                     probe=t
                     path=n['global_plan']
                     plan.append(n['plan_ms'])
@@ -203,5 +212,11 @@ if __name__=='__main__':
                 if Path('../STOP').exists():raise SystemExit('Offline work paused')
                 dest=out/label/name
                 if (dest/'stats.json').exists():continue
-                r=run(cases[name],nav,refresh,dest,project='project' in flags,vary='phase' in flags)
+                first=None
+                if 'record' in flags:
+                    # One pre-existing route at time zero, never subsequent logged observations or paths.
+                    first=next(c['recorded'] for c in json.loads(Path('cases.json').read_text())
+                               if name=='pair'+str(c['gen']))
+                r=run(cases[name],nav,refresh,dest,project='project' in flags,vary='phase' in flags,
+                      first_path=first)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),r['guard'],flush=True)

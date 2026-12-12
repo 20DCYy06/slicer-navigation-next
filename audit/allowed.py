@@ -47,8 +47,9 @@ def records(root):
         by[round(float(d['costmap_stamp_s'])*1e6)].append((gen,ns/1e9,marks[ns],max(0.,dt),motions))
     return by
 
-def check(root,version,decisions):
+def check(root,version,decisions,memory=None):
     mem=g.LocalFreeSpaceMemory(lim.free_memory_s,lim.footprint)
+    if memory is not None:mem=memory
     previous=max(decisions);since=min(decisions)-lim.free_memory_s*1e6
     for block in blocks(root):
         with np.load(block/'bag.npz') as data:
@@ -56,6 +57,7 @@ def check(root,version,decisions):
             if times[-1,1]*1e6<since or times[0,1]*1e6>previous+1:continue
             tf=data['transforms']
         for timing,tr,row in zip(times,tf,replay(root,version,block)):
+            if (root/'STOP').exists():raise SystemExit('offline work paused')
             rt,ts,seq,x,y,res=timing
             grid=dict(frame='map',origin=(float(x),float(y),0.),width=200,height=200,resolution=float(res),
                       sequence=int(seq),data=memoryview(row['maps'][0].reshape(-1)))
@@ -68,10 +70,19 @@ def check(root,version,decisions):
                         if result.cause:return label+'/'+result.cause
                     return ''
                 view=mem.view(grid,t,t)
-                current=first(grid)
-                with_history=first(dict(grid,data=view)) if current else ''
+                tr=g.GuardTrace()
+                current=first(dict(grid,trace=tr))
+                with_history=first(dict(grid,data=view,trace=tr)) if current else ''
                 age=t-view.oldest_used.stamp if view.oldest_used is not None else ''
-                yield dict(task=gen,t=t,stamp=ts,checks=len(motions),time_only=current,history=with_history,age=age)
+                ix=iy=bx=by=cause=''
+                if tr.collision_cell:
+                    ix,iy,_=tr.collision_cell
+                    c,s=math.cos(p[2]),math.sin(p[2])
+                    dx,dy=float(x)+(ix+.5)*float(res)-p[0],float(y)+(iy+.5)*float(res)-p[1]
+                    bx,by=c*dx+s*dy,-s*dx+c*dy
+                    cause=view.reason(iy*200+ix)
+                yield dict(task=gen,t=t,stamp=ts,checks=len(motions),time_only=current,history=with_history,
+                           age=age,ix=ix,iy=iy,x_body=bx,y_body=by,cause=cause)
 
 if __name__=='__main__':
     root=Path(sys.argv[1])
@@ -79,9 +90,14 @@ if __name__=='__main__':
         capture(root,*map(Path,sys.argv[3:]))
         sys.exit()
     events=records(root)
-    for name in sys.argv[2:]:
-        target=root/'turn'/('allowed-'+name+'.csv')
-        result=list(check(root,name,events))
+    for label in sys.argv[2:]:
+        name,_,inset=label.partition('+')
+        target=root/'turn'/('allowed-detail-'+label+'.csv')
+        memory=None
+        if inset:
+            from occupied_history import BodyHistory
+            memory=BodyHistory(float(inset))
+        result=list(check(root,name,events,memory))
         assert len(result)==sum(map(len,events.values()))
         with target.with_suffix('.tmp').open('w') as f:
             w=csv.DictWriter(f,fieldnames=result[0].keys());w.writeheader();w.writerows(result)
