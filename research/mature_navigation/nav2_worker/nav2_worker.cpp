@@ -14,12 +14,14 @@
 #include "nav2_core/global_planner.hpp"
 #include "nav2_core/goal_checker.hpp"
 #include "nav2_costmap_2d/footprint_collision_checker.hpp"
+#include "nav2_regulated_pure_pursuit_controller/collision_checker.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using Costmap = nav2_costmap_2d::Costmap2DROS;
 using Pose = geometry_msgs::msg::PoseStamped;
 using Clock = std::chrono::steady_clock;
+namespace rpp = nav2_regulated_pure_pursuit_controller;
 
 struct Request {
   int width, height, changed, replan;
@@ -136,6 +138,9 @@ int main(int argc, char** argv) {
     auto controller = controllers.createSharedInstance(mppi ? "nav2_mppi_controller::MPPIController" :
                        "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController");
     auto goal = goals.createSharedInstance("nav2_controller::SimpleGoalChecker");
+    const bool compare = indoor && node->declare_parameter("bench_alternatives", false);
+    rpp::Parameters params{};
+    std::unique_ptr<rpp::CollisionChecker> checker;
     std::vector<unsigned char> cells, observed;
     bool initialized = false;
     nav_msgs::msg::Path path;
@@ -174,6 +179,11 @@ int main(int argc, char** argv) {
       if (!initialized) {
         planner->configure(node,"Grid",tf,global); planner->activate();
         controller->configure(node,"Follow",tf,local); controller->activate();
+        if (compare) {
+          params.max_allowed_time_to_collision_up_to_carrot =
+            node->get_parameter("Follow.max_allowed_time_to_collision_up_to_carrot").as_double();
+          checker = std::make_unique<rpp::CollisionChecker>(node,local,&params);
+        }
         goal->initialize(node,"Goal",local);
         initialized = true;
       }
@@ -218,8 +228,18 @@ int main(int argc, char** argv) {
         control_ms = std::chrono::duration<double,std::milli>(Clock::now()-before).count();
       }
       rusage u{}; getrusage(RUSAGE_SELF,&u);
+      // Optional bench query, never a new command. Use the full native time horizon
+      // without cutting off at a different curve's lookahead point.
+      if (checker) {
+        double v = command.linear.x, w = command.angular.z;
+        const auto feasible = [&](double turn) {
+          return valid && !reached && v > 0.0 && w != 0.0 &&
+            !checker->isCollisionImminent(robot,v,turn,INFINITY);
+        };
+        fprintf(reply,"{\"straight_ok\":%d,\"half_ok\":%d,",feasible(0.),feasible(.5*w));
+      } else fputc('{',reply);
       const double cpu = u.ru_utime.tv_sec+u.ru_stime.tv_sec+(u.ru_utime.tv_usec+u.ru_stime.tv_usec)*1.e-6;
-      fprintf(reply,"{\"refreshed\":%d,\"path_valid\":%d,",refresh,
+      fprintf(reply,"\"refreshed\":%d,\"path_valid\":%d,",refresh,
               indoor && r.replan==2 ? int(stillValid(*global,path,robot)) : -1);
       fprintf(reply,"\"valid\":%d,\"global_valid\":%d,\"goal_reached\":%d,\"vx\":%.9g,\"wz\":%.9g,"
               "\"plan_ms\":%.8f,\"control_ms\":%.8f,\"cpu_s\":%.6f,\"rss_kib\":%ld,\"global_plan\":[",
@@ -236,6 +256,7 @@ int main(int argc, char** argv) {
       controller->deactivate(); controller->cleanup(); planner->deactivate(); planner->cleanup();
     }
     // Release node-owned callback handles while the plugin libraries are still mapped.
+    checker.reset();
     goal.reset();
     controller.reset();
     planner.reset();

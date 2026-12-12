@@ -140,3 +140,30 @@ ROS1 输入和上一轮生成的原生 Nav2 检查程序均只读。先按前文
 ```
 
 对照各生成目录的 odom-{received,header}.tsv 与 D/nearfield-ror-study/candidate-deployment/gen{7,8}/production 下的同名归档。检查 wall_native=254 时 front_on_wall、approach_wall 以及各 role 的 projected_collision。-2 表示该墙点在局部窗口之外。该程序使用旧输入速度与 0.35 m 投影上限，用于隔离地图影响。
+
+## 转向被拒后的离线对照
+
+实验用 nav2_worker 额外调用原生 RPP CollisionChecker，候选沿用线速度，按原生时间上限全程检查。仅 Guard 的输出因未知被拒时试候选，实测运动触发、占用碰撞、原生控制器无输出均不能触发替换。候选还要通过从当前速度到停车的整套 Guard。+straight 只试不施加转向，+checked 先试半角速度。旧 +project 仅保留作 Guard 对照。未接到实车。
+
+下列命令从新工作树根目录运行。E、A、M、NAV2_ROOTFS 路径在前文。先按前文生成 bin/shadowcells 和两个模拟库。换电停实验用 `touch "$E/STOP"`。供电恢复核实状态后将 STOP 改名保留。输出逐场景保存，同一批次原样续跑。暂存目录在独立命名空间，断电后重建。
+
+```bash
+mkdir -p "$E/alternative"
+env -i PATH=/usr/bin:/bin bwrap --die-with-parent --new-session --unshare-all \
+  --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --tmpfs /dev/shm \
+  --bind "$E" "$E" --ro-bind "$E/bin/shadowcells" "$E/bin/edge" \
+  --setenv HOME /tmp --setenv PYTHONDONTWRITEBYTECODE 1 --setenv OPENBLAS_NUM_THREADS 1 \
+  --setenv E "$E" --setenv A "$A" --setenv M "$M" --setenv NAV2_ROOTFS "$NAV2_ROOTFS" \
+  /bin/bash -ec '
+    cd "$E/alternative"
+    "$M/nav2_in_image.sh" "$PWD" /bin/bash -ec "cmake -S /study/nav2_worker -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j1"
+    mkdir -p /tmp/lab/terminal/build
+    cd /tmp/lab/terminal
+    cp "$E"/alternative/build/nav2_worker build/
+    cp "$E"/terminal/{field.yaml,cases.json} .
+    ln -s "$E"/{bin,loops,logs,STOP} ..
+    export LD_LIBRARY_PATH=/opt/ros/noetic/lib
+    V=native-gentle-valid+phase+visible+wideblind
+    /usr/bin/python3 "$A/exploration.py" visibility-native "$V+straight,$V+checked" \
+      direction60 direction90 direction-90 direction120 direction150 direction-150 direction180 blocked close_front blind_turn temporary near_crossing detour barrier obstacle >>../logs/visibility-native.log 2>&1'
+```

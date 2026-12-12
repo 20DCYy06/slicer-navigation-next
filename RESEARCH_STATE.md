@@ -5,14 +5,9 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 18:37 UTC 换电暂停
+## 2026-12-12 18:47 UTC 已复电，仅离线
 
-- 已正常停在 E/STOP，仿真进程已退出。等待用户确认恢复供电，先做上方只读检查。无自动恢复运动，禁止运行 field 或 restore。再次换电时 touch "$E/STOP"，确认研究进程退出，保存提交并同步磁盘。
-- 历史提取和四种地图回放、末端绕行、变速扫掠 e228037、假底盘 bounded20、历史 104 碰撞复算 c8b3546、indoor-bounded、counter-bounded、large-bounded、visibility-1 均已保存。详见日志和 [离线命令](audit/README.md)。E/flux 老补丁只作对照。尚未上车。
-- 复电核对后将 E/STOP 改名保留。按 audit/README.md 用断网隔离 bwrap，仅在沙箱中将 E/bin/shadowcells 只读覆盖 E/bin/edge，在临时工作目录 /tmp/lab/terminal 复制 E/terminal 下 build/nav2_worker、field.yaml、cases.json，上一级链接 E/{bin,loops,logs,STOP}。保留原日志，续跑以下同名批次，按 E/loops 中 stats.json 跳过已完成 6 项。
-
-```sh
-/usr/bin/python3 /home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212/audit/exploration.py visibility-2 native-gentle-valid+phase+visible+wideblind+observe direction60 direction90 direction-90 direction120 direction150 direction-150 direction180 blocked close_front blind_turn >>../logs/visibility-2.log 2>&1
-```
-
-- 先核对 90° 人工遮挡下临时观测点能起步却停在终点外 11–13 cm 的原因，再查通道与贴边、A/C 不可信回波和旧空闲证据。不要将仿真当成实车成功。
+- 启动 ID `82d10c0c-4c3e-418d-b5e7-3bf25862e14a`。本次启动只读复核正式五个服务随系统启动，current 仍是 2004963，采样时导航状态列表为空，MCU 反馈和目标均零。未要求 Hold 或接管。这个快照不代表以后车况。
+- 换电前 15cca72 保留，E/STOP 已归档为 STOP.596ea341-20261212。visibility-2 从第七个方向续跑完成，明细 E/bounded/visibility-2.csv。七次末端拒绝时最近空闲均 1.05 s 前。visibility-projected 仅作可行性对照。
+- 当前批次 visibility-native。见 [复现命令](audit/README.md)。按同名批次续跑，保留各场景的 stats.json。历史提取、四版映射、首次路径及 #69、变速扫掠、假底盘、104 复算、large-bounded 已完成，详见研究日志。旧 E/flux 补丁只作对照。
+- 待解决遮挡时其它运动价值、被拒观测与旧空闲冲突、跨高度误清障、远端通道与软膨胀。尚未上车。再次换电先 touch "$E/STOP"，停止本轮其余实验，核对提交和文件后同步磁盘。重启复核后改名保留 STOP，禁止自动开车。

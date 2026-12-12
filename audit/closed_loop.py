@@ -97,9 +97,10 @@ class Sensor:
     def view(self,t):
         return dict(self.grid,data=self.memory.view(self.grid,t,t))
 
-def params(label):
+def params(label, alternatives=False):
     config=yaml.safe_load(Path('field.yaml').read_text())
     p=config['/**']['ros__parameters']
+    if alternatives:p['bench_alternatives']=True
     primitive,follow,refresh=label.split('-')
     p['Grid'].update(variants(primitive))
     if follow=='arc':p['Follow']['use_rotate_to_heading']=False
@@ -188,7 +189,9 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
                 tr=g.GuardTrace()
                 cfg.command(request,last,dt,q,(v,0.,w),view,t,tr)
                 if tr.trigger=='output' and tr.checks['output'].cause=='unknown':
-                    for scale in (.5,0.):
+                    for scale in ((0.,) if project=='straight' else (.5,0.)):
+                        if project!='project' and not n['half_ok' if scale else 'straight_ok']:
+                            continue
                         alt=(request[0],request[1]*scale)
                         u,reason_alt=cfg.command(alt,last,dt,q,(v,0.,w),view,t)
                         if not reason_alt and u[0]>0:
@@ -241,7 +244,8 @@ if __name__=='__main__':
     cases=indoor_cases()
     for label in sys.argv[2].split(','):
         mode,*flags=label.split('+')
-        file,refresh=params(mode)
+        alternatives=next((f for f in flags if f in ('straight','checked','project')),None)
+        file,refresh=params(mode,alternatives in ('straight','checked'))
         with Native(file,angle=.20 if 'pose' in flags else -1.) as nav:
             for name in sys.argv[3:] or list(cases)[:16]:
                 assert ('pose' in flags)==(cases[name].yaw_tol>=0)
@@ -253,6 +257,6 @@ if __name__=='__main__':
                     # One pre-existing route at time zero, never subsequent logged observations or paths.
                     first=next(c['recorded'] for c in json.loads(Path('cases.json').read_text())
                                if name=='pair'+str(c['gen']))
-                r=run(cases[name],nav,refresh,dest,project='project' in flags,vary='phase' in flags,
+                r=run(cases[name],nav,refresh,dest,project=alternatives,vary='phase' in flags,
                       first_path=first,stepper=change_world)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),r['guard'],flush=True)

@@ -112,7 +112,8 @@ def rooms():
 def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
     for label in labels.split(','):
         mode,*flags=label.split('+')
-        file,refresh=params(mode)
+        alternatives=next((f for f in flags if f in ('straight','checked','project')),None)
+        file,refresh=params(mode,alternatives in ('straight','checked'))
         preview=yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']['Follow']['lookahead_dist']
         with Native(file) as nav:
             for name in names:
@@ -120,7 +121,7 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
                 dest=folder/label/name
                 if (dest/'stats.json').exists():continue
                 start=time.monotonic()
-                r=run(cases[name],nav,refresh,dest,limit=limit,project='project' in flags,
+                r=run(cases[name],nav,refresh,dest,limit=limit,project=alternatives,
                       vary='phase' in flags,stepper=change_world,
                       blind=(-45.,45.) if 'wideblind' in flags else (-11.,9.),
                       mission=Mission('potential' if 'potential' in flags else 'visible' in flags,
