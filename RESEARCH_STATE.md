@@ -14,3 +14,5 @@
 E/paired、E/turn/allowed-{base,edge}.csv 及 E/fake/edge 已完成。原始云直接替换暂否，B 在已放行样本有 126/1667 条代价。接着审查车尾外部证据、不同高度与拒点遮挡，并验证原生 BT 保持路径。
 
 完成路径快照复用、车体占据上界和 indoor-3/4。indoor-5 按 audit/README.md 断点续跑。E/bin/self 为统一车体掩膜的离线候选，E/bin/edge 和 E/bin/self 下 probes.csv 保存相同合成观测对照。
+
+自车掩膜候选 E/bin/self 与 edge 逐帧相同，合成有效。保留独立提交。下一项检查同格多高度、疑似回波遮挡与误清除，不改变正式 current。

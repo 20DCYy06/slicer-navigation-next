@@ -94,3 +94,12 @@ paired/*.npz 按段保存筛选前后样本，off 是逐帧边界，raw、reg �
 /usr/bin/python3 "$A/closed_loop.py" indoor-4 native-track-valid+record+phase,native-front-valid+record+phase,native-track-periodic+record+phase pair1 pair3 pair6 pair5 pair2 pair4
 /usr/bin/python3 "$A/closed_loop.py" indoor-5 native-wide-valid+record+phase,native-gentle-valid+record+phase pair3 pair6 pair1 pair5 pair4 pair2
 ```
+
+## 使用同一合成观测夹具
+
+在 E 目录和 Noetic 环境中，先用 build_grid.sh 构建目标版本的 bin/名称，再运行以下命令。沿用旧副本的场景投影，未修改原文件。每行依次为名称、帧号、列、行、保护值、规划值、ROR 拒点数。
+
+```bash
+bash "$A/observation_cases.sh" bin/edge "$R/research"
+bash "$A/observation_cases.sh" bin/self "$R/research"
+```

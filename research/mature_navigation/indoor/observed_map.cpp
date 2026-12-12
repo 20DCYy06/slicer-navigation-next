@@ -147,10 +147,11 @@ public:
         }
         std::vector<tf2::Vector3> ends;
         ends.reserve(scan.ranges.size());
+        const auto withheld=filter.withheldBins(scan.ranges.size(),body);
         for (size_t i=0;i<scan.ranges.size();++i) {
             // Both legacy scans share this bearing. A rejected return supplies
             // neither a mark nor a ray to a more distant endpoint.
-            if (filter.withholdBin(i)) continue;
+            if (withheld[i]) continue;
             double r=scan.ranges[i];
             const double angle=scan.angle_min+i*scan.angle_increment;
             // A body-masked return may be replaced by a farther wall on /scan.

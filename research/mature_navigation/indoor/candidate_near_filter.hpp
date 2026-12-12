@@ -15,6 +15,13 @@
 
 namespace indoor {
 
+struct Bounds {
+    double xmin, xmax, ymin, ymax;
+    bool contains(const tf2::Vector3& p) const {
+        return p.x() >= xmin && p.x() <= xmax && p.y() >= ymin && p.y() <= ymax;
+    }
+};
+
 struct CandidatePoint {
     tf2::Vector3 base;
     size_t row;
@@ -22,19 +29,29 @@ struct CandidatePoint {
 
 class CandidateNearFilter {
     std::vector<CandidatePoint> points_;
-    std::vector<uint8_t> rejected_points_, withheld_bins_;
+    std::vector<uint8_t> rejected_points_;
+    std::vector<std::pair<size_t,size_t>> matches_;
 
 public:
     const std::vector<CandidatePoint>& points() const { return points_; }
     const std::vector<uint8_t>& rejected() const { return rejected_points_; }
-    bool withholdBin(size_t i) const { return withheld_bins_[i] != 0; }
+    std::vector<bool> withheldBins(size_t bins, const Bounds& body) const {
+        std::vector<bool> blocked(bins);
+        // Use the unquantized XYZ of the actual return for both projections.
+        // On a range tie, skip the ambiguous ray. External hits still enter in 3-D.
+        for (const auto& [index,bin] : matches_) {
+            const auto& p=points_[index];
+            if (rejected_points_[p.row] || body.contains(p.base)) blocked[bin]=true;
+        }
+        return blocked;
+    }
 
     bool compute(const sensor_msgs::PointCloud2& cloud, const tf2::Transform& base_from_cloud,
                  const tf2::Vector3& laser_in_base, const sensor_msgs::LaserScan& scan,
                  const sensor_msgs::LaserScan& raw) {
         points_.clear();
         rejected_points_.clear();
-        withheld_bins_.clear();
+        matches_.clear();
         const size_t bins = raw.ranges.size();
         const uint16_t endian = 1;
         const bool host_big = *reinterpret_cast<const uint8_t*>(&endian) == 0;
@@ -56,14 +73,11 @@ public:
         if (std::count(offsets, offsets+3, cloud.point_step)) return false;
 
         rejected_points_.assign(size_t(cloud.height)*cloud.width, 0);
-        withheld_bins_.assign(bins, 0);
         points_.reserve(rejected_points_.size());
         using Point = pcl::PointXYZ;
         pcl::PointCloud<Point>::Ptr support(new pcl::PointCloud<Point>);
         pcl::PointIndices::Ptr queries(new pcl::PointIndices);
         std::vector<size_t> source_index;
-        // Original row and scan slot for actual recorded endpoints within the query region.
-        std::vector<std::pair<size_t,size_t>> matching_endpoints;
         constexpr double near = .50, radius = .03;
         for (uint32_t j=0; j<cloud.height; ++j) for (uint32_t i=0; i<cloud.width; ++i) {
             const auto* bytes = cloud.data.data()+size_t(j)*cloud.row_step+size_t(i)*cloud.point_step;
@@ -100,7 +114,7 @@ public:
             const size_t bin = static_cast<size_t>((angle-raw.angle_min)/raw.angle_increment);
             if (bin < bins && (std::abs(float(range)-raw.ranges[bin]) <= 1e-4 ||
                                std::abs(float(range)-scan.ranges[bin]) <= 1e-4))
-                matching_endpoints.emplace_back(row,bin);
+                matches_.emplace_back(points_.size()-1,bin);
         }
 
         if (queries->indices.empty()) return true;
@@ -114,10 +128,6 @@ public:
         ror.filter(kept);
         for (int i : kept) rejected_points_[source_index[i]] = 0;
 
-        // A range tie may not identify which 3-D point formed the scan. In
-        // that case withhold this ray; valid 3-D endpoints remain independent hits.
-        for (const auto& h : matching_endpoints)
-            if (rejected_points_[h.first]) withheld_bins_[h.second] = 1;
         return true;
     }
 };

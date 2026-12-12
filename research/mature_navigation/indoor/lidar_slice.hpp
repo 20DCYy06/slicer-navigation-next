@@ -11,13 +11,6 @@
 #include <vector>
 
 namespace indoor {
-struct Bounds {
-    double xmin, xmax, ymin, ymax;
-    bool contains(const tf2::Vector3& p) const {
-        return p.x() >= xmin && p.x() <= xmax && p.y() >= ymin && p.y() <= ymax;
-    }
-};
-
 inline void addLidarSlice(const CandidateNearFilter& observation,
                           const tf2::Transform& map_from_base,
                           const tf2::Vector3& laser_in_base, const Bounds& body,
