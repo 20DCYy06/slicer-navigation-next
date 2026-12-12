@@ -15,10 +15,14 @@ def test(root,source,variant):
     rows=attempts(root,source)
     cases=json.loads(Path("cases.json").read_text())
     settings=yaml.safe_load(Path('field.yaml').read_text())
-    settings['/**']['ros__parameters']['Follow']['use_rotate_to_heading']=False
+    follow=settings['/**']['ros__parameters']['Follow']
+    assert follow['rotate_to_heading_min_angle']==.65 and follow['lookahead_dist']==.35
+    follow['use_rotate_to_heading']=False
     Path('pursuit.yaml').write_text(yaml.safe_dump(settings))
+    follow.update(use_rotate_to_heading=True,rotate_to_heading_min_angle=3*math.pi/4,lookahead_dist=.5)
+    Path('gentle.yaml').write_text(yaml.safe_dump(settings))
     mem=g.LocalFreeSpaceMemory(lim.free_memory_s,lim.footprint)
-    with Native() as spin,Native('pursuit.yaml') as pursuit:
+    with Native() as spin,Native('pursuit.yaml') as pursuit,Native('gentle.yaml') as gentle:
         for d in blocks(root):
             with np.load(d/'bag.npz') as data:
                 timings=data['observed_timing'];ot=data['observed_odom_timing'];transforms=data['transforms']
@@ -45,7 +49,7 @@ def test(root,source,variant):
                     obs=src[k]['maps'][3]
                     m=np.where(obs<0,255,np.where(obs>0,254,0)).astype('u1')
                     path=[odom(q,align) for q in c['recorded']]
-                    for label,worker in [('field',spin),('pursuit',pursuit)]:
+                    for label,worker in [('field',spin),('pursuit',pursuit),('gentle',gentle)]:
                         n=worker.step(m,odom(p,align),path[-1],ot[k,3:6],path=path)
                         target=n['vx'],n['wz']
                         out,reason=cfg.command(target,vel,dt,p,(0.,0.,0.),view,ts)
@@ -62,7 +66,7 @@ if __name__=='__main__':
         w=csv.DictWriter(f,fieldnames=records[0].keys());w.writeheader();w.writerows(records)
     dst.with_suffix('.tmp').replace(dst)
     for gen in (1,3,6):
-        for label in ['field','pursuit']:
+        for label in ['field','pursuit','gentle']:
             s=[r for r in records if r['gen']==gen and r['mode']==label]
             print(gen,label,len(s),{k:sum(i[k] for i in s) for k in ['valid','turn_sign_correct','passed']},
                   np.median([(i['requested_v'],i['requested_w']) for i in s],axis=0))

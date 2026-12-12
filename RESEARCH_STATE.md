@@ -11,3 +11,5 @@
 - E/loops 的 indoor-1 至 5、counter-1/2、frontier-1 至 3、survey-1/2 已完成。详见日志和 [离线复现命令](audit/README.md)。按场景 stats.json 和各段 state.bin 识别已完成项，未完成的临时输出不算成功。重复同一批命令会跳过已完成场景，不要混用不同条件的批次名。
 - 正在对照 20 m 有限回波截断 E/loops/far-1。下一步核查贴边与转角失败、原生路径保持与姿态语义、假底盘和误清障反例。没有上车版本。
 - 计划停机用 `touch /home/ugv/workspace/data/slicer-autonomy-20261212/STOP` 暂停闭环仿真，其余任务按进程检查和结束。保存提交并 `sync -f .`。重启核实后若有 STOP，将它改名保留再按对应批次续跑。无自动启动项。
+
+- E/fake/retain 与另外两个转向反例，E/turn/rpp-shadowcells.csv，E/loops/far-1 均已完成。下一步核查几何扫掠的保守误差，重点看左后侧跨界格。假底盘的额外测试程序只运行 E/fake/*.py 在隔离环境绑定到 indoor/fake.py，不得运行 field。

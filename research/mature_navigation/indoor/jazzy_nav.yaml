@@ -6,6 +6,8 @@ bt_navigator:
     navigate_to_pose:
       plugin: nav2_bt_navigator::NavigateToPoseNavigator
     default_nav_to_pose_bt_xml: /study/indoor/jazzy_follow.xml
+    # Reset the path-validity condition even when a canceled goal is sent again.
+    always_reload_bt_xml: true
     error_code_names: [compute_path_error_code, follow_path_error_code]
     default_cancel_timeout: 1000
     wait_for_service_timeout: 3000
@@ -41,8 +43,8 @@ controller_server:
       use_rotate_to_heading: true
       allow_reversing: false
       use_collision_detection: true
-      lookahead_dist: 0.35
-      rotate_to_heading_min_angle: 0.65
+      lookahead_dist: 0.50
+      rotate_to_heading_min_angle: 2.356194490192345
       rotate_to_heading_angular_vel: 0.15
       # Native RPP bounds the request around measured odometry each cycle.
       # At 15 Hz this allows a 0.15 rad/s request at rest; the Mux slews it.
