@@ -121,3 +121,22 @@ S="u_exit wall obstacle behind no_exit blind_turn blocked close_front"
 ```
 
 far-1 使用仅替换 virtual_scan.cpp 中 scan.range_max=20. 为 60. 后的 libpages.so，隔离挂载，不影响原文件。其它输入同 survey-1，场景为 corridor_085 soft_escape long_wall u_trap。只表示仿真有回波时的距离上界。
+
+## 早期两次 104 停车记录
+
+ROS1 输入和上一轮生成的原生 Nav2 检查程序均只读。先按前文构建四个版本。仅在隔离环境、无实际设备、只绑定 E 下的输出运行。各代输入使用原记录的 TF 顺序，补齐 base_link 到光心的刚体变换。gen7 按原实验约定从 gen8 源文件取前七帧起始状态。只复制原查询，不合成观测。
+
+```bash
+/usr/bin/python3 "$A/incidents.py" "$E" "$D" base edge self shadowcells
+"$M/nav2_in_image.sh" "$E/incidents" /bin/bash -ec '
+  for version in base edge self shadowcells; do
+    for g in gen7 gen8; do
+      cd "/run-data/$version/$g"
+      for timing in received header; do
+        /run-data/local odom "$timing" --ros-args --params-file /run-data/effective.yaml > "query-$timing.log" 2>&1
+      done
+    done
+  done'
+```
+
+对照各生成目录的 odom-{received,header}.tsv 与 D/nearfield-ror-study/candidate-deployment/gen{7,8}/production 下的同名归档。检查 wall_native=254 时 front_on_wall、approach_wall 以及各 role 的 projected_collision。-2 表示该墙点在局部窗口之外。该程序使用旧输入速度与 0.35 m 投影上限，用于隔离地图影响。
