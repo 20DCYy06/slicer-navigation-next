@@ -1,0 +1,22 @@
+# 六次任务的离线复查
+
+新工作树根目录执行。保持同一组数据、程序和输入顺序，每个版本用单独输出目录。不会启动 ROS 节点。时间戳用 ROS 秒，地图扁平下标为 y × 200 + x。
+
+```bash
+source /opt/ros/noetic/setup.bash
+export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1
+E=/home/ugv/workspace/data/slicer-autonomy-20261212
+D=/home/ugv/workspace/data/slicer-indoor-first-20261211
+R="$D/review-39fe8d3.KbnGKiiH"
+mkdir -p "$E"/{history,bin,mapping,logs,terminal,turn}
+# 每 30 s 一段，完整块有 ready.json。可重复执行。
+/usr/bin/python3 audit/extract_session.py "$R/recovery/session.bag" "$E/history"
+# 只在没有编译结果时编译。基线固定，edge 必须使用 B 对应的源码。
+bash audit/build_grid.sh "$E/bin/base" 39fe8d3
+bash audit/build_grid.sh "$E/bin/edge" "$(git log -1 --format=%H --grep='Qualify planar')"
+for v in base edge; do
+  "$E/bin/$v/replay" "$E/mapping/$v" "$E"/history/*/inputs.bin
+done
+```
+
+每个版本的 replay 必须从首段顺序输入，完整块的 grids.bin 与 state.bin 配对存在即可跳过，继续使用上段的占用和规划历史。不要在已有版本目录更换输入或代码。输入只含当时已到的扫描和相应 TF。对照日志检查 tf_after_observation，若有晚到变换须单列。每帧输出为小端 uint64 时标和 4 张 200×200 的 int8 图，依次为保护图、规划图、实际穿越标记和 odom 保护图。只有最后一张图用于局部控制器，第一张送 Guard。
