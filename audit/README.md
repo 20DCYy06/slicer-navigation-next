@@ -103,3 +103,5 @@ paired/*.npz 按段保存筛选前后样本，off 是逐帧边界，raw、reg �
 bash "$A/observation_cases.sh" bin/edge "$R/research"
 bash "$A/observation_cases.sh" bin/self "$R/research"
 ```
+
+从 E/terminal 隔离环境运行 `/usr/bin/python3 "$A/map_paths.py" self shadowcells`，对照最新已到的观测图。E/mapping/self-shadowcells.json 用 compare_grid 生成。分别用 `allowed.py . shadowcells` 和 observation_cases.sh 检验旧命令及合成冲突。

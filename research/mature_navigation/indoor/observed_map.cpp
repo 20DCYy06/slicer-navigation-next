@@ -62,6 +62,7 @@ class ObservationGrid {
 
     void scanEvidence(const std::vector<tf2::Vector3>& ends,const tf2::Vector3& origin,
                       double x,double y,double c,double sn,const indoor::Bounds& body,
+                      const octomap::KeySet& occluded,
                       octomap::KeySet& free,octomap::KeySet& occupied) {
         constexpr double max_range=7.;
         const auto to_body = [&](const tf2::Vector3& v) {
@@ -94,6 +95,9 @@ class ObservationGrid {
             RayInterval in_body{0.,limit};
             const bool crosses_body=in_body.clip(start_in_body,to_body(delta),body);
             for (const auto& k : scan_keys) {
+                // A refused near return is neither a hit nor permission for an adjacent
+                // beam in the same projected cell to clear this column or its shadow.
+                if (occluded.count(k)) break;
                 if (free.count(k)) continue;
                 const double cx=tree.keyToCoord(k[0]), cy=tree.keyToCoord(k[1]);
                 // Check overlap along the axes of both rectangles.
@@ -168,8 +172,19 @@ public:
         }
         // No valid rays means no fresh obstacle evidence for the Guard.
         if (ends.empty()) return false;
-        octomap::KeySet free, occupied;
-        scanEvidence(ends,tf2::Vector3(origin.x,origin.y,0.),x,y,c,sn,body,free,occupied);
+        tf2::Transform grid_from_base, grid_from_laser;
+        tf2::fromMsg(base.transform,grid_from_base);
+        tf2::fromMsg(laser.transform,grid_from_laser);
+        octomap::KeySet free, occupied, occluded;
+        for (const auto& sample:filter.points()) {
+            if (!filter.rejected()[sample.row]) continue;
+            const auto& p=sample.base;
+            if (p.z()<.05 || p.z()>.50 || body.contains(p)) continue;
+            const auto q=grid_from_base*p;
+            octomap::OcTreeKey k;
+            if (tree.coordToKeyChecked(octomap::point3d(q.x(),q.y(),.025f),k)) occluded.insert(k);
+        }
+        scanEvidence(ends,tf2::Vector3(origin.x,origin.y,0.),x,y,c,sn,body,occluded,free,occupied);
         std::fill(traversed.begin(),traversed.end(),false);
         std::vector<bool> frame_hit(width*width,false);
         for (const auto& k : free) {
@@ -192,9 +207,6 @@ public:
                 tree.setNodeValue(k,tree.getClampingThresMaxLog());
             }
         }
-        tf2::Transform grid_from_base, grid_from_laser;
-        tf2::fromMsg(base.transform,grid_from_base);
-        tf2::fromMsg(laser.transform,grid_from_laser);
         std::vector<size_t> extra_hits;
         indoor::addLidarSlice(filter,grid_from_base,
             grid_from_base.inverse()*grid_from_laser.getOrigin(),body,.50,
