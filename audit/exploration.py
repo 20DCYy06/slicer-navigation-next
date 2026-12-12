@@ -2,12 +2,13 @@
 from pathlib import Path
 import sys,time,math
 import numpy as np
+import yaml
 from closed_loop import Native,Sensor,indoor_cases,params,run,room,dist,change_world
 from mission import FrontierTargets
 
 class Mission:
     """Use known approaches to frontiers. No access to the simulated world or future data."""
-    def __init__(self,visible=False):
+    def __init__(self,visible=False,preview=0.):
         self.visible=visible
         self.frontier=FrontierTargets()
         self.target=None
@@ -15,11 +16,19 @@ class Mission:
         self.events=[]
         self.queries=0
         self.failed_at=None
+        self.preview=preview
+        self.approach=None
 
     def stalled(self,t,q):
         if self.failed_at and dist(q,self.failed_at)<.05:return False
         self.failed_at=q
         self.events.append([t,'no_progress',self.target])
+        if self.preview:
+            # Submit a fresh Smac query along the observed heading. Nothing is sent
+            # to the wheels here, and the original task stays unchanged.
+            self.approach=(q[0]+self.preview*math.cos(q[2]),q[1]+self.preview*math.sin(q[2]),q[2])
+            self.preview=0.
+            return True
         self.frontier.exclude(self.target,t+50)
         self.target=None
         self.retry=t+9.
@@ -36,6 +45,19 @@ class Mission:
             if target==goal:self.retry=t+9.
             else:self.frontier.exclude(target,t+20)
             self.events.append([t,'invalid',target])
+        if self.approach is not None:
+            p=self.approach
+            i,j=math.floor((p[0]-x)/r),math.floor((p[1]-y)/r)
+            if dist(p,q)>.30 and 0<=j<len(grid) and 0<=i<grid.shape[1] and grid[j,i]==obs[j,i]==0:
+                result=request(p,plan if self.target==p else True)
+                if result['global_valid'] and result['valid'] and not result['goal_reached']:
+                    if self.target!=p:self.events.append([t,'observe',p])
+                    self.target=p
+                    return result
+            self.target=None
+            self.approach=None
+            self.retry=0.
+            plan=True
         if self.target and self.target!=goal and dist(q,self.target)<=(.12 if self.visible=='potential' else .30):
             if self.visible!='potential':self.frontier.exclude(self.target,t+35)
             self.target=None
@@ -72,6 +94,11 @@ class Mission:
 
 def rooms():
     cases=indoor_cases()
+    for angle in (60,90,120,150,180,-90,-150):
+        yaw=math.radians(angle)
+        x,y=1.5*math.cos(yaw),1.5*math.sin(yaw)
+        test=room('direction'+str(angle),(0.,0.,0.),(x,y,yaw))
+        cases[test.name]=test
     for w in [
         room('u_exit',(.015,.025,0.),(2.5,.025,0.),
              [(-1.1,1.2,-1.15,-1.),(-1.1,1.2,1.,1.15),(1.1,1.2,-1.,1.)]),
@@ -86,6 +113,7 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
     for label in labels.split(','):
         mode,*flags=label.split('+')
         file,refresh=params(mode)
+        preview=yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']['Follow']['lookahead_dist']
         with Native(file) as nav:
             for name in names:
                 if Path('../STOP').exists():raise SystemExit('Paused')
@@ -94,7 +122,9 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
                 start=time.monotonic()
                 r=run(cases[name],nav,refresh,dest,limit=limit,project='project' in flags,
                       vary='phase' in flags,stepper=change_world,
-                      mission=Mission('potential' if 'potential' in flags else 'visible' in flags),sensor_factory=sensor)
+                      blind=(-45.,45.) if 'wideblind' in flags else (-11.,9.),
+                      mission=Mission('potential' if 'potential' in flags else 'visible' in flags,
+                                      preview if 'observe' in flags else 0.),sensor_factory=sensor)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),
                       r['guard'],r['frontiers'],r['failed_plans'],r['stalled'],
                       round(time.monotonic()-start,2),flush=True)

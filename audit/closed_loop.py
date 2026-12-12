@@ -162,7 +162,14 @@ def run(world,nav,refresh,folder,limit=70.,blind=(-11.,9.),stepper=None,project=
                     failure='no_path'
                 elif not n['valid']:
                     if stuck is None:stuck=t
-                    if t-stuck>=1.:failure='controller_unavailable'
+                    if t-stuck>=1.:
+                        failure='controller_unavailable'
+                        folder.mkdir(parents=True,exist_ok=True)
+                        # Last rejected control query, including the plan and current observations.
+                        np.savez_compressed(folder/'control.npz', pose=q, feedback=sim.velocity,
+                                            path=path, dims=sensor.dims, obs=sensor.now, plan=sensor.plan)
+                        nav.err.flush()
+                        (folder/'controller.log').write_text(Path(nav.err.name).read_text()[-2048:])
                     if t-probe>=.5:recompute=True
                 else:stuck=None
                 if n['goal_reached']:
