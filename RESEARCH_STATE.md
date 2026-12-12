@@ -5,12 +5,12 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
-## 2026-12-12 21:47 UTC 仅离线
+## 2026-12-12 21:57 UTC 室内现场
 
-- 本次 boot ID `1fd5e4c5-9de5-48e2-a715-21df101bdb66`。12 月 12 日 21:22 UTC 复核正式五项服务运行，current 保持 2004963，任务为空，MCU 反馈与目标速度均零。未接管。换电先 `touch "$E/STOP"`、核实进程结束、保存提交和同步。下次供电先只读复核再改名保留 STOP，严禁切换服务、恢复任务或运动。
-- 用户 21:41 UTC 要求暂时收住离线研究，进行一次固定版室内检查。当前待现场授权切换到 Hold，正式 navigation 仍在运行。用户自行确认和发车。未启动 field、未改 current、未发命令。室内试验收尾须恢复原底盘再恢复正式 navigation，保持 Hold 并复核停稳。
+- boot ID `1fd5e4c5-9de5-48e2-a715-21df101bdb66`。用户 21:55 UTC 明确授权本次切换到 Hold。交接前正式 navigation 已 inactive，正式底盘原本在 Hold。已通过临时用户单元 `slicer-indoor-1212-checkpoint.service` 运行原有 `./run field`，Restart=no。检查时研究底盘在线、Hold、无任务，正式 current 仍为 2004963。发点和确认只由用户操作。不能据记录猜测后续车辆状态，重连后先只读核对会话、任务与反馈，不重复启动。
+- 现场目录 `/home/ugv/workspace/data/slicer-indoor-20261212/field.Rm8HJdAp`，封口前为 navigation.bag.active。收尾先确认用户结束试验、底盘停车，再用原入口 ./run restore、核实录包已封口并恢复正式导航，保持 Hold。换电前先安全结束现场、核实停稳、同步记录。重启不得自行恢复任何任务。
 - 候选目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/indoor-1212/research/mature_navigation/indoor` 是独立 detached c777929。39fe8d3 在 mature-navigation-eval。操作卡和版本清单在 `/home/ugv/workspace/data/slicer-indoor-20261212/OPS.md` 同目录。验证数据在 E/indoor-1212，stock 为原样 ./run fake，sides 为假底盘替换房间与任务、仿照现场参数映射。两侧到达，左侧同帧两次短制动。未验证真实完成。
-- 只读预检留在 E/indoor-1212/site-initial.txt，34 组同步观测，五个动作状态均无活动目标。正式宽 32 cm，研究 remap 宽 36 cm。现场交接后再核对参数、录包、停稳、急停和控制权。不能根据早先状态假定当前允许接管。
+- 只读预检留在 E/indoor-1212/site-initial.txt，34 组同步观测，五个动作状态均无活动目标。正式宽 32 cm，研究 remap 宽 36 cm。本次实时复核见 data/slicer-indoor-20261212/hand-over-215556.txt 及研究日志。
 - 离线任务因实车检查点已停，暂停标记归档为 E/STOP.pause-indoor-1212。测试结束后先核对现场结果，再恢复 public-radius 缺项。E/logs/public-radius.log 中小场景前 15+7 完成。E/loops/revisit 与 E/fake/shutter-* 不进入候选，未合入探索、临时等待、备用直行、20–30 cm 补点和更严格容差。
 - 换电断点 15cca72、7672ceb，旧暂停文件已归档。详细复现见 [audit/README.md](audit/README.md)，研究结论见[日志](research/mature_navigation/RESEARCH_LOG.md)。大回放按块的 state.bin 和仿真的 stats.json 跳过完成项，不要混用输入或覆盖旧成果。
 - 6da13f6、ca8a6ea、c777929 是目前研究版投影、原生前向跟踪参数与终向传递。E/loops/{arc-straight,heading-turn,heading-reissue} 已完成。备用直行、提前交接仅仿真。E/fake/heading-order 通过，heading-strict 末段仍有 105。保留 E/loops/{yaw-challenge,heading-turn}/ 下 panel_late 反例，拒绝直接加前进速度和一律收紧内层容差。
