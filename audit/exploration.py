@@ -8,8 +8,9 @@ from mission import FrontierTargets
 
 class Mission:
     """Use known approaches to frontiers. No access to the simulated world or future data."""
-    def __init__(self,visible=False,preview=0.):
+    def __init__(self,visible=False,preview=0.,handoff=.30):
         self.visible=visible
+        self.handoff=.12 if visible=='potential' else handoff
         self.frontier=FrontierTargets()
         self.target=None
         self.retry=0.
@@ -58,7 +59,7 @@ class Mission:
             self.approach=None
             self.retry=0.
             plan=True
-        if self.target and self.target!=goal and dist(q,self.target)<=(.12 if self.visible=='potential' else .30):
+        if self.target and self.target!=goal and dist(q,self.target)<=self.handoff:
             if self.visible!='potential':self.frontier.exclude(self.target,t+35)
             self.target=None
         if self.target!=goal and t>=self.retry and free and (self.target is None or plan):
@@ -115,6 +116,8 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
         alternatives=next((f for f in flags if f in ('straight','checked','project')),None)
         file,refresh=params(mode,alternatives in ('straight','checked'))
         preview=yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']['Follow']['lookahead_dist']
+        # Independent factors. Keep the old combined "potential" trial reproducible.
+        ranking=next((f for f in flags if f in ('route','potential')),'visible' in flags)
         with Native(file) as nav:
             for name in names:
                 if Path('../STOP').exists():raise SystemExit('Paused')
@@ -124,8 +127,8 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
                 r=run(cases[name],nav,refresh,dest,limit=limit,project=alternatives,
                       vary='phase' in flags,stepper=change_world,
                       blind=(-45.,45.) if 'wideblind' in flags else (-11.,9.),
-                      mission=Mission('potential' if 'potential' in flags else 'visible' in flags,
-                                      preview if 'observe' in flags else 0.),sensor_factory=sensor)
+                      mission=Mission(ranking,preview if 'observe' in flags else 0.,
+                                      preview if 'handoff' in flags else .30),sensor_factory=sensor)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),
                       r['guard'],r['frontiers'],r['failed_plans'],r['stalled'],
                       round(time.monotonic()-start,2),flush=True)

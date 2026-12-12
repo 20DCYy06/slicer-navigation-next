@@ -192,3 +192,13 @@ WARM_FRAMES=10 SYNTHETIC_MIN_M=.20 /usr/bin/python3 "$A/wall_phase.py" reproduce
 ```
 
 场景由模拟器统一移动内外障碍、目标与车体，物理关系不变。十个起点偏移是 x 方向 0、25 mm 和 y 方向 0、10、20、30、40 mm 的组合。剔除模拟器内置的初始二维观测。相同的方向样本仅改变模拟近端截断，仍过 ROR，不能当作从实车原始云实测到了这些点。输入保存于每个新批次的 initial，早期相同数据位于 E/soft/phase-*。插件源程序取 E/alternative/build/nav2_worker。
+
+在上面相同的隔离环境内，使用 bin/uncertain 和带有旧任务输入的临时 terminal 目录。下列三组只切换前沿距离评分和交接时机。+route 仍然只允许 Smac 行驶在已观测区。+handoff 只影响中间观察点，最终成功一直按原始坐标计算。
+
+```bash
+V=native-gentle-valid+phase
+WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A"/angle_rooms.py independent-rank \
+  "$V+visible,$V+route,$V+route+handoff" gate_occlusion u_trap long_wall
+```
+
+分支保存前的三组结果分别在 E/loops/online-observed、online-navfn、route-handoff，各自原目录标签仍写 +visible。后两组曾分别只读替换 E/routes/cost.py 和附加的 E/routes/handoff.py。可比较闸机轨迹与 E/loops/check-rank。

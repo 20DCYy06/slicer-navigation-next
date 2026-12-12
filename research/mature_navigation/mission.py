@@ -60,7 +60,7 @@ class FrontierTargets:
             ry = y0 + (nearest[0, fy, fx] + .5) * resolution
             score = (np.hypot(rx - goal[0], ry - goal[1]) + .25 * travel
                      + frontier_distance[fy, fx] * resolution - .08 * np.minimum(gain * resolution, 3))
-        if visible == 'potential':
+        if visible in ('potential', 'route'):
             def field(cost,source):
                 out=np.empty(cost.shape,np.float32)
                 self.potential(cost,cost.shape[1],cost.shape[0],resolution,
