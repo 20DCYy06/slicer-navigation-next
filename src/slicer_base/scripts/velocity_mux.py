@@ -17,7 +17,8 @@ import yaml
 from slicer_interfaces.msg import NavigationVelocity, UgvStatus
 from slicer_interfaces.srv import Control, ControlResponse, NavigationAuthority, NavigationAuthorityResponse
 from slicer_base.guard_debug import GuardDebug
-from slicer_base.motion_guard import LocalFreeSpaceMemory, MotionGuard, MotionLimits, body_twist_between
+from slicer_base.motion_guard import (
+    LocalFreeSpaceMemory, MotionGuard, MotionLimits, body_twist_between, observation_resolution)
 from slicer_base.stationary_motion import StationaryMotion
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
@@ -86,8 +87,9 @@ class Guard:
         except ValueError:
             return
         frame, stamp = message.header.frame_id, message.header.stamp
+        resolution = observation_resolution(info.resolution) if self.free_memory is not None else info.resolution
         grid = dict(frame=frame, origin=origin, width=info.width, height=info.height,
-                    resolution=info.resolution, sequence=message.header.seq, data=message.data)
+                    resolution=resolution, sequence=message.header.seq, data=message.data)
         received = time.monotonic()
         observation = None
         if self.free_memory is not None and self.free_memory.ttl_s > 0:

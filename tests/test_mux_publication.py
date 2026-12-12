@@ -1,4 +1,5 @@
 from pathlib import Path
+from io import BytesIO
 from threading import Lock
 import sys
 import unittest
@@ -12,12 +13,41 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src/slicer_base/scripts"), str(ROOT / "src/slicer_base/src")]
 from velocity_mux import Guard, GuardDebug, MuxNode
-from slicer_base.motion_guard import GuardTrace, MotionLimits
+from slicer_base.motion_guard import GuardTrace, MotionGuard, MotionLimits
 from slicer_base.stationary_motion import StationaryMotion
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
 class MuxPublicationTest(unittest.TestCase):
+    def test_observation_cell_tangent_survives_ros_wire_precision(self):
+        settings = yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text())
+        # Use the actual message codec. The synthetic cell spans y=[.15,.20].
+        msg = OccupancyGrid()
+        now = rospy.Time.from_sec(2.)
+        msg.header.stamp, msg.header.frame_id = now, 'map'
+        msg.info.width = msg.info.height = 200
+        msg.info.resolution = .05
+        msg.info.origin.orientation.w = 1.
+        msg.info.origin.position.x = msg.info.origin.position.y = -5.
+        msg.data = [0]*40000
+        guard = Guard.__new__(Guard)
+        guard.lock = Lock()
+        guard.grid_freshness_s = .25
+        guard.sample_clock = lambda: (2., now)
+        guard.free_memory = Mock(ttl_s=0.)
+        motion = MotionGuard(MotionLimits(settings))
+        for value, y, allowed in [(-1, .020, True), (-1, .019999, False), (100, .020, False)]:
+            with self.subTest(value=value, y=y):
+                msg.data[103*200+97] = value
+                wire = BytesIO()
+                msg.serialize(wire)
+                guard.grid = None
+                with patch('velocity_mux.time.monotonic', return_value=2.):
+                    guard.costmap(OccupancyGrid().deserialize(wire.getvalue()))
+                output, reason = motion.command((.08, -.13), ZERO, .05, (0.,y,0.),
+                                                (0.,0.,0.), guard.grid[3], now)
+                self.assertEqual(output != ZERO, allowed, reason)
+
     def test_guard_uses_fresh_sensor_memory_independently_of_goal_ownership(self):
         limits = MotionLimits(yaml.safe_load(
             (ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))

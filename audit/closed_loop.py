@@ -95,7 +95,7 @@ class Sensor:
                  belief.ctypes.data,self.origin.ctypes.data)
         if rc:raise RuntimeError('failed to create virtual scan')
         res=float(np.float32(.05))
-        self.grid=dict(frame='map',origin=(*self.origin.tolist(),0.),resolution=res,width=200,height=200,
+        self.grid=dict(frame='map',origin=(*self.origin.tolist(),0.),resolution=g.observation_resolution(res),width=200,height=200,
                        data=memoryview(obs.ravel()),sequence=seq)
         self.memory.observe(self.grid,stamp,stamp,laser,self.sim.pose,(0.,0.,0.))
         self.dims=(*self.origin,res)

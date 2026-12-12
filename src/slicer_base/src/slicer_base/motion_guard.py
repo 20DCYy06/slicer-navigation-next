@@ -3,11 +3,17 @@
 Source is slicer-ugv 34e599365da1f8a79b034d447649d0f43049754f.
 """
 
+from ctypes import c_float
 from dataclasses import dataclass, field
 import math
 from typing import Callable
 
 from .velocity_mux import ZERO
+
+
+def observation_resolution(wire_resolution):
+    """Restore the indoor mapper's exact 5 cm pitch after ROS float32 transport."""
+    return .05 if wire_resolution == c_float(.05).value else wire_resolution
 
 
 def c30d_body_velocity(v, w):
