@@ -655,6 +655,36 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     return SweepTrace(motion, twist, distance, budget, cause, horizon, pose_at, end)
 
 
+def _sweep_blockage(pose_at, footprint, grid, threshold, unknown, original, changes, begin, end):
+    """Keep recursive subdivision outside the closure that holds the current map."""
+    before, after = pose_at(begin), pose_at(end)
+    first = _grid_footprint(before, footprint, grid)
+    last = _grid_footprint(after, footprint, grid)
+    turn = after[2] - before[2]
+    twists = changes(begin, end) if changes else ()
+    if abs(turn) > math.pi/2 or any(abs(w)*(end-begin) >= math.pi/2 for _, _, w in twists):
+        mid = (begin+end)*.5
+        args = pose_at, footprint, grid, threshold, unknown, original, changes
+        return _sweep_blockage(*args, begin, mid) or _sweep_blockage(*args, mid, end)
+    tangents = []
+    if turn:
+        k = .5 * math.tan(turn/2)
+        for a, b in zip(first, last):
+            tangents.append(((a[0]+b[0])*.5 + k*(b[1]-a[1]),
+                             (a[1]+b[1])*.5 - k*(b[0]-a[0])))
+    faces = None
+    bounds = first + last + tangents
+    if twists:
+        directions, envelope = _variable_step(first, before, footprint, grid, end-begin, twists)
+        bounds.extend(p for section in envelope[1:] for p in section)
+        faces = _entering_faces(first, directions, envelope)
+    elif turn and original is not None:
+        # Constant twist. Tangent displacement is proportional to corner velocity.
+        faces = _entering_faces(first, [tangents], (first, tangents, last))
+    swept = _hull(bounds)
+    return _grid_blockage(swept, grid, threshold, unknown, original=original, faces=faces)
+
+
 def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, unknown=True,
                      current_body_known=False, changes=None):
     start = pose_at(0.)
@@ -664,32 +694,8 @@ def _first_collision(pose_at, footprint, grid, horizon, steps, threshold=100, un
         initial.reverse()
 
     def blockage(begin, end):
-        before, after = pose_at(begin), pose_at(end)
-        first = _grid_footprint(before, footprint, grid)
-        last = _grid_footprint(after, footprint, grid)
-        turn = after[2] - before[2]
-        twists = changes(begin, end) if changes else ()
-        if abs(turn) > math.pi/2 or any(abs(w)*(end-begin) >= math.pi/2 for _, _, w in twists):
-            mid = (begin+end)*.5
-            return blockage(begin, mid) or blockage(mid, end)
-        tangents = []
-        if turn:
-            k = .5 * math.tan(turn/2)
-            for a, b in zip(first, last):
-                tangents.append(((a[0]+b[0])*.5 + k*(b[1]-a[1]),
-                                 (a[1]+b[1])*.5 - k*(b[0]-a[0])))
-        faces = None
-        bounds = first + last + tangents
-        if twists:
-            directions, envelope = _variable_step(first, before, footprint, grid, end-begin, twists)
-            bounds.extend(p for section in envelope[1:] for p in section)
-            faces = _entering_faces(first, directions, envelope)
-        elif turn and current_body_known:
-            # Constant twist. Tangent displacement is proportional to corner velocity.
-            faces = _entering_faces(first, [tangents], (first, tangents, last))
-        swept = _hull(bounds)
-        return _grid_blockage(swept, grid, threshold, unknown,
-                               original=initial if current_body_known else None, faces=faces)
+        return _sweep_blockage(pose_at, footprint, grid, threshold, unknown,
+                               initial if current_body_known else None, changes, begin, end)
 
     cause = _grid_blockage(initial, grid, threshold, unknown and not current_body_known)
     if cause:
