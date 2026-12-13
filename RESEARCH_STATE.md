@@ -5,6 +5,11 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
+## 2026-12-13 07:21 UTC RViz 受阻后的单次附近停靠候选
+
+- 07:19 UTC 新 boot 3434ea32-0423-4262-87b5-6b78213e5f44。只读检查时正式 current 为 f84f47e，正式定位与速度仲裁在运行，未发现公开导航和研究会话。反馈有效、速度为零、Hold 为 false、无底盘导航目标，已提醒用户。没有启动实车服务。
+- P=$E/after-indoor-1212。隔离运行 ./run fake 时重启，保留 fake/late-exact/fake.Bm5crkGa 的 .bag.active，不算结果。复用前两项 checked，剩余两项在 logs/regional-resume.log。位置目标区域候选只在本地，未部署。接下来独立核对默认 20 ms 应答超时和墙后反例。
+
 ## 2026-12-13 06:53 UTC 私有传输短时中断，先停下再等
 
 - 研究版 Nav2 子进程保留 0.5 s 的数据过期门限，首个过期周期发零速，数据年龄超过 1 s 才因内部过期取消。恢复时隔离旧速度。外部定位、扫描、控制权、Guard 和 Mux 保护均未放宽。P/fake/delay-{before,verified}、P/logs/delays.audit 和 P/fake/ownership-early 保存完整假底盘对照。现场未经验证。

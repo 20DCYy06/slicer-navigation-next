@@ -184,10 +184,13 @@ def send(args):
     if not all(map(math.isfinite,(x0,y0,yaw,x,y))):
         raise ValueError('目标和定位坐标须为有限数')
     dx,dy = x-x0,y-y0
+    radius = .20 if pick else .08
     preview = (f'位置目标 map  X={x:.3f}  Y={y:.3f} m\n'
                f'相对当前车体  前 {dx*math.cos(yaw)+dy*math.sin(yaw):+.3f} m，'
-               f'左 {-dx*math.sin(yaw)+dy*math.cos(yaw):+.3f} m\n'
-               '确认后发送上述固定位置目标；若处于 Hold，将先 Release。任务结束后恢复 Hold。')
+               f'左 {-dx*math.sin(yaw)+dy*math.cos(yaw):+.3f} m\n')
+    if pick:
+        preview += '先去选点。若规划受阻，允许另试一次，在原选点 20 厘米内停稳。\n'
+    preview += '确认后发送目标，若处于 Hold 将先 Release。任务结束后恢复 Hold。'
     print(preview, flush=True)
     dialog = getattr(args,'dialog',False)
     yes = show_dialog(preview,confirmation=True) if dialog else input('确认发车？[y/N] ').strip().lower()=='y'
@@ -212,7 +215,7 @@ def send(args):
             lock.seek(0)
             if lock.read().strip() == str(pick[0]):
                 raise RuntimeError('该 RViz 选点已经使用，请重新选点')
-        goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,xy_tolerance_m=.08,timeout=rospy.Duration(120.))
+        goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,xy_tolerance_m=radius,timeout=rospy.Duration(120.))
         goal.local_target.header.frame_id='map'
         goal.local_target.pose.position.x,goal.local_target.pose.position.y=x,y
         goal.local_target.pose.orientation.w=1.
@@ -239,6 +242,8 @@ def send(args):
             if r is None:
                 raise RuntimeError('动作结果丢失')
             summary = f'动作结果 {r.code}  {r.reason}'
+            if r.position_error_valid:
+                summary += f'\n定位距原目标 {100*r.position_error_m:.1f} 厘米'
             print(summary,flush=True)
             succeeded = c.get_state()==GoalStatus.SUCCEEDED and r.code==r.SUCCESS and r.stop_valid and r.stopped
         except KeyboardInterrupt:

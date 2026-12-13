@@ -20,7 +20,7 @@ import yaml
 from actionlib_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
-from slicer_interfaces.msg import NavigateToPointGoal, UgvStatus
+from slicer_interfaces.msg import NavigateToPointGoal, NavigateToPointResult, UgvStatus
 from slicer_navigation.msg import PlannerVelocity
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +37,7 @@ OBSERVED_ODOM = '/ugv/research/observed_odom'
 MAPPED = '/ugv/research/map'
 LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
 GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
+POINT_RADIUS = .08
 
 
 def state_xy(th):
@@ -52,14 +53,42 @@ def grid_payload(msg, cells):
                 data=base64.b64encode(cells.tobytes()).decode('ascii'))
 
 
+def lower_cost_point(grid, target, radius):
+    """Propose a cell on the published Nav2 costmap. Smac still has to reach it."""
+    info = grid.info
+    ox, oy = info.origin.position.x, info.origin.position.y
+    res = info.resolution
+    i, j = math.floor((target.x-ox)/res), math.floor((target.y-oy)/res)
+    if not (0 <= i < info.width and 0 <= j < info.height):
+        return None
+    # OccupancyGrid projection: unknown -1, inscribed 99, lethal 100.
+    ceiling = min(99, grid.data[j*info.width+i])
+    n = math.ceil(radius/res)
+    choices = []
+    for row in range(max(0, j-n), min(info.height, j+n+1)):
+        for col in range(max(0, i-n), min(info.width, i+n+1)):
+            cost = grid.data[row*info.width+col]
+            # Preserve the click's sub-cell position. Snapping every sample to
+            # a cell center puts the lattice cost lookup on a rounding boundary.
+            dx, dy = (col-i)*res, (row-j)*res
+            offset = math.hypot(dx, dy)
+            if 0 <= cost < ceiling and offset <= radius:
+                choices.append((cost, offset, target.x+dx, target.y+dy))
+    return min(choices)[2:] if choices else None
+
+
 class IndoorServer(NavigationServer):
     @staticmethod
     def tolerances(task, *, approaching=False):
         xy, yaw = NavigationServer.tolerances(task, approaching=approaching)
-        if approaching and task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw:
-            # Allow for a few mm of localization drift during the measured stop.
-            # Initial and final checks still use the caller's full acceptance radius.
-            xy -= min(.01, .2 * xy)
+        if task.goal.mode != NavigateToPointGoal.LOCAL_POSE or task.requires_yaw:
+            return xy, yaw
+        # A larger explicit radius allows nearby parking only after a blocked
+        # plan. Aim at the original click first, even for a very short trip.
+        if task.goal.xy_tolerance_m and (approaching or task.planning_target is None):
+            xy = min(xy, POINT_RADIUS)
+        if approaching:
+            xy -= min(.01, .2 * xy)  # allow for drift during the measured stop
         return xy, yaw
 
     def align_start_heading(self, task, now, base):
@@ -69,10 +98,25 @@ class IndoorServer(NavigationServer):
         pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
 
     def retry_navigation(self, task, code, reason, base):
-        # A terminal Nav2 result has already consumed its behavior tree's retry budget.
-        if not task.motion_kind:
+        if task.motion_kind:
+            return super().retry_navigation(task, code, reason, base)
+        # One alternative after native planner retries and a confirmed stop. The
+        # caller must explicitly allow space for both the offset and the stop.
+        outcome = self.move_base.native_result or {}
+        if (code != NavigateToPointResult.NO_PATH or task.retries or not task.move_sent
+                or task.goal.mode != NavigateToPointGoal.LOCAL_POSE or task.requires_yaw
+                or task.goal.xy_tolerance_m <= POINT_RADIUS or not outcome.get('path_blocked')):
             return False
-        return super().retry_navigation(task, code, reason, base)
+        grid = self.move_base.global_costs
+        if grid is None or grid.header.frame_id != 'map' or not fresh(grid.header.stamp, 1.5):
+            return False
+        radius = min(.20, task.goal.xy_tolerance_m) - POINT_RADIUS
+        point = lower_cost_point(grid, task.target.pose.position, radius)
+        if point is None or not super().retry_navigation(task, code, reason, base):
+            return False
+        task.planning_target = map_pose(*point, 0.)
+        task.reason = "Trying a lower-cost point within the requested position tolerance"
+        return True
 
 
 class Bridge:
@@ -103,6 +147,7 @@ class Bridge:
         self.first_nonzero = None
         self.guard_reasons = {}
         self.native_result = None
+        self.global_costs = None
         self.last_map_audit = 0
         self.first_map = self.last_map = None
         self.raw_grid = None
@@ -306,6 +351,8 @@ class Bridge:
         if len(cells) != grid.info.width*grid.info.height:
             raise ValueError('invalid native costmap length')
         grid.data = cells.tolist()
+        if msg['which'] == 'global':
+            self.global_costs = grid
         self.costmap_pubs[msg['which']].publish(grid)
 
     def native_warnings(self):
@@ -362,6 +409,7 @@ class Bridge:
                 raise RuntimeError('Nav2 or fresh observations unavailable')
             self.gen += 1
             self.active = self.gen
+            self.native_result = None
             if self.shadow:
                 self.guard.start_generation(self.gen)
             self.sent_at = rospy.Time.now()

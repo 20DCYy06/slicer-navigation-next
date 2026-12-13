@@ -20,7 +20,7 @@ from ament_index_python.packages import get_package_prefix, get_package_share_di
 from geometry_msgs.msg import TransformStamped, TwistStamped
 from lifecycle_msgs.msg import Transition
 from lifecycle_msgs.srv import ChangeState
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import ComputePathToPose, NavigateToPose
 from nav2_msgs.msg import Costmap
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
 from rcl_interfaces.srv import SetParametersAtomically
@@ -382,6 +382,9 @@ class Endpoint(Node):
         status = {GoalStatus.STATUS_SUCCEEDED:'succeeded',GoalStatus.STATUS_CANCELED:'canceled'}.get(
             outcome.status,'failed')
         self.emit('result',gen=goal['gen'],status='failed' if stale else status,
+                  path_blocked=not stale and outcome.status == GoalStatus.STATUS_ABORTED and
+                  outcome.result.error_code in (ComputePathToPose.Result.GOAL_OCCUPIED,
+                                                 ComputePathToPose.Result.NO_VALID_PATH),
                   detail='stale pose or observed scan' if stale else (
                       f'Nav2 {outcome.result.error_code} {outcome.result.error_msg}'.strip()))
         if 200 <= outcome.result.error_code < 300:

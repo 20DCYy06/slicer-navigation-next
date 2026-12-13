@@ -4,10 +4,10 @@
 
 ## 现场命令
 
-在车端两个终端进入同一目录。
+以下仅适用于已获现场授权的独立研究候选。进入已核对版本的工作树，在两个终端从其根目录执行下列命令。
 
 ```bash
-cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/research/mature_navigation/indoor
+cd research/mature_navigation/indoor
 ```
 
 终端一运行 `./run field`。看到“车辆已停稳”后，车辆保持 Hold，可先在 RViz 查看地图、车体和 Guard 状态。现场启动不发目标。选好实际目的地，再在终端二或 RViz 核对并确认。车体相对坐标单位为米，第一项向前，第二项向左。
@@ -25,7 +25,11 @@ cd ~/workspace/slicer-navigation-next/build/worktrees/mature-navigation-eval/res
 | Hold 停车 | `./point hold` |
 | 结束并恢复正式底盘 | `./run restore`；也可在终端一按 **Ctrl-C** |
 
-**每次只发一个目标。** 核对确认提示后才会解除 Hold 并发送位置目标。屏上可直接用 **2D Nav Goal** 选点，在弹窗中确认；终端也可用 `./point confirm` 确认最近一次 RViz 选点。后续斜向、绕障和通道测试由操作员根据上一段的运动与停车表现决定。
+**每次只发一个目标。** 核对确认提示后才会解除 Hold 并发送位置目标。用 **2D Nav Goal** 选点后，可在弹窗中确认，也可用 `./point confirm` 确认最近一次选点。
+
+- `./point rel` 与 `./point map` 要求在原目标 8 cm 内停稳。
+- RViz 确认时会提示允许附近停靠。先按 8 cm 去原选点。原生规划器反复报告目标被占用或无路且车已停稳，才允许试一次代价更低的已知位置。替代点偏移最多 12 cm，仍需规划、跟踪及 Guard 放行。最终按原选点 20 cm 验收，并显示定位误差。需要精确位置时使用命令行坐标。
+- 私有桥接输入过期时先请求零速，恢复时丢弃排队的旧速度。原始扫描、定位和底盘保护时限不变。
 
 每次现场运行自动录包并打印目录。录制时为 `navigation.bag.active`，正常退出后为同目录的 `navigation.bag`。交接前检查正式定位、扫描、底盘所有权、急停和 Hold 下的实际停稳，正式 navigation 和 vision 服务须处于 inactive。已确认的目标若暂时无路，跟踪器停车，对可恢复的规划失败按 1 秒间隔最多重试两次。跟踪途中若 RPP 判碰，控制器输出零速，最多等待 1 秒重新获得有效速度；持续受阻会返回 `104`。目标最终失败后，`./point` 恢复 Hold，可以直接选其他目标。开发者仍可独立运行 `./run shadow`。
 
