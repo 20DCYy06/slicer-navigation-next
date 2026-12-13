@@ -345,3 +345,11 @@
 - P/measured/history 提取七个任务共 2890 帧。4740 条实车获准非零指令与扫掠标记全配对，按实录图和时间复算均通过。只看当帧新增拒绝 140 条，86 个不同时间戳。首个格中心按离矩形各面最近的方向归类，左右 119、车尾 20、车前 1。P/measured/verify.py 在相同版本对照七任务及之前 1667 条，修复审计时第二次检查覆盖第一次格坐标的问题，两批各恢复 18 条，判断和年龄不变。早期 endpoint 的 CSV 在 6da13f6 解码尺度更新之前生成，不能直接用作同版对照。新增的 CSV capture 独立交叉复核因 STOP 中止，没有覆盖已有结果。
 - P/logs/straight-risk.log、risk-later.log 记录两段角度各六个前方有板反例，正常直行都停下，后一组突然出现的板最小余量仅 8.2 mm。没有移除历史，也没有启用备用速度。route-u_exit-newangles 从另一侧绕出并以 6.81 cm 停稳。route-no_exit-newangles 无可达前沿报 7 停稳。P/fake/route-*-independent 三个录包均已封口，错位双板和 85 cm 通道到达，slot 目标经 12 cm 缝可见，原生 Smac 三次无解报 208。P/logs/observed-reach.log 里只看可见点误判连通，同帧墙距能分开，异步全局图在此前成功切回的时刻也有不连通。尚未用新的连通性判据跑闭环。
 - 09:04 UTC 只读核对实车，正式导航仍在，研究现场接口无发布者，无导航任务，底盘停稳有效，速度为零，Hold 未启用。没有接管或修改正式服务。
+
+### 2026-12-13 09:13 UTC 换电后继续，七个公开任务的证据已复核
+
+- 已归档 E/STOP.20261213T090415Z。P/logs/check-capture-resume.log 确认公开任务时间窗独立抽取的 4740 个已放行非零样本与原数据逐字节一致。P/online/comparison.csv 已补入 85 cm 通道、错位双板和窄缝的首轮假底盘结果。
+- P/online/connect_overlay.py 仅覆盖隔离假底盘。先查 P/logs/room-connected.log 和 P/fake/route-*-connected，再用冻结时刻图和未使用的场景复核。保留原生规划、制动和控制权，减曲率候选已否决。
+
+- 09:10 UTC 重启后只读检查，研究现场入口未运行，正式 current 仍为 e03043b，正式 move_base 已启动，底盘零速、停稳有效，无活动任务，Hold 未启用。没有对外发指令。P/online/rooms.sha256 中五个新场景几何已提前冻结。
+- 同一时刻的历史地图叠加实际占用，只供选点。P/online/test_links.py 单看目标格时错误地把 12 cm 缝判为连通。按实测矩形内切半径排除离已知墙太近的中心，复用 NavFn 计算已知区连通性，能识别窄缝且保留墙后、两次小 U 形、错位双板四次已有接回机会。P/logs/link-{base,wall}.log。此项只做选点试验，不能认证运动安全。
