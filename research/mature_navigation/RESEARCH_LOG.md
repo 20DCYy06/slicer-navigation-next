@@ -402,3 +402,12 @@
 - 首次观察点的路径与最终位置分开。旧分段与在 50 cm 预瞄范围内更新下一观察点共用一个公开动作。route-offset-staged 失败，Guard 对未知格有 105 次拒绝。route-offset-rolling 一个私有动作两次换段，63.05 s 到达，走 4.904 m，净距下界 7.4 cm。另一方面，hook 和 slot 提前换段均出现过 208。前沿可达估计未必能通过 Smac。hook 从停稳处重排的第一个候选与失败时相差约 21 cm，若一概排除 85 cm 邻域就会一起丢掉，见 P/logs/stopped-ranking.log。
 - Jazzy 的 ComputePathToPose 失败会清空输出。将候选与当前输出分开，在私有任务开始时清空旧路。候选失败时原生 IsPathValid 通过才可继续，仍保留独立 RPP 与 Guard。IsPathValid 对多边形检查致命代价，不能单独证明整个真实车体安全。恢复成功后清除该次候选的过期错误码，避免错误归因。P/fake/route-slot-retain 和 hook-retain 分别 4.50、8.70 m 到达，两次未触发同样的 208，不能证明保持旧路的收益。
 - 另做可重复的错误换段注入。P/fake/fault-clear-original 行驶 0.213 m 后错误退出，fault-clear-keep 到达 1.2 m 目标，实际停在 x=1.131 m。fault-block-original 未行至挡板出现位置。fault-block-keep 从 x≥0.30 m 才出现挡板，停在 x=0.490 m，最小采样车身净距 12.49 cm，任务失败 208。随后地图外新任务全为 204 且无非零底盘命令。这里只是合成闭环，未重写现场 BT、规划器和 Guard。
+
+### 2026-12-13 10:49 UTC 换电暂停，地图坐标平移复现
+
+- E/STOP 已生效。上电先只读核实 boot、current、正式服务、底盘和任务，收到继续后再归档 STOP。换电前正式 current 由外部变成 394c859，正式 move_base 运行，底盘反馈停稳，无活动目标，Hold 为 false。未切换或接管。
+- P/online/checkpoint-scale.sha256 保存 59 项。优先运行 P/online/scale/move.py 核对同一世界坐标下的扫掠裁剪及数值误差。用 GEOS 独立核对面积，保留实际占用硬保护。随后继续近场地图扩展与图外目标评分试验，不要重算已有的六组。P/online/scale/build.sh node 换电打断，恢复时重新编译到独立 runbuild，严禁使用临时二进制。
+
+- 保留旧路的私有 ROS 假底盘 route-corridor-keep、route-offset-keep 和 route-beyond-keep 均到达，净距下界 23.95、9.16、14.54 cm。未部署。
+- 只让扫描决定地图大小。grow-stock 在长墙、U 形、闸机三组 t=0 无候选。grow-euclid 六组到达，长墙和多排建筑物分别 39.26 和 48.89 m，图内全已观测时没有候选，暂不采纳。P/online/scale/rim.py 边界只参与评分，尚未闭环。日志 P/logs/grow-*.log。
+- P/online/scale/paired.cpp 复用七段实录 2890 帧，没有填补段间观测。新窗口与同位置的离线分页参考实现逐格一致，P/logs/paged-authentic.log。P/logs/paired-guard.log 的 4740 条原放行指令有 1 条变未知，单帧检查另有 1 条变化。第六次 t=1797113953.466491 中性格及 t=1797113921.8655 未知格，周围 19×19 相同，距上次平移已 15 秒。仅平移整数格就能复现差异，待独立几何判定。无实车新验证。

@@ -4,6 +4,11 @@
 - 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 09:10 UTC，boot 7f4d6c66-c47e-4091-898e-f918c531814d，current e03043b，正式导航运行，底盘反馈停稳，无活动导航，Hold 为 false。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
 
+## 2026-12-13 10:49 UTC 换电暂停，地图坐标平移复现
+
+- E/STOP 已生效。上电先只读核实 boot、current、正式服务、底盘和任务，收到继续后再归档 STOP。换电前正式 current 由外部变成 394c859，正式 move_base 运行，底盘反馈停稳，无活动目标，Hold 为 false。未切换或接管。
+- P/online/checkpoint-scale.sha256 保存 59 项。优先运行 P/online/scale/move.py 核对同一世界坐标下的扫掠裁剪及数值误差。用 GEOS 独立核对面积，保留实际占用硬保护。随后继续近场地图扩展与图外目标评分试验，不要重算已有的六组。P/online/scale/build.sh node 换电打断，恢复时重新编译到独立 runbuild，严禁使用临时二进制。
+
 ## 2026-12-13 10:32 UTC 探索时提前换段，保留本任务中仍有效的原路
 
 - P/online/RESUME.md、approach.sha256、comparison.csv 记录隔离假底盘。audit/approach_bt.xml 只在无设备的私有 master 用。下一步核对 route-*-keep 的真实动作结果，继续复测错误选点、窄通道和大地图。
