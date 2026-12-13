@@ -5,6 +5,11 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
+## 2026-12-13 07:36 UTC 规划接单等待和墙后新障碍反例
+
+- 仅在研究树的 ComputePathToPose 上给接单留 200 ms，等于一个全局图更新周期。保留 FollowPath、速度时效和 Guard 设置。P/ack.csv 记录接单与超时。没有现场应答超时的证据。
+- P/fake/cycle-far 的墙后两点都由原生 Smac 拒绝，确认停在墙前。P/inside/boundary.json 记录墙边候选的方向偏差及斜板反例。下一项核对第 6 次中途刹停的观测和扫掠。
+
 ## 2026-12-13 07:21 UTC RViz 受阻后的单次附近停靠候选
 
 - 07:19 UTC 新 boot 3434ea32-0423-4262-87b5-6b78213e5f44。只读检查时正式 current 为 f84f47e，正式定位与速度仲裁在运行，未发现公开导航和研究会话。反馈有效、速度为零、Hold 为 false、无底盘导航目标，已提醒用户。没有启动实车服务。

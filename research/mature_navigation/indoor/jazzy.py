@@ -381,12 +381,14 @@ class Endpoint(Node):
             self.requested = None
         status = {GoalStatus.STATUS_SUCCEEDED:'succeeded',GoalStatus.STATUS_CANCELED:'canceled'}.get(
             outcome.status,'failed')
+        detail = f'Nav2 {outcome.result.error_code} {outcome.result.error_msg}'.strip()
+        if status == 'failed' and not outcome.result.error_code:
+            detail = f'Nav2 failed without an error code {outcome.result.error_msg}'.strip()
         self.emit('result',gen=goal['gen'],status='failed' if stale else status,
                   path_blocked=not stale and outcome.status == GoalStatus.STATUS_ABORTED and
                   outcome.result.error_code in (ComputePathToPose.Result.GOAL_OCCUPIED,
                                                  ComputePathToPose.Result.NO_VALID_PATH),
-                  detail='stale pose or observed scan' if stale else (
-                      f'Nav2 {outcome.result.error_code} {outcome.result.error_msg}'.strip()))
+                  detail='stale pose or observed scan' if stale else detail)
         if 200 <= outcome.result.error_code < 300:
             self.record_planner_failure(goal,outcome.result.error_code)
         # Lifecycle deactivation joins the controller action thread, including a delayed FollowPath
