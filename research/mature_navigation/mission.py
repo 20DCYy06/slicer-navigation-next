@@ -7,6 +7,33 @@ import numpy as np
 from scipy import ndimage
 
 
+def planning_cells(grid, local):
+    """Rank on the accumulated belief plus simultaneous obstacle hits. Keep both inputs intact."""
+    g, l = grid.info, local.info
+    x = round((l.origin.position.x-g.origin.position.x) / g.resolution)
+    y = round((l.origin.position.y-g.origin.position.y) / g.resolution)
+    data = np.array(grid.data, 'i1').reshape(g.height, g.width)
+    window = data[y:y+l.height, x:x+l.width]
+    window[np.asarray(local.data, 'i1').reshape(l.height, l.width) == 100] = 100
+    return data
+
+
+def separated(belief, start, goal, radius_cells):
+    """Can a wall disconnect the centers even allowing unseen detours outside this map?"""
+    h, w = belief.shape
+    i, j = start
+    x, y = goal
+    if not (0 <= i < w and 0 <= j < h):
+        return False
+    span = math.floor(radius_cells)
+    disk = np.hypot(*np.ogrid[-span:span+1, -span:span+1]) < radius_cells
+    possible = ndimage.binary_erosion(belief != 100, structure=disk, border_value=1)
+    labels, _ = ndimage.label(np.pad(possible, 1, constant_values=True), structure=np.ones((3, 3)))
+    a = labels[j+1, i+1]
+    b = labels[y+1, x+1] if 0 <= x < w and 0 <= y < h else labels[0, 0]
+    return bool(a and b and a != b)
+
+
 class FrontierTargets:
     def __init__(self):
         native = ct.CDLL(str(Path(__file__).resolve().parent / 'build/libfrontiers.so'))
@@ -45,6 +72,37 @@ class FrontierTargets:
             free &= ndimage.distance_transform_edt(observed != 100) * resolution >= inscribed_radius
         cost = np.where(free, 0, 254).astype(np.uint8)
         return bool(np.isfinite(self._field(cost, resolution, x0, y0, pose)[y, x]))
+
+    def approach(self, pair, pose, goal, footprint, now, previous=None, lookahead=0.):
+        """Choose a position request. Only the planner and controller can accept a motion."""
+        grid, local = pair
+        g = grid.info
+        r, ox, oy = g.resolution, g.origin.position.x, g.origin.position.y
+        gx, gy = goal[0]-ox, goal[1]-oy
+        col, row = math.floor(gx/r), math.floor(gy/r)
+        belief = np.asarray(grid.data, 'i1').reshape(g.height, g.width)
+        inside = 0 <= col < g.width and 0 <= row < g.height
+        if previous is None and inside and belief[row, col] == 100:
+            # Let Smac report a blocked click to the owner's nearby parking policy.
+            return 'direct', goal
+        data = planning_cells(grid, local)
+        radius = min(abs(coordinate) for corner in footprint for coordinate in corner)
+        if inside and data[row, col] == 0:
+            yaw = math.atan2(goal[1]-pose[1], goal[0]-pose[0])
+            c, s = math.cos(yaw), math.sin(yaw)
+            fits = all(0 <= gx+c*x-s*y < g.width*r and 0 <= gy+s*x+c*y < g.height*r
+                       for x, y in footprint)
+            if fits and self.connected(data, r, ox, oy, pose, goal, radius):
+                return 'direct', goal
+        start = math.floor((pose[0]-ox)/r), math.floor((pose[1]-oy)/r)
+        if separated(belief, start, (col, row), radius/r):
+            return 'sealed', None
+        if previous is not None:
+            if math.hypot(pose[0]-previous[0], pose[1]-previous[1]) > lookahead:
+                return 'keep', None
+            self.exclude(previous, now+35.)
+        targets = self.candidates(data, r, ox, oy, pose, goal, now, 'route')
+        return ('approach', targets[0]) if targets else ('unavailable', None)
 
     def candidates(self, observed, resolution, x0, y0, pose, goal, now, visible=False):
         if visible == 'route':

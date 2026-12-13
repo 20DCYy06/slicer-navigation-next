@@ -19,6 +19,37 @@ from navigate_server import GoalOwnership, Task
 
 
 class GrowingMap(unittest.TestCase):
+    def test_only_walls_enclosing_a_component_rule_out_unseen_detours(self):
+        import numpy as np
+        from mission import separated
+        grid = np.full((80, 80), -1, dtype=np.int8)
+        grid[:, 32:35] = 100
+        self.assertFalse(separated(grid, (16, 40), (60, 40), 2.1))
+        grid[10:70, 5] = grid[10:70, 30] = 100
+        grid[10, 5:31] = grid[69, 5:31] = 100
+        self.assertTrue(separated(grid, (16, 40), (100, -1), 2.1))
+        grid[10, 10:23] = -1
+        self.assertFalse(separated(grid, (16, 40), (100, -1), 2.1))
+
+    def test_approach_ranking_copies_only_current_hits_at_translated_cells(self):
+        import numpy as np
+        from mission import planning_cells
+        global_map = OccupancyGrid()
+        global_map.info.width, global_map.info.height = 8, 6
+        global_map.info.resolution = .05
+        global_map.info.origin.position.x = -1.
+        global_map.data = np.full(48, -1, dtype=np.int8)
+        window = OccupancyGrid()
+        window.info.width, window.info.height = 2, 2
+        window.info.resolution = .05
+        window.info.origin.position.x = -.75
+        window.info.origin.position.y = .1
+        window.data = np.array([50, 0, 100, -1], dtype=np.int8)
+        rank = planning_cells(global_map, window)
+        self.assertEqual(np.argwhere(rank != -1).tolist(), [[3, 5]])
+        self.assertEqual(rank[3, 5], 100)
+        self.assertTrue((global_map.data == -1).all())
+
     @unittest.skipUnless((RESEARCH/'build/libfrontiers.so').is_file(),
                          'build the explore_lite adapter to check native route ranking')
     def test_goals_outside_the_scan_window(self):
