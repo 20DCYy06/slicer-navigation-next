@@ -234,7 +234,7 @@ class MuxNode:
         self.limits = MotionLimits(motion)
         self.unguarded_authority = None
         self.allow_unguarded_relative = rospy.get_param("~allow_unguarded_relative", True)
-        self.guard = Guard(self.limits)
+        self.guard = Guard(self.limits, trace_previous=self.limits.observation_grid)
         self.guard_debug = GuardDebug()
         self.lock = Lock()
         self.driver = None

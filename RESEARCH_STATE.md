@@ -4,6 +4,10 @@
 - 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 09:10 UTC，boot 7f4d6c66-c47e-4091-898e-f918c531814d，current e03043b，正式导航运行，底盘反馈停稳，无活动导航，Hold 为 false。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
 
+## 2026-12-13 09:36 UTC Guard 录包直接保存拒绝格和历史原因
+
+- P/fake/route-offset-diag 核实 111 条未知拒绝，P/online/sight.py 按实录历史帧数复核一致。37 条视线遮挡均只有边界接触，74 条近期无实测空闲。下一个隔离实验单独区分视线和车体碰撞，复核突现挡板等反例。
+
 ## 2026-12-13 09:29 UTC 隔离假底盘先验证可见与连通的差别
 
 - P/online/links.py native 和 verify_links.py 检查已知可达区域。保留离线 FrontierTargets.connected 供后续对照。现场程序没有接入。先查 P/logs/room-far.log、P/logs/probe-offset.log 和 P/online/comparison.csv。错位挡板有成有败，定时重算也能在目标前产生长绕行。

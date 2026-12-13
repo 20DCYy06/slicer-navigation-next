@@ -361,3 +361,10 @@
 - 5 cm 同帧累计图叠加即时占用，未知不作通路。用车体内切半径作乐观的通路提示，已有 NavFn 只决定是否试直接目标。矩形和运动扫掠仍由原链路检查。12 个冻结样本确认候选排序和独立实现一致，初始窄缝不接回，四处原交接时刻保留，实车 7 个任务共 9 个发点时刻均保留直达尝试。P/online/direct_real.py 只用发点前录下的图和姿态，不能代表实车到达。
 - 一次公开任务的隔离 ROS 闭环。12 cm 缝能看到目标，原版 208，P/fake/route-slot-connected 绕端部成功，7.19 m、93.36 s。85 cm 通道直通过。留出的 hook 在上方发现死路，前进掉头改走另一端，9.49 m、124.49 s，误差 6.79 cm。beyond 到达。offset-connected-new 停下并返回 105，防护图离线复算有 101 次输出被拒，原 offset-independent 到达。闭环时序及地图有差别，不能断言单个变量致因。
 - P/logs/scan-plans.log 仅在原轨迹时刻重算。slot-connected 接回后约 2 s 新规划 2.54 m，此前路线还剩 5.43 m。原生 PathExpiringTimer 对照 slot-timer 缩短到 4.38 m，剩约 16 cm 时又生成 3.31 m 路线。停车过程出现一次 Guard 拒绝，最终误差 6.06 cm，结果 7，计失败。corridor-timer 到达但路径从 1 条增至 5 条。只做实验，现场树不变。
+
+### 2026-12-13 09:36 UTC Guard 录包直接保存拒绝格和历史原因
+
+- P/fake/route-offset-diag 核实 111 条未知拒绝，P/online/sight.py 按实录历史帧数复核一致。37 条视线遮挡均只有边界接触，74 条近期无实测空闲。下一个隔离实验单独区分视线和车体碰撞，复核突现挡板等反例。
+
+- Guard 在存在观测记忆时把已有 trace.prior_free 和 collision_cell 附到原有 guard_debug。沿用旧话题、订阅条件、限速、碰撞和制动路径，不改放行。tests/test_mux_publication.py 在字段缺失时先失败，和 test_guard_debug 共 11 项通过。P/logs/red-history.log、green-history.log。P/online/reasons.py 从封口包读到 109 次 (143,112) 和 2 次 (143,113)。同次 1 条过期另计。历史 9–10 帧。复算中 (144,111..114) 在待查格远侧共边，无正面积重叠。单帧 mock_cells.py 跳过记忆，只能作对照，不能代替 Guard 实际首个拒绝格。
+- P/fake/route-slot-diag 另有输入过期而失败，记录保留。P/online/far.xml 仅限制有效路径在 25 cm 外刷新，slot-far 57.04 s 到达，offset-far 在剩 27 cm、31 cm 时换上 3.42、3.20 m 路线，绕两圈后超时，8.35 m。排除无条件定时重算。85 次沿记录时刻的代价图试算里，只有 slot-connected 的 17 个时刻存在半米以上的理论缩短空间，其中 15 个确实有更短的新路线。

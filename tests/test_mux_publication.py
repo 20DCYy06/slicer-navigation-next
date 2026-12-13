@@ -82,7 +82,7 @@ class MuxPublicationTest(unittest.TestCase):
                      patch.object(rospy, 'get_param', side_effect=lambda k, default=None:
                                   .25 if k=='~grid_freshness_s' else default or '/offline'):
                     buffer.return_value.lookup_transform.side_effect = transform
-                    guard = Guard(limits)
+                    guard = Guard(limits, trace_previous=True)
                     guard.start_generation('first')
                     guard.costmap(scan(10, 100., 0))
                     guard.costmap(scan(11, 100.1, -1))
@@ -107,7 +107,8 @@ class MuxPublicationTest(unittest.TestCase):
                                 guard.costmap(scan(13, 100.21, 100))
                             return result
                         guard.motion.command = obstacle_arrives
-                    output, reason = guard.command((.12,0.), ZERO, .05, GuardTrace())
+                    trace = GuardTrace(phase="evaluated")
+                    output, reason = guard.command((.12,0.), ZERO, .05, trace)
                     self.assertEqual(guard.grid[3]['data'][rear], 100 if condition=='occupied_during_sweep' else -1)
                     if condition in ('fresh', 'replacement'):
                         self.assertGreater(output[0], 0.)
@@ -115,6 +116,17 @@ class MuxPublicationTest(unittest.TestCase):
                     else:
                         self.assertEqual(output, ZERO)
                         self.assertIn('occupied' if condition=='occupied_during_sweep' else 'unknown', reason)
+                        debug = GuardDebug.__new__(GuardDebug)
+                        debug.diagnostics, debug.sweep = Mock(), Mock()
+                        debug.diagnostics.get_num_connections.return_value = 1
+                        debug.sweep.get_num_connections.return_value = 0
+                        debug.publish(now(), trace, "nav", (.12, 0.), output, reason, limits.footprint)
+                        msg = debug.diagnostics.publish.call_args.args[0]
+                        fields = {v.key: v.value for v in msg.status[0].values}
+                        self.assertEqual((fields["cell_x"], fields["cell_y"]), ("16", "20"))
+                        self.assertEqual(fields["cell_value"], str(guard.grid[3]["data"][rear]))
+                        self.assertEqual(fields["history_reason"], trace.prior_free["reason"])
+                        self.assertEqual(fields["history_frames"], str(len(guard.free_memory.scans)))
 
     def test_indoor_guard_rejects_stale_arrival_or_stale_scan_stamp(self):
         guard = Guard.__new__(Guard)

@@ -30,6 +30,12 @@ class GuardDebug:
                 values["trigger"] = trace.trigger
                 if trace.grid_stamp is not None:
                     values["costmap_stamp_s"] = trace.grid_stamp.to_sec()
+                if trace.collision_cell:
+                    values["cell_x"], values["cell_y"], values["cell_value"] = trace.collision_cell
+                    if trace.prior_free is not None:
+                        values["history_reason"] = trace.prior_free["reason"]
+                        values["history_frames"] = trace.prior_free["history_frames"]
+                        values["costmap_seq"] = trace.prior_free["current_seq"]
                 for name, sweep in trace.checks.items():
                     details = dict(motion_type=sweep.motion_type, collision=sweep.cause or "none",
                                    distance_m=sweep.distance_m, braking_distance_m=sweep.braking_distance_m,
