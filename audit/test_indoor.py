@@ -194,6 +194,61 @@ class PositionTask(unittest.TestCase):
         s.frontiers.exclude.assert_called_once()
 
 
+class StoppedGoal(unittest.TestCase):
+    @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
+    def test_transient_stop_verifies_arrival_without_restart(self, _):
+        from slicer_interfaces.msg import UgvStatus
+        s = IndoorServer.__new__(IndoorServer)
+        goal = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.08)
+        t = Task(None, 0., 120., 'stopping', goal, target=goal.local_target)
+        s.dispatch_lock, s.admitted_goal = Lock(), t.owner
+        s.move_base, s.finish = Mock(), Mock()
+        s.move_base.limits.footprint = [(-.175, -.18), (.105, -.18), (.105, .18), (-.175, .18)]
+        t.stop_stamp, t.stop_deadline = rospy.Time(9), 12.
+        t.stop_call = SimpleNamespace(done=True, error=None, value=SimpleNamespace(accepted=True))
+        b = s.base = UgvStatus(base_online=True, velocity_valid=True, stop_valid=True,
+                               stopped=True, active_velocity_source="zero")
+        s.stop_freshness = .5
+        s.pose = Odometry()
+        s.pose.pose.pose.orientation.w = 1.
+        b.header.stamp = b.velocity.header.stamp = s.pose.header.stamp = rospy.Time(10)
+        m = OccupancyGrid()
+        m.info.origin.position.x = m.info.origin.position.y = -1.
+        m.info.height = m.info.width = 40
+        m.info.resolution = .05
+        m.data = [0]*1600
+        s.ranking = (m, m)
+        missing = "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep: unknown)"
+        for reason, x, cell, held, expect in [
+                (missing, .0689, 0, False, True), ("HARD_STOP SENSOR_STALE", .06, 0, False, True),
+                (missing, .081, 0, False, False), (missing, .04, 100, False, False),
+                (missing, .05, 0, True, False), (missing.replace("unknown", "occupied"), .05, 0, False, False)]:
+            with self.subTest(reason=reason, error=x, cell=cell, held=held):
+                b.hold, m.data[820], s.pose.pose.pose.position.x = held, cell, x
+                m.header.stamp = s.scan_stamp = s.lio_stamp = rospy.Time(10)
+                t.stop_observed_at = None
+                t.settle_guard_reason = t.reason = reason
+                t.stop_code = Result.LOCALIZATION_UNAVAILABLE if "STALE" in reason else Result.NO_PATH
+                s.finish.reset_mock()
+                s.confirm_stop(t, 10.)
+                self.assertEqual(s.finish.call_count, 1)
+                self.assertEqual(s.finish.call_args.args[1] == Result.SUCCESS, expect)
+        t.stop_code, t.settle_guard_reason, t.reason = Result.NO_PATH, missing, missing
+        s.finish.reset_mock()
+        m.header.stamp = rospy.Time(9)
+        s.confirm_stop(t, 10.)
+        s.finish.assert_not_called()
+        s.confirm_stop(t, t.stop_deadline)
+        self.assertEqual(s.finish.call_args.args[1], Result.NO_PATH)
+        m.header.stamp = rospy.Time(10)
+        goal.has_yaw, goal.yaw_tolerance_rad = True, .2
+        goal.local_target.pose.orientation.z = 1.
+        s.confirm_stop(t, 10.)
+        self.assertEqual(s.finish.call_args.args[1], Result.NO_PATH)
+        s.move_base.start.assert_not_called()
+        s.move_base.command.assert_not_called()
+
+
 class InputGap(unittest.TestCase):
     def setUp(self):
         s = self.server = IndoorServer.__new__(IndoorServer)

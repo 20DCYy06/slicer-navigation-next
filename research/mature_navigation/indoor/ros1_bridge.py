@@ -101,14 +101,18 @@ class IndoorServer(NavigationServer):
                 belief.info.resolution == current.info.resolution):
             self.ranking = belief, current
 
+    @staticmethod
+    def observation_grid(local):
+        meta = local.info
+        raw = np.asarray(local.data, 'i1')
+        return dict(origin=(meta.origin.position.x, meta.origin.position.y, 0.),
+                    resolution=observation_resolution(meta.resolution),
+                    width=meta.width, height=meta.height, data=np.where(raw == 50, -1, raw))
+
     def reassess(self, local, pose, probe, allow_view):
         # A retry starts from measured rest. Use the old request only to veto
         # a retry, never to issue a command or give permission to move.
-        meta = local.info
-        raw = np.asarray(local.data, 'i1')
-        grid = dict(origin=(meta.origin.position.x, meta.origin.position.y, 0.),
-                    resolution=observation_resolution(meta.resolution),
-                    width=meta.width, height=meta.height, data=np.where(raw == 50, -1, raw))
+        grid = self.observation_grid(local)
         trace = GuardTrace()
         _, reason = MotionGuard(self.move_base.limits).command(
             probe, (0., 0.), .05, pose, (0., 0., 0.), grid, local.header.stamp, trace)
@@ -185,6 +189,41 @@ class IndoorServer(NavigationServer):
               task.planning_target is None and not self.prepare_position(task, now)):
             return
         super().drive(task, now, base)
+
+    def confirm_stop(self, task, now):
+        # A transient observation gap while braking forbids correction. Once
+        # authority has been released, the stopped pose can still prove arrival.
+        reason = task.settle_guard_reason
+        if (reason and reason == task.reason and not task.motion_kind and not task.external_stop
+                and task.stop_code in (NavigateToPointResult.NO_PATH, NavigateToPointResult.LOCALIZATION_UNAVAILABLE)
+                and task.goal.mode == NavigateToPointGoal.LOCAL_POSE
+                and (reason.startswith('HARD_STOP SENSOR_STALE') or reason.endswith('braking sweep: unknown)'))
+                and now < min(task.deadline, task.stop_deadline)):
+            with self.dispatch_lock:
+                base = self.base
+                if (self.admitted_goal == task.owner and not self.control_failure(base, task)
+                        and not base.nav_goal_id and base.active_velocity_source == 'zero'
+                        and self.stop_confirmed(task, base)):
+                    if task.stop_observed_at is None:
+                        task.stop_observed_at = base.velocity.header.stamp
+                    sample = self.pose
+                    stamp, arrived = self.settled_pose(task)
+                    local = self.ranking and self.ranking[1]
+                    if (stamp is None or sample is not self.pose or stamp < task.stop_observed_at or local is None
+                            or local.header.stamp <= task.stop_stamp or not fresh(local.header.stamp, .5)
+                            or not fresh(self.scan_stamp, .5)):
+                        return
+                    pose = sample.pose.pose
+                    at = pose.position.x, pose.position.y, yaw_of(pose.orientation)
+                    # Only the space already occupied at rest. No new swept area.
+                    if arrived and footprint_clear(at, self.move_base.limits.footprint,
+                                                   self.observation_grid(local), unknown=False):
+                        self.move_base.record(type='stopped_at_goal', at=at, guard=reason,
+                                              stop_stamp=task.stop_observed_at.to_nsec(),
+                                              pose_stamp=stamp.to_nsec(), map_stamp=local.header.stamp.to_nsec())
+                        task.settle_guard_reason = ''
+                        task.stop_code = NavigateToPointResult.SUCCESS
+        super().confirm_stop(task, now)
 
     def resume_settling_motion(self, task, now):
         if task is self.route_for:
