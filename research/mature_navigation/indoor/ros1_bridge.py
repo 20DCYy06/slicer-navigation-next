@@ -20,7 +20,7 @@ import yaml
 from actionlib_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
-from slicer_interfaces.msg import UgvStatus
+from slicer_interfaces.msg import NavigateToPointGoal, UgvStatus
 from slicer_navigation.msg import PlannerVelocity
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +53,15 @@ def grid_payload(msg, cells):
 
 
 class IndoorServer(NavigationServer):
+    @staticmethod
+    def tolerances(task, *, approaching=False):
+        xy, yaw = NavigationServer.tolerances(task, approaching=approaching)
+        if approaching and task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw:
+            # Allow for a few mm of localization drift during the measured stop.
+            # Initial and final checks still use the caller's full acceptance radius.
+            xy -= min(.01, .2 * xy)
+        return xy, yaw
+
     def align_start_heading(self, task, now, base):
         return True  # Initial motion comes from the selected native controller.
 
