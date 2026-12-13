@@ -350,6 +350,46 @@ class GuardLayersTest(unittest.TestCase):
                 self.assertEqual(sample(13, {near:50})[near], -1)
                 self.assertEqual(sample(14, {near:100})[near], 100)
 
+    def test_rolling_memory_tracks_the_world_cell_and_intervening_observations(self):
+        profile = yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text())
+        memory = motion_guard.LocalFreeSpaceMemory(1., profile['footprint'])
+        def sample(seq, shift=(0, 0), hit=None, stamp=None, alignment=POSE, yaw=0.):
+            dx, dy = shift
+            origin = (-1.+.05*dx, -1.+.05*dy, yaw)
+            data = [-1]*1600
+            # Same physical square at x=[-.20,-.15], y=[0,.05].
+            target = (20-int(dy))*40 + 16-int(dx)
+            if hit:
+                offset, value = hit
+                data[target+offset] = value
+            grid = dict(origin=origin, width=40, height=40, resolution=.05,
+                        frame='map', sequence=seq, data=data)
+            t = 10.+.1*seq if stamp is None else stamp
+            memory.observe(grid, t, t, (.06,0.), POSE, alignment)
+            return memory.view(grid, t, t), target
+
+        sample(1, hit=(0, 0))
+        view, k = sample(2, (2,-3))
+        self.assertEqual(view[k], 0)
+        self.assertEqual(view[20*40+16], -1)  # old array index, different place
+        self.assertFalse(view.valid_at(11.11, 11.11))
+        for obstruction in (100, 50):
+            with self.subTest(obstruction=obstruction):
+                memory.clear()
+                sample(1, hit=(0, 0))
+                view, k = sample(2, (2,-3), hit=(1, obstruction))
+                self.assertEqual(view[k+1], 100 if obstruction==100 else -1)
+                self.assertEqual(view[k], -1)
+                view, k = sample(3, (-3,2))
+                self.assertEqual(view[k], -1)
+        for change in [dict(shift=(1.2,0)), dict(yaw=.1), dict(stamp=11.11),
+                       dict(alignment=(.06,0.,0.))]:
+            with self.subTest(change=change):
+                memory.clear()
+                sample(1, hit=(0, 0))
+                view, k = sample(2, **change)
+                self.assertEqual(view[k], -1)
+
     def test_indoor_unknown_front_and_unseen_rotation_corner_stop(self):
         self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
         grid = dict(origin=(-1.,-1.,0.), width=40, height=40, resolution=.05, data=[0]*1600)

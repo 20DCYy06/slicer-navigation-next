@@ -229,7 +229,8 @@ LOCAL_EVIDENCE_RADIUS_M = .50
 
 class _FreeObservation:
     """Measured evidence in the mapper's half-metre near field at one scan."""
-    def __init__(self, grid, stamp, received, laser_xy, base_pose, footprint, alignment):
+    def __init__(self, grid, stamp, received, laser_xy, base_pose, footprint, alignment, offset):
+        self.offset = offset
         self.stamp, self.received, self.alignment = stamp, received, alignment
         self.sequence = grid['sequence']
         self.laser = _grid_footprint((*laser_xy, 0.), [(0., 0.)], grid)[0]
@@ -294,7 +295,7 @@ def _alignment_shift(first, second, laser_xy):
 
 
 class LocalFreeSpaceMemory:
-    """Finite, continuous scan history in a fixed grid; never stores inferred free."""
+    """Finite, continuous scan history on one lattice, including whole-cell window shifts."""
     def __init__(self, ttl_s, footprint):
         self.ttl_s, self.footprint = ttl_s, footprint
         self.clear()
@@ -303,7 +304,15 @@ class LocalFreeSpaceMemory:
         self.scans, self.geometry, self.grid = (), None, None
 
     def observe(self, grid, stamp_s, received_s, laser_xy, base_pose, alignment=None):
-        geometry = (grid.get('frame'),grid['origin'],grid['resolution'],grid['width'],grid['height'])
+        origin, res = grid['origin'], grid['resolution']
+        offset = (0, 0)
+        # Only axis-aligned windows on the same integer lattice share keys.
+        # Every other origin keeps the original exact-geometry reset behavior.
+        if not origin[2]:
+            x, y = origin[0] / res, origin[1] / res
+            if abs(x-round(x)) < 1e-9 and abs(y-round(y)) < 1e-9:
+                offset, origin = (round(x), round(y)), None
+        geometry = (grid.get('frame'), origin, res, grid['width'], grid['height'])
         scans = self.scans
         if scans:
             old = scans[-1]
@@ -320,7 +329,7 @@ class LocalFreeSpaceMemory:
                     _alignment_shift(old.alignment, alignment, laser_xy) > grid['resolution']):
                 break
             first -= 1
-        current = _FreeObservation(grid, stamp_s, received_s, laser_xy, base_pose, self.footprint, alignment)
+        current = _FreeObservation(grid, stamp_s, received_s, laser_xy, base_pose, self.footprint, alignment, offset)
         self.scans, self.geometry, self.grid = scans[first:]+(current,), geometry, grid
 
     def view(self, grid, now_stamp_s, now_received_s):
@@ -351,15 +360,20 @@ class _LocalFreeView:
         return 0 if self.cache[k] == 'measured_free' else value
 
     def _evidence(self, k):
-        x, y = k % self.grid['width'], k // self.grid['width']
+        if not self.scans:
+            return 'no_recent_free'
+        width = self.grid['width']
+        dx, dy = self.scans[-1].offset
+        gx, gy = k % width + dx, k // width + dy
         # A measured endpoint anywhere on the intervening view invalidates
         # older evidence. A later real traversal can establish it afresh.
         for i in range(len(self.scans)-1, -1, -1):
             scan = self.scans[i]
-            if not scan.near(x, y):
+            x, y = gx - scan.offset[0], gy - scan.offset[1]
+            if not (0 <= x < width and 0 <= y < self.grid['height'] and scan.near(x, y)):
                 return 'outside_near_range'
-            if k in scan.free:
-                if any(s.occluded(x, y) for s in self.scans[i:]):
+            if y*width + x in scan.free:
+                if any(s.occluded(gx - s.offset[0], gy - s.offset[1]) for s in self.scans[i:]):
                     return 'occluded'
                 if self.oldest_used is None or scan.stamp < self.oldest_used.stamp:
                     self.oldest_used = scan
