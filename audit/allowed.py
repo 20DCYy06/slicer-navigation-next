@@ -2,15 +2,26 @@
 from pathlib import Path
 import csv,json,math,sys
 from collections import defaultdict
+from datetime import datetime
 import numpy as np
 from turn_replay import tasks,blocks,replay,g,pose,lim
 
 def capture(root,field,bag):
     import rosbag
-    ranges=tasks(field)
+    if field.suffix=='.csv':
+        # A public task can send several private goals after a stop.
+        with field.open() as f:
+            ranges={
+                int(r['order']):tuple(datetime.fromisoformat(r[k]).timestamp()
+                                      for k in ('start_utc','end_utc'))
+                for r in csv.DictReader(f)
+            }
+    else:
+        ranges=tasks(field)
     events=[]
     with rosbag.Bag(str(bag)) as b:
         for _,m,_ in b.read_messages(topics=['/ugv/internal/guard_debug']):
+            if (root/'STOP').exists():raise SystemExit('offline work paused')
             ns=m.header.stamp.to_nsec()
             gen=next((k for k,(a,z) in ranges.items() if a<=ns/1e9<=z),0)
             if not gen:continue
@@ -56,12 +67,14 @@ def check(root,version,decisions,memory=None):
             times=data['observed_timing']
             if times[-1,1]*1e6<since or times[0,1]*1e6>previous+1:continue
             tf=data['transforms']
-        for timing,tr,row in zip(times,tf,replay(root,version,block)):
+            maps=data['observed'] if version=='recorded' else replay(root,version,block)['maps'][:,0]
+        assert len(maps)==len(times)==len(tf)
+        for timing,tr,row in zip(times,tf,maps):
             if (root/'STOP').exists():raise SystemExit('offline work paused')
             rt,ts,seq,x,y,res=timing
             grid=dict(frame='map',origin=(float(x),float(y),0.),width=200,height=200,
                       resolution=g.observation_resolution(float(res)),
-                      sequence=int(seq),data=memoryview(row['maps'][0].reshape(-1)))
+                      sequence=int(seq),data=memoryview(row.reshape(-1)))
             mem.observe(grid,ts,rt,tr[9:11],pose(tr[2:9]),pose(tr[44:51]))
             for gen,t,p,dt,motions in decisions.get(round(ts*1e6),[]):
                 assert ts<=t
@@ -73,7 +86,13 @@ def check(root,version,decisions,memory=None):
                 view=mem.view(grid,t,t)
                 tr=g.GuardTrace()
                 current=first(dict(grid,data=g._LocalFreeView(grid,(),0.),trace=tr))
-                with_history=first(dict(grid,data=view,trace=tr)) if current else ''
+                with_history=''
+                if current:
+                    # A clear second pass may reset the trace while bisecting.
+                    # Keep the actual rejection cell from the relevant sweep.
+                    second=g.GuardTrace()
+                    with_history=first(dict(grid,data=view,trace=second))
+                    if with_history:tr=second
                 age=t-view.oldest_used.stamp if view.oldest_used is not None else ''
                 ix=iy=bx=by=cause=''
                 if tr.collision_cell:
@@ -103,6 +122,6 @@ if __name__=='__main__':
         with target.with_suffix('.tmp').open('w') as f:
             w=csv.DictWriter(f,fieldnames=result[0].keys());w.writeheader();w.writerows(result)
         target.with_suffix('.tmp').replace(target)
-        for task in [0,1,2,3,4,5,6]:
+        for task in [0,*sorted({r['task'] for r in result})]:
             s=[r for r in result if task==0 or r['task']==task]
             print(name,task,len(s),sum(bool(r['history']) for r in s),sum(bool(r['time_only']) for r in s),flush=True)

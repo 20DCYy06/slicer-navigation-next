@@ -86,6 +86,15 @@ g++ -std=c++17 -O2 -fPIC -shared -Ibin/edge "$A/cloud_probe.cpp" -o bin/edge/clo
 
 paired/*.npz 按段保存筛选前后样本，off 是逐帧边界，raw、reg 各列为原始光心坐标 xyz 和拒绝标志。board_ground 每个录包保存一个 CSV。allowed 每个版本一个文件，time_only 是只用当前帧时首次不通过的扫掠，history 是含 1 秒记忆时的结果。两项为空表示复算允许，仅应用已记录的速度及检查项。
 
+12 月 12 日室内复核按公开任务时间划分。下例使用 P/measured/history 每段已经提取的实车保护图、TF 和扫掠标记。要复用已封存的 allowed.json 可跳过 capture。recorded 直接读包中地图。格坐标指有历史时仍阻断的格，若历史放行则保留当帧单独计算的首个拒绝格。速度、当前位姿和环境只对应录制时的行为，复算结果不能用于推算改动后的整条轨迹。
+
+```bash
+P="$E/after-indoor-1212"
+B="$(dirname "$E")/slicer-indoor-20261212"
+/usr/bin/python3 "$A/allowed.py" "$P/measured" capture "$B/goals.csv" "$B/field.Rm8HJdAp/navigation.bag"
+/usr/bin/python3 "$A/allowed.py" "$P/measured" recorded
+```
+
 记录指令的详细复算用 allowed.py . edge edge+0 edge+0.025，文件名前缀为 allowed-detail-。后两个只用于分析整格历史几何的上界。原生工作器重新编译后在 E/terminal 的隔离环境里执行以下命令。+record 只使用实录第一条路径，自下一次起由模拟车自身运动决定后续输入。
 
 ```bash

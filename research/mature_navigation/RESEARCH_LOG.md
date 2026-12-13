@@ -336,3 +336,12 @@
 - P/online/handoff.py 将 Nav2 Jazzy 原生 GoalUpdater 放在 1 Hz 规划分支。原目标有空闲证据、同帧无命中时尝试接回，Smac 仍需规划。route-wall-updated 一次私有请求和一次更新，4.851 m、53.06 s。route-u_exit-updated 两次私有请求和一次更新，8.481 m、111.81 s，6.75 cm，22 条短拒绝且仍有中停。两趟闭环轨迹和时序不同，不能归因于单因素。P/fake/reset 同次进程先接回原目标再取消，结果 1 且停稳，新路径指向新点，结果 0。reset-unstamped 未加时间戳也未指向旧点，但发生 Guard 输入过期且停车，结果 4。实际 always_reload_bt_xml 已开启，不能宣称时间戳修复了已复现的串单。
 - P/online/from_stop.py 从假底盘卡点按当下视角重新生成距离，不借用后续观测。P/loops/stop-choices 原策略换前沿未到达，先选前方观察点也未到达。P/loops/blocked-start 同点逐周期只在未知导致拒绝时尝试原生 RPP 复核过的低曲率及直行并复过 Guard，8 次换速度后到达。平移 1 cm 或偏航 0.05 rad 两种策略本来就能到达。P/logs/u-bearing.log 该角度段旧注册云 565/7421 帧、新样本 125/160 帧有覆盖，不能把一小段样本无射线说成永久盲区。
 - P/online/{challenge,refine,memory_control}.py 与 P/logs/{entry-risk,probe-memory}.log。八组反例中临时拦路、近距离横穿、绕行都抵达，封路停下。其余四组以小 U 形卡点为起点。原位有板两者都不动。最危险的是在 0.1 s 突现初始间隙 3 cm 的宽板，0.30 m 合成截断下两侧有回波，板中间缺测。车角所在格在当帧为未知，借用旧空闲。原策略不动，换曲率后走 3.93 cm。将扫掠复核细分至 25 µm，0.80–0.85 s 间发生真实几何交叠，末端侵入 0.37 mm。只做消融时禁用空闲借用，换曲率仅走 4.5 mm，净距下界 25.69 mm。该板是刻意构造的瞬间出现反例，未在实车发生。没有修改 Guard，也未上车。
+
+### 2026-12-13 09:05 UTC 换电暂停，离线任务已退出
+
+- E/STOP 已建立。七任务提取、两批假底盘与图表均已落盘。上电后先只读复核车况，收到继续再归档 STOP，只恢复离线工作。P/online/transfer.png、P/online/comparison.csv、P/measured/turn/summary.json 可直接看，不重复已完成的试验。
+- 先续 P/measured/check 的 CSV 时间窗交叉核验，按 audit/README.md 只把 capture 输出根目录改成 P/measured/check，对比已有 P/measured/turn/allowed.json。然后更新 P/online/compare_runs.py 和 actions.py 的汇总输出，接着研究 12 cm 窄缝后能看到却到不了的目标。P/online/reach.py 已复算，先试同帧墙距配合 NavFn。不要强制使用滞后的全局代价图做切换门槛。单任务探索只在 P/online 的隔离假底盘内，减小曲率的备用速度已否决。
+
+- P/measured/history 提取七个任务共 2890 帧。4740 条实车获准非零指令与扫掠标记全配对，按实录图和时间复算均通过。只看当帧新增拒绝 140 条，86 个不同时间戳。首个格中心按离矩形各面最近的方向归类，左右 119、车尾 20、车前 1。P/measured/verify.py 在相同版本对照七任务及之前 1667 条，修复审计时第二次检查覆盖第一次格坐标的问题，两批各恢复 18 条，判断和年龄不变。早期 endpoint 的 CSV 在 6da13f6 解码尺度更新之前生成，不能直接用作同版对照。新增的 CSV capture 独立交叉复核因 STOP 中止，没有覆盖已有结果。
+- P/logs/straight-risk.log、risk-later.log 记录两段角度各六个前方有板反例，正常直行都停下，后一组突然出现的板最小余量仅 8.2 mm。没有移除历史，也没有启用备用速度。route-u_exit-newangles 从另一侧绕出并以 6.81 cm 停稳。route-no_exit-newangles 无可达前沿报 7 停稳。P/fake/route-*-independent 三个录包均已封口，错位双板和 85 cm 通道到达，slot 目标经 12 cm 缝可见，原生 Smac 三次无解报 208。P/logs/observed-reach.log 里只看可见点误判连通，同帧墙距能分开，异步全局图在此前成功切回的时刻也有不连通。尚未用新的连通性判据跑闭环。
+- 09:04 UTC 只读核对实车，正式导航仍在，研究现场接口无发布者，无导航任务，底盘停稳有效，速度为零，Hold 未启用。没有接管或修改正式服务。
