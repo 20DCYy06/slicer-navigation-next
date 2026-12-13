@@ -502,10 +502,13 @@ def _cell_overlap_test(polygon):
     for i, b in enumerate(polygon):
         a = polygon[i-1]
         nx, ny = a[1]-b[1], b[0]-a[0]
-        if nx or ny:
+        # Clipping at a shared vertex can emit two copies a few ulps apart.
+        # Such an edge has no reliable separating axis at this tolerance.
+        length = math.hypot(nx, ny)
+        if length > tol:
             # Maximum cell projection = n·(x,y) + max(0,nx) + max(0,ny).
             cut = nx*a[0] + ny*a[1] - max(0.,nx) - max(0.,ny)
-            normals.append((nx, ny, cut + tol*math.hypot(nx, ny)))
+            normals.append((nx, ny, cut + tol*length))
 
     def overlaps(x, y):
         if xmax <= x+tol or xmin >= x+1-tol or ymax <= y+tol or ymin >= y+1-tol:

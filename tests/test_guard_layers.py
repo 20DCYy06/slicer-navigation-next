@@ -249,6 +249,23 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(self.command(grid, **forward)[0], ZERO)
         self.assertIn('occupied', self.command(grid, **forward)[1])
 
+    def test_arc_sweep_is_invariant_under_integer_window_shifts(self):
+        # Two recorded arcs enter a small *new* part of a cell at the shared
+        # edge of the initial footprint. Only the grid indices change here.
+        self.settings.update(yaml.safe_load((ROOT/'research/mature_navigation/indoor/motion.yaml').read_text()))
+        for pose, twist, dt, cell in [
+                ((1.7746709395356108, -.31730502646051817, -2.366673859525136),
+                 (.12, 0., -.012), .04607457700012668, (39, -7)),
+                ((-.5495188121790393, -2.6039750858310513, -1.3737273813533228),
+                 (.017, 0., .011), .03827716600017084, (-16, -50))]:
+            for ox, oy in [(-101, -101), (-42, -80), (-100, -123), (cell[0]-100, cell[1]-100)]:
+                grid = dict(origin=(ox*.05, oy*.05, 0.), width=200, height=200,
+                            resolution=.05, data=[0]*40000)
+                grid['data'][(cell[1]-oy)*200+cell[0]-ox] = -1
+                with self.subTest(cell=cell, origin=(ox, oy)):
+                    check = motion_guard._stopping_sweep(pose, twist, twist, self.guard.limits, grid, dt)
+                    self.assertEqual(check.cause, 'unknown')
+
     def test_receding_side_during_turn_does_not_sweep_unknown(self):
         # A single hull between the front and back corners bridges over the inside of a turn.
         # The two poses place the exterior sliver beside the left rear and the right front.

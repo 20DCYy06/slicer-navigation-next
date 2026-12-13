@@ -1,8 +1,13 @@
 # Slicer 自主导航研究恢复入口
 
 - 工作目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212`，本地分支 `research/observed-motion-recovery`。先看 `git status --short --branch`、`git log -6 --oneline`、[研究日志](research/mature_navigation/RESEARCH_LOG.md) 和 [复现说明](audit/README.md)。
-- 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 09:10 UTC，boot 7f4d6c66-c47e-4091-898e-f918c531814d，current e03043b，正式导航运行，底盘反馈停稳，无活动导航，Hold 为 false。该快照随时会变。
+- 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 11:13 UTC，boot 2e272d13-d55d-44af-887e-024917e8736b，current 394c859。底盘停稳，无活动目标，Hold 为 false，当时未见导航状态发布者和研究会话。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
+
+## 2026-12-13 11:21 UTC 换电后恢复，消除平移窗口时的微小扫掠漏判
+
+- 已核对实车快照、59 项断点文件及试验构建。E/STOP 已归档为 STOP.20261213T104813Z。已重新编译 P/online/scale/runbuild/indoor/observed_map，未启用，正式版本和 P/runbuild 均未动。
+- 保留扫掠裁剪数值修复。证据 P/online/geometry.sha256。继续 P/loops/grow-edge 的图外目标和滚窗复测，特别区分平移导致的历史失效与原本没有证据。
 
 ## 2026-12-13 10:49 UTC 换电暂停，地图坐标平移复现
 
