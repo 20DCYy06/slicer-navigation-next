@@ -368,3 +368,12 @@
 
 - Guard 在存在观测记忆时把已有 trace.prior_free 和 collision_cell 附到原有 guard_debug。沿用旧话题、订阅条件、限速、碰撞和制动路径，不改放行。tests/test_mux_publication.py 在字段缺失时先失败，和 test_guard_debug 共 11 项通过。P/logs/red-history.log、green-history.log。P/online/reasons.py 从封口包读到 109 次 (143,112) 和 2 次 (143,113)。同次 1 条过期另计。历史 9–10 帧。复算中 (144,111..114) 在待查格远侧共边，无正面积重叠。单帧 mock_cells.py 跳过记忆，只能作对照，不能代替 Guard 实际首个拒绝格。
 - P/fake/route-slot-diag 另有输入过期而失败，记录保留。P/online/far.xml 仅限制有效路径在 25 cm 外刷新，slot-far 57.04 s 到达，offset-far 在剩 27 cm、31 cm 时换上 3.42、3.20 m 路线，绕两圈后超时，8.35 m。排除无条件定时重算。85 次沿记录时刻的代价图试算里，只有 slot-connected 的 17 个时刻存在半米以上的理论缩短空间，其中 15 个确实有更短的新路线。
+
+### 2026-12-13 09:57 UTC 弯道跟踪、可见性与断流基线
+
+- 原生 RPP 保持 50 cm 预瞄，保留 ae79563 的诊断。P/online/tracking/turn.png 和 P/logs/paired-tracking.log 保存了轨迹和对照。未采用放宽射线遮挡、定时重算或更短预瞄。
+- P/fake/input-baseline 模拟扫描和定位各停 0.70 或 1.40 秒，均停稳且任务终止。下一项在隔离环境验证源头短断流停车后续行，继续管住长断流、旧命令与接管。
+
+- P/online/sight_guard.py 只在视线检查时排除共边遮挡。P/logs/historical-refusals.log 的 7 次实车 87 个和早期六次 724 个拒绝时刻，基线与候选的离线决策相同，不能把离线放行当作到达。错位板的 route-offset-sight 从 105 变成 104，仍差 1.37 m。P/logs/sight-risk.log 保留突现板反例。
+- 隔离假底盘用 f3dad8d 连通检查，窄缝成功绕行 7.19 m，85 cm 通道 2.93 m，未参与开发的 hook 与 beyond 也到达。P/online/timer.xml 周期重算虽缩短窄缝绕路，近终点重算又引出 3.31 m 长路。far.xml 距终点 25 cm 内禁止刷新仍在错位双板走了两个大圈，超时。P/logs/scan-plans.log 同步试算仅窄缝的 17 个时点中 15 个有超过 0.5 m 的实际改进，其余 68 个时点旧路径比直线多不到 0.5 m。
+- 轨迹按当时参考折线统计。错位板第二段前六个点包含同位置转向，RPP 实际切弯，车体最近距离由路径的约 24 cm 降到 6 cm，中心偏离 17.94 cm。实车第 2、4、7 次最大偏离约 13 cm，包含定位和时序误差。P/online/tracking/stationary.py 中 356 个原地拒转历史输入，50 和 35 cm 都允许请求方向，原生较小对齐阈值只允许 19 个。纯仿真 run_pairs.py 固定前六条初始参考后用合成新观测，另七组为合成布置。50 cm 完成 9/13，35 cm 完成 8/13，后者单独在第六条失败。缩短虽让一次完整 ROS 错位板通过，但收益不稳。
