@@ -13,14 +13,13 @@ import subprocess
 import sys
 import threading
 import time
-import xml.etree.ElementTree as ET
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
-from geometry_msgs.msg import TransformStamped, TwistStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped, TwistStamped
 from lifecycle_msgs.msg import Transition
 from lifecycle_msgs.srv import ChangeState
-from nav2_msgs.action import ComputePathToPose, NavigateToPose
+from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
 from nav2_msgs.msg import Costmap
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
 from rcl_interfaces.srv import SetParametersAtomically
@@ -48,23 +47,6 @@ def stamp(msg):
 def orient(quaternion, yaw):
     quaternion.z = math.sin(yaw/2)
     quaternion.w = math.cos(yaw/2)
-
-
-def pose_tree(folder):
-    """Only pose goals need the exact heading after successful lattice planning."""
-    tree = ET.parse(STUDY/'jazzy_follow.xml')
-    tree.getroot().set('main_tree_to_execute', 'IndoorPose')
-    tree.find('BehaviorTree').set('ID', 'IndoorPose')
-    fallback = tree.find('.//Fallback')
-    plan = fallback.find('ComputePathToPose')
-    fallback.remove(plan)
-    sequence = ET.SubElement(fallback, 'Sequence')
-    plan.set('path', '{lattice_path}')
-    sequence.append(plan)
-    ET.SubElement(sequence, 'RestoreGoalHeading', plan='{lattice_path}', goal='{goal}', path='{path}')
-    file = folder/'pose.xml'
-    tree.write(file)
-    return str(file)
 
 
 def render(motion, folder):
@@ -109,6 +91,7 @@ class Endpoint(Node):
         self.observed = self.create_publisher(OccupancyGrid, '/observed_odom', map_qos)
         self.odom = self.create_publisher(Odometry, '/odom', 5)
         self.tf = TransformBroadcaster(self)
+        self.handoff = self.create_publisher(PoseStamped, '/goal_update', 1)
         self.nav = ActionClient(self, NavigateToPose, '/navigate_to_pose')
         self.params = self.create_client(SetParametersAtomically, '/controller_server/set_parameters_atomically')
         self.change = {role: self.create_client(ChangeState, '/' + role + '/change_state') for _, role in SERVERS}
@@ -258,6 +241,15 @@ class Endpoint(Node):
                 self.state(event)
             elif kind == 'grid':
                 self.grid(event)
+            elif (kind == 'handoff' and self.active and self.requested is self.active
+                  and event['gen'] == self.active['gen'] and not self.active['has_yaw'] and self.fresh()):
+                update = PoseStamped()
+                update.header.frame_id = 'map'
+                update.header.stamp = self.get_clock().now().to_msg()
+                update.pose.position.x, update.pose.position.y = event['x'], event['y']
+                orient(update.pose.orientation, math.atan2(event['y']-self.map_pose[1],
+                                                          event['x']-self.map_pose[0]))
+                self.handoff.publish(update)
             elif kind == 'goal' and event['gen'] > self.newest_gen:
                 self.retire_queued()
                 self.requested,self.newest_gen = event,event['gen']
@@ -294,7 +286,6 @@ class Endpoint(Node):
 
     def run(self, folder):
         config = render(self.motion,folder)
-        self.pose_bt = pose_tree(folder)
         os.environ['LD_LIBRARY_PATH'] = '/study/build/indoor/heading:' + os.environ.get('LD_LIBRARY_PATH','')
         for package,role in SERVERS:
             binary = Path(get_package_prefix(package))/'lib'/package/role
@@ -339,9 +330,10 @@ class Endpoint(Node):
             return
         req = NavigateToPose.Goal()
         if goal['has_yaw']:
-            req.behavior_tree = self.pose_bt
+            req.behavior_tree = str(STUDY/'jazzy_pose.xml')
         req.pose.header.frame_id = 'map'
-        # Nav2 must use the most recent TF to transform the fixed map goal.
+        # GoalUpdater compares stamps. A new task supersedes all earlier approaches.
+        req.pose.header.stamp = self.get_clock().now().to_msg()
         req.pose.pose.position.x,req.pose.pose.position.y = gx,gy
         orient(req.pose.pose.orientation,yaw)
         self.gen_start = self.get_clock().now().nanoseconds
@@ -385,6 +377,8 @@ class Endpoint(Node):
         if status == 'failed' and not outcome.result.error_code:
             detail = f'Nav2 failed without an error code {outcome.result.error_msg}'.strip()
         self.emit('result',gen=goal['gen'],status='failed' if stale else status,
+                  no_progress=not stale and outcome.status == GoalStatus.STATUS_ABORTED and
+                  outcome.result.error_code == FollowPath.Result.FAILED_TO_MAKE_PROGRESS,
                   path_blocked=not stale and outcome.status == GoalStatus.STATUS_ABORTED and
                   outcome.result.error_code in (ComputePathToPose.Result.GOAL_OCCUPIED,
                                                  ComputePathToPose.Result.NO_VALID_PATH),

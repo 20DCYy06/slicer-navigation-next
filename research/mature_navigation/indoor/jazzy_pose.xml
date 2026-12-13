@@ -1,0 +1,31 @@
+<root BTCPP_format="4" main_tree_to_execute="IndoorPose">
+  <BehaviorTree ID="IndoorPose">
+    <RecoveryNode number_of_retries="2">
+      <!-- A planner failure halts FollowPath before waiting for another map update. -->
+      <PipelineSequence>
+        <RateController hz="1.0">
+          <!-- Nav2's navigate_w_replanning_only_if_path_becomes_invalid pattern. -->
+          <Fallback>
+            <ReactiveSequence>
+              <Inverter>
+                <GlobalUpdatedGoal/>
+              </Inverter>
+              <IsPathValid path="{path}"/>
+            </ReactiveSequence>
+            <Sequence>
+              <ComputePathToPose goal="{goal}" path="{lattice_path}" planner_id="GridBased" server_timeout="200" error_code_id="{compute_path_error_code}"/>
+              <RestoreGoalHeading plan="{lattice_path}" goal="{goal}" path="{path}"/>
+            </Sequence>
+          </Fallback>
+        </RateController>
+        <FollowPath server_timeout="200" path="{path}" controller_id="FollowPath" goal_checker_id="arrival" progress_checker_id="progress" error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <Sequence>
+        <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        <Delay delay_msec="1000">
+          <AlwaysSuccess/>
+        </Delay>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
