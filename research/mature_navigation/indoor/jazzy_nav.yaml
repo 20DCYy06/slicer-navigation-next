@@ -50,6 +50,11 @@ controller_server:
       allow_reversing: false
       use_collision_detection: true
       lookahead_dist: 0.50
+      # Keep the 0.50 m preview at 0.12 m/s and shorten it on slower curves.
+      use_velocity_scaled_lookahead_dist: true
+      lookahead_time: 4.166666666666667
+      min_lookahead_dist: 0.25
+      max_lookahead_dist: 0.50
       # Jazzy tests abs(atan2(carrot)) > threshold. Follow the curve to the
       # preview point while keeping native terminal heading alignment enabled.
       rotate_to_heading_min_angle: 3.141592653589793

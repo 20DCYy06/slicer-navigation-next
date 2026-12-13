@@ -1,22 +1,27 @@
 <root BTCPP_format="4" main_tree_to_execute="Indoor">
   <BehaviorTree ID="Indoor">
     <RecoveryNode number_of_retries="2">
-      <!-- A planner failure halts FollowPath before waiting for another map update. -->
+      <!-- Validate the remaining path once per global map period. -->
       <PipelineSequence>
-        <RateController hz="1.0">
+        <RateController hz="5.0">
           <!-- Nav2's navigate_w_replanning_only_if_path_becomes_invalid pattern. -->
           <Fallback>
             <ReactiveSequence>
               <Inverter>
                 <GlobalUpdatedGoal/>
               </Inverter>
-              <IsPathValid path="{path}"/>
+              <IsPathValid path="{path}" server_timeout="100" _onFailure="trackable:=false"/>
             </ReactiveSequence>
             <!-- Allow one 5 Hz map cycle for the planner action handshake. -->
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" server_timeout="200" error_code_id="{compute_path_error_code}"/>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" _onSuccess="trackable:=true" server_timeout="200" error_code_id="{compute_path_error_code}"/>
           </Fallback>
         </RateController>
-        <FollowPath server_timeout="200" path="{path}" controller_id="FollowPath" goal_checker_id="arrival" progress_checker_id="progress" error_code_id="{follow_path_error_code}"/>
+        <!-- PipelineSequence can still tick the controller during a replan. -->
+        <WhileDoElse>
+          <ScriptCondition code="trackable"/>
+          <FollowPath server_timeout="200" path="{path}" controller_id="FollowPath" goal_checker_id="arrival" progress_checker_id="progress" error_code_id="{follow_path_error_code}"/>
+          <KeepRunningUntilFailure><AlwaysSuccess/></KeepRunningUntilFailure>
+        </WhileDoElse>
       </PipelineSequence>
       <Sequence>
         <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
