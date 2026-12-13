@@ -1,6 +1,6 @@
 # Slicer 自主导航研究恢复入口
 
-- 工作目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212`，本地分支 `research/observed-motion-recovery`。先看 `git status --short --branch`、`git log -6 --oneline`、[研究日志](research/mature_navigation/RESEARCH_LOG.md) 和 [复现说明](audit/README.md)。
+- 工作目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212`，当前是本地假底盘分支 `research/offline-route-feedback`。室内基线保留在 `research/observed-motion-recovery` 的 `a2ed8fb`，该实验分支只使用 `./run fake`。先看 `git status --short --branch`、`git log -6 --oneline`、[研究日志](research/mature_navigation/RESEARCH_LOG.md) 和 [复现说明](audit/README.md)。
 - 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 11:13 UTC，boot 2e272d13-d55d-44af-887e-024917e8736b，current 394c859。底盘停稳，无活动目标，Hold 为 false，当时未见导航状态发布者和研究会话。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
 

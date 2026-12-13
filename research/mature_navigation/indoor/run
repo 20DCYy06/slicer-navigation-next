@@ -1,49 +1,19 @@
 #!/bin/bash
 set -eo pipefail
+if [[ ${1:-} != fake ]]; then
+    echo '本地研究副本仅用于无设备仿真。用 ./run fake 运行。' >&2
+    exit 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 site=${SLICER_SITE_WORKSPACE:-/home/ugv/workspace/slicer-navigation-next}
 source "$site/current/install/setup.bash"
 export PYTHONPATH="$repo/src/slicer_base/src:${PYTHONPATH:-}"
 export NAV2_ROOTFS="${NAV2_ROOTFS:-/home/ugv/workspace/data/slicer-mature-navigation-20261211/nav2-bundle/rootfs}"
-mode=${1:-}
 unset ROS_HOSTNAME
-if [[ "$mode" == fake ]]; then
-    export ROS_IP=127.0.0.1
-else
-    settings="$HOME/.config/slicer/services/field.env"
-    if [[ -f "$settings" ]]; then source "$settings"; fi
-    export ROS_IP="${SLICER_ROS_IP:-127.0.0.1}"
-    export SLICER_GAMEPAD_DEVICE="${SLICER_GAMEPAD_DEVICE:-}"
-fi
-out=${SLICER_INDOOR_LOGS:-/home/ugv/workspace/data/slicer-indoor-first-20261211}
+export ROS_IP=127.0.0.1
+out=${SLICER_INDOOR_LOGS:-"$here/../build/indoor/logs"}
 mkdir -p "$out"
-case "$mode" in
-field|shadow|restore)
-    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/slicer-indoor-$(id -u).lock"
-    if ! flock -n 9; then
-        if [[ "$mode" != restore ]]; then echo '研究现场入口已在运行。' >&2; exit 1; fi
-        export ROS_MASTER_URI=http://127.0.0.1:11311
-        /usr/bin/python3 -u "$here/supervise.py" end_field
-        flock -w 100 9 || { echo '仍在等待现场退出，可查看原 field 终端。' >&2; exit 1; }
-    fi
-    ;;
-esac
-if [[ "$mode" == restore ]]; then
-    export ROS_MASTER_URI=http://127.0.0.1:11311
-    exec /usr/bin/python3 -u "$here/supervise.py" restore "$out" "$site"
-fi
-if [[ "$mode" == field ]]; then
-    # Use the vehicle desktop, including when the operator starts field over SSH.
-    export DISPLAY="${SLICER_UI_DISPLAY:-:0}" QT_QPA_PLATFORM=xcb
-    authority="${XDG_RUNTIME_DIR:-/run/user/$EUID}/gdm/Xauthority"
-    if [[ ! -r "$authority" ]]; then authority="$HOME/.Xauthority"; fi
-    export XAUTHORITY="${SLICER_UI_XAUTHORITY:-$authority}"
-    if ! xdpyinfo >/dev/null 2>&1; then
-        echo "无法打开车载屏 $DISPLAY。请确认桌面已登录，再执行 ./run field。" >&2
-        exit 1
-    fi
-fi
 mkdir -p "$here/../build/indoor"
 bin="$here/../build/indoor/observed_map"
 if [[ ! -x "$bin" || "$here/observed_map.cpp" -nt "$bin" || "$here/lidar_slice.hpp" -nt "$bin" || "$here/planning_belief.hpp" -nt "$bin" || "$here/candidate_near_filter.hpp" -nt "$bin" ]]; then
@@ -62,18 +32,7 @@ if [[ ! -f "$plugin" || "$here/heading/goal_heading.cpp" -nt "$plugin" || "$here
     bash "$here/../nav2_in_image.sh" "$heading" /bin/bash -ec \
         'cmake -S /study/indoor/heading -B . -DCMAKE_BUILD_TYPE=Release && cmake --build . -j1'
 fi
-case "$mode" in
-fake)
-    work=$(mktemp -d "$out/fake.XXXXXXXX")
-    export ROS_MASTER_URI=http://127.0.0.1:11479 ROS_HOME="$work/ros"
-    exec bwrap --ro-bind / / --unshare-net --unshare-pid --die-with-parent --dev /dev --proc /proc --tmpfs /tmp \
-        --bind "$work" "$work" /usr/bin/python3 -u "$here/supervise.py" fake "$work"
-    ;;
-shadow|field)
-    export ROS_MASTER_URI=http://127.0.0.1:11311
-    work=$(mktemp -d "$out/$mode.XXXXXXXX")
-    export ROS_HOME="$work/ros"
-    exec /usr/bin/python3 -u "$here/supervise.py" "$mode" "$work" "$site"
-    ;;
-*) echo 'Usage: run {fake|shadow|field|restore}' >&2; exit 2 ;;
-esac
+work=$(mktemp -d "$out/fake.XXXXXXXX")
+export ROS_MASTER_URI=http://127.0.0.1:11479 ROS_HOME="$work/ros"
+exec bwrap --ro-bind / / --unshare-net --unshare-pid --die-with-parent --dev /dev --proc /proc --tmpfs /tmp \
+    --bind "$work" "$work" /usr/bin/python3 -u "$here/supervise.py" fake "$work"
