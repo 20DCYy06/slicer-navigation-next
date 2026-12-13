@@ -5,6 +5,11 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
+## 2026-12-13 06:36 UTC 恢复离线，复现停车后长绕路
+
+- 当前 boot 5441d7e9-c27c-485e-8a6d-cef1c052e5f1。开机后正式 current 为 e6735c5、正式 navigation 在运行，06:26 UTC 只读查询时 Hold、四轮为零、没有任务。保持现场原状，旧 STOP 改名为 STOP.closed-1212。已验证封存区和 c777929 候选的三份校验清单。离线使用旧版 2004963 的消息依赖。
+- 本阶段产物在 P=$E/after-indoor-1212。P/extract.py 提取 7 个任务到 inputs，P/seventh.py 和 seventh.json 按规划时刻重建第 7 次的二次派单。先解决位置目标在停车边界重复派单，再独立研究第 2 次输入间歇、第 4 次受阻时的附近停靠。禁止部署和发车。
+
 ## 2026-12-12 22:26 UTC 现场已结束，研究暂停
 
 - 用户 22:22 UTC 要求先到这里。E/STOP 已保存。无现场任务。下次用户要求继续后只恢复离线研究，不自动运行 field 或发送目标。先核实当时的服务与真实车况。
