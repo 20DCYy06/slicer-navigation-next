@@ -8,8 +8,9 @@ from mission import FrontierTargets
 
 class Mission:
     """Use known approaches to frontiers. No access to the simulated world or future data."""
-    def __init__(self,visible=False,preview=0.,handoff=.30):
+    def __init__(self,visible=False,preview=0.,handoff=.30,bearing=False):
         self.visible=visible
+        self.bearing=bearing
         self.handoff=.12 if visible=='potential' else handoff
         self.frontier=FrontierTargets()
         self.target=None
@@ -41,6 +42,12 @@ class Mission:
         free=(0<=gy<len(grid) and 0<=gx<grid.shape[1] and grid[gy,gx]==0)
         def request(target,mode):
             if mode:self.queries+=1
+            # A position-only dispatch takes the bearing at dispatch. An
+            # internal path refresh must not change that terminal heading.
+            if self.bearing and target==goal:
+                if self.target!=goal:
+                    self.arrival_yaw=math.atan2(goal[1]-q[1],goal[0]-q[0])
+                target=(*goal[:2],self.arrival_yaw)
             return nav.step(grid,q,target,dims,velocity,obs,plan=mode)
         def reject(target):
             if target==goal:self.retry=t+9.
@@ -118,7 +125,8 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
         preview=yaml.safe_load(Path(file).read_text())['/**']['ros__parameters']['Follow']['lookahead_dist']
         # Independent factors. Keep the old combined "potential" trial reproducible.
         ranking=next((f for f in flags if f in ('route','potential')),'visible' in flags)
-        with Native(file,xy=.04 if 'split' in flags else .08) as nav:
+        xy=.04 if 'split' in flags else (.07 if 'margin' in flags else .08)
+        with Native(file,xy=xy) as nav:
             for name in names:
                 if Path('../STOP').exists():raise SystemExit('Paused')
                 dest=folder/label/name
@@ -128,7 +136,8 @@ def evaluate(folder,labels,cases,names,limit=165.,sensor=Sensor):
                       vary='phase' in flags,stepper=change_world,
                       blind=(-45.,45.) if 'wideblind' in flags else (-11.,9.),
                       mission=Mission(ranking,preview if 'observe' in flags else 0.,
-                                      preview if 'handoff' in flags else .30),sensor_factory=sensor)
+                                      preview if 'handoff' in flags else .30,
+                                      bearing='bearing' in flags),sensor_factory=sensor)
                 print(label,name,r['status'],r['t'],round(r['length'],3),round(r['error'],3),
                       r['guard'],r['frontiers'],r['failed_plans'],r['stalled'],
                       round(time.monotonic()-start,2),flush=True)

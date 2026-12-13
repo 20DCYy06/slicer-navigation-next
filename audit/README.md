@@ -210,3 +210,13 @@ V=native-indoor-valid+phase+route+handoff+split
 WARM_FRAMES=10 START_RAYS=0 SYNTHETIC_MIN_M=.30 /usr/bin/python3 "$A"/angle_rooms.py inner-small "$V" u_exit wall no_exit direction180 pair1 pair3 pair6
 WARM_FRAMES=10 START_RAYS=0 SYNTHETIC_MIN_M=.30 /usr/bin/python3 "$A"/angle_rooms.py inner-large "$V" gate_occlusion building_rows long_wall
 ```
+
+室内实测后的只读对照使用对应现场建图源码生成的 libpages.so。对位置目标，`+bearing` 在首次切回原目标时按当时车位设置内部到达方向，重规划不反复改向。`+margin` 只把控制器内层设为 7 cm，合成场景仍按实际停稳位置距原目标 8 cm 验收。两者可分开核对。仅供离线仿真，不会启动 ROS 服务。
+
+```bash
+V=native-indoor-valid+phase+route+handoff+margin+bearing
+WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A"/angle_rooms.py check-small "$V" u_exit wall no_exit
+WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A"/angle_rooms.py check-large "$V" u_trap long_wall gate_occlusion building_rows buildings_crossways buildings_staggered
+```
+
+地图分页仅供评估大场地。角度来自实录，距离只由仿真当前视角生成。控制时序、传输延迟和底盘反馈还需在隔离假底盘上分别检查。

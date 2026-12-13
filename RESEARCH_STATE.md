@@ -1,8 +1,12 @@
 # Slicer 自主导航研究恢复入口
 
 - 工作目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212`，本地分支 `research/observed-motion-recovery`。先看 `git status --short --branch`、`git log -6 --oneline`、[研究日志](research/mature_navigation/RESEARCH_LOG.md) 和 [复现说明](audit/README.md)。
-- 用户已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近检查为 2026-12-13 07:19 UTC，boot 3434ea32-0423-4262-87b5-6b78213e5f44，current f84f47e，定位与仲裁运行，速度零，无任务，Hold 为 false。该快照随时会变。
+- 用户已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 08:10 UTC，boot 3434ea32-0423-4262-87b5-6b78213e5f44，current e03043b，正式导航运行，底盘反馈停稳，无活动导航，Hold 为 false。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
+
+## 2026-12-13 08:25 UTC 在线找路与假底盘分开评价
+
+- P/online/route-base.png、P/loops/route-base/summary.csv 记录六个大场景。P/online/room-results.json 记录墙后、无出口、小 U 形的 ROS 假底盘。只在实验环境研究单任务和执行反馈。P/gridperf 中已跑完 7421＋160 帧等价对照。
 
 ## 2026-12-13 07:59 UTC 附近停车的反例及在线探索对照
 
