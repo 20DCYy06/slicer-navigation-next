@@ -94,6 +94,35 @@ class IndoorServer(NavigationServer):
     def align_start_heading(self, task, now, base):
         return True  # Initial motion comes from the selected native controller.
 
+    def navigation_pose(self, task, now):
+        if (not task.move_sent or task.goal.mode != NavigateToPointGoal.LOCAL_POSE
+                or self.current_grid() is None or self.pose is None):
+            return super().navigation_pose(task, now)
+        # Keep the active action only as long as the private Nav2 input budget.
+        # Guard, ownership changes and cancellation remain independent.
+        bridge = self.move_base
+        with bridge.lock:
+            pose = self.current_pose()
+            if pose and fresh(self.scan_stamp, .5) and bridge.inputs_fresh(grid_limit_ns=500_000_000):
+                if bridge.active is not None and bridge.sent_at is None:
+                    bridge.sent_at = rospy.Time.now()  # new cutoff for both command gates
+                    bridge.record(type='inputs_resumed', gen=bridge.active, after_ns=bridge.sent_at.to_nsec())
+                return pose
+            stamps = dict(scan=self.scan_stamp, lio=self.lio_stamp, pose=self.pose.header.stamp,
+                          state=stamp_from_ns(bridge.last_state_ns), grid=stamp_from_ns(bridge.last_grid_ns))
+            if bridge.sent_at is not None:
+                bridge.sent_at = None
+                bridge.record(type='inputs_paused', gen=bridge.active,
+                              stamps_ns={k: v.to_nsec() for k, v in stamps.items()})
+        self.ownership.disarm(task.owner)
+        task.velocity_armed = False
+        with self.dispatch_lock:
+            if self.admitted_goal == task.owner:
+                self.publish_motion_velocity(task.authority_id, 0., 0.)
+        if not all(fresh(stamp, 1.) for stamp in stamps.values()):
+            self.begin_stop(task, NavigateToPointResult.LOCALIZATION_UNAVAILABLE, "Navigation input expired")
+        return None
+
     def watch_tracking(self, task):
         pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
 
@@ -389,10 +418,10 @@ class Bridge:
                     and not b.nav_goal_id and b.active_velocity_source == 'zero'
                     and fresh(b.velocity.header.stamp,.5) and fresh(b.header.stamp,.5))
 
-    def inputs_fresh(self):
+    def inputs_fresh(self, grid_limit_ns=750_000_000):
         now = rospy.Time.now().to_nsec()
         return (0 <= now-self.last_state_ns <= 450_000_000 and
-                0 <= now-self.last_grid_ns <= 750_000_000)
+                0 <= now-self.last_grid_ns <= grid_limit_ns)
 
     def ready(self):
         with self.lock:

@@ -1,14 +1,61 @@
 """Offline checks for the research owner. Run with Noetic and built project messages."""
 from pathlib import Path
+from threading import Lock, RLock
 import sys
 import unittest
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
+import rospy
+from nav_msgs.msg import Odometry, OccupancyGrid
 from slicer_interfaces.msg import NavigateToPointGoal as Goal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research/mature_navigation/indoor"))
-from ros1_bridge import IndoorServer, NavigationServer, lower_cost_point
-from navigate_server import Task
+from ros1_bridge import Bridge, IndoorServer, NavigationServer, lower_cost_point
+from navigate_server import GoalOwnership, Task
+
+
+class InputGap(unittest.TestCase):
+    def setUp(self):
+        s = self.server = IndoorServer.__new__(IndoorServer)
+        b = s.move_base = Bridge.__new__(Bridge)
+        t = self.task = Task(None, 0., 120., "indoor", Goal(mode=Goal.LOCAL_POSE))
+        t.move_sent = t.velocity_armed = True
+        s.ownership, s.admitted_goal, s.dispatch_lock = GoalOwnership(), t.owner, Lock()
+        s.ownership.accept(t.owner, valid=True)
+        s.ownership.arm(t.owner, rospy.Time(7), rospy.Time(6))
+        s.begin_stop, s.publish_motion_velocity = Mock(), Mock()
+        s.pose, s.grid = Odometry(), OccupancyGrid()
+        s.pose.header.stamp = s.lio_stamp = s.grid.header.stamp = rospy.Time(10)
+        s.scan_stamp = rospy.Time.from_sec(9.4)
+        b.lock, b.record, b.active, b.sent_at = RLock(), Mock(), 1, rospy.Time(7)
+        b.last_state_ns = b.last_grid_ns = 10_000_000_000
+
+    @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
+    def test_gap_stops_then_rejects_queued_velocities(self, _):
+        s, t = self.server, self.task
+        self.assertIsNone(s.navigation_pose(t, 0.))
+        s.begin_stop.assert_not_called()
+        s.publish_motion_velocity.assert_called_once_with(t.authority_id, 0., 0.)
+        self.assertFalse(t.velocity_armed)
+        self.assertIsNone(s.ownership.route(rospy.Time(10), str, rospy.Time(6)))
+        s.scan_stamp = rospy.Time(10)
+        self.assertIs(s.navigation_pose(t, .1), s.pose)
+        self.assertTrue(s.ownership.arm(t.owner, s.move_base.sent_at, rospy.Time(6)))
+        self.assertIsNone(s.ownership.route(rospy.Time(10), str, rospy.Time(6)))
+        self.assertEqual(s.ownership.route(rospy.Time(10, 1), str, rospy.Time(6)), str(t.owner))
+
+    @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
+    def test_private_state_expiry_and_geographic_goals_still_stop(self, _):
+        s, t = self.server, self.task
+        s.move_base.last_state_ns = 8_999_999_999
+        self.assertIsNone(s.navigation_pose(t, 0.))
+        s.begin_stop.assert_called_once()
+        s.begin_stop.reset_mock()
+        s.move_base.last_state_ns = 10_000_000_000
+        t.goal.mode = Goal.WGS84
+        self.assertIsNone(s.navigation_pose(t, .1))
+        s.begin_stop.assert_called_once()
 
 
 class Arrival(unittest.TestCase):

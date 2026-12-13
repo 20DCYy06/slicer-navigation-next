@@ -573,6 +573,14 @@ class NavigationServer:
     def reference_changed(self, task):
         return task.projected is not None and self.geo.version != task.projected.transform_version
 
+    def navigation_pose(self, task, now):
+        pose, grid = self.current_pose(), self.current_grid()
+        if not pose or grid is None or not fresh(self.scan_stamp, .5):
+            if task.move_sent or self.planning_ready_expired(task, now):
+                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
+            return None
+        return pose
+
     def move(self, task, now):
         base = self.base
         if task.settle_guard_reason and (task.settling or task.stop_code == Result.SUCCESS):
@@ -619,10 +627,8 @@ class NavigationServer:
             self.verify(task, now)
             return
 
-        pose, grid = self.current_pose(), self.current_grid()
-        if not pose or grid is None or not fresh(self.scan_stamp, .5):
-            if task.move_sent or self.planning_ready_expired(task, now):
-                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
+        pose = self.navigation_pose(task, now)
+        if pose is None:
             return
         if task.target is None:
             if task.goal.mode == Goal.WGS84:

@@ -377,3 +377,12 @@
 - P/online/sight_guard.py 只在视线检查时排除共边遮挡。P/logs/historical-refusals.log 的 7 次实车 87 个和早期六次 724 个拒绝时刻，基线与候选的离线决策相同，不能把离线放行当作到达。错位板的 route-offset-sight 从 105 变成 104，仍差 1.37 m。P/logs/sight-risk.log 保留突现板反例。
 - 隔离假底盘用 f3dad8d 连通检查，窄缝成功绕行 7.19 m，85 cm 通道 2.93 m，未参与开发的 hook 与 beyond 也到达。P/online/timer.xml 周期重算虽缩短窄缝绕路，近终点重算又引出 3.31 m 长路。far.xml 距终点 25 cm 内禁止刷新仍在错位双板走了两个大圈，超时。P/logs/scan-plans.log 同步试算仅窄缝的 17 个时点中 15 个有超过 0.5 m 的实际改进，其余 68 个时点旧路径比直线多不到 0.5 m。
 - 轨迹按当时参考折线统计。错位板第二段前六个点包含同位置转向，RPP 实际切弯，车体最近距离由路径的约 24 cm 降到 6 cm，中心偏离 17.94 cm。实车第 2、4、7 次最大偏离约 13 cm，包含定位和时序误差。P/online/tracking/stationary.py 中 356 个原地拒转历史输入，50 和 35 cm 都允许请求方向，原生较小对齐阈值只允许 19 个。纯仿真 run_pairs.py 固定前六条初始参考后用合成新观测，另七组为合成布置。50 cm 完成 9/13，35 cm 完成 8/13，后者单独在第六条失败。缩短虽让一次完整 ROS 错位板通过，但收益不稳。
+
+### 2026-12-13 10:07 UTC 源头断流时保留活动任务到数据年龄 1 秒
+
+- 隔离假底盘 P/fake/input-owner 的扫描和定位分别中断 0.70 秒都恢复到达，1.40 秒均停车失败。P/fake/input-owner-interrupt 断流中取消、Hold、人工接管、急停均未自行续行。未上车。
+- 原有全套假底盘 P/fake/owner-standard 第一个目标失败并停稳，保留现场。P/logs/owner-stamps.log 在 7.924 秒处记录端配对图年龄 205 ms，桥接层 701 ms。下一步测量同步和转发，检查 CPU 竞争，重复原有流程。
+
+- 研究版只在已经下发的 LOCAL_POSE 任务暂停，时间按实际传感消息年龄判定。首次过期禁止旧速度，给 Mux 发零速，恢复时两级时间戳门槛重置。开始前、WGS84 和其他动作仍按原有逻辑。正式工作树和服务未改动。
+- P/online/gap_source.py、interrupt_source.py 只生成私有 ROS master 的 fake 驱动。pause_evidence.py 对照日志与观测。基线 P/fake/input-baseline 4 次均终止，候选两个短断流的轮速分别在 296 和 535 ms 首次回零，续行前连续 12 和 8 帧零速，未等整段停稳窗口。目标结束均有停稳确认。长断流两次报 4。四次中断结果为 1、14、8、9，人工接管的完整停稳确认在结果后到达。未观察到旧命令通过。P/logs/owner-regress.log 和 green-public-pause.log 通过。原有假底盘的另一处失效并未被覆盖。
+- 在同一个 Jetson 上看到正式导航及另一组 ROS 进程。负载竞争可能相关，未停止任何其他任务。
