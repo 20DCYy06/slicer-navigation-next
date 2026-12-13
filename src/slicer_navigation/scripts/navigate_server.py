@@ -40,6 +40,7 @@ from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError,
 
 NAVIGATION_RETRY_LIMIT = 3
 NAVIGATION_RETRY_DELAY = 1.
+NAVIGATION_INPUT_ERROR = "Fresh localization, lidar scan and costmap are required"
 
 
 @dataclass
@@ -577,7 +578,7 @@ class NavigationServer:
         pose, grid = self.current_pose(), self.current_grid()
         if not pose or grid is None or not fresh(self.scan_stamp, .5):
             if task.move_sent or self.planning_ready_expired(task, now):
-                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, "Fresh localization, lidar scan and costmap are required")
+                self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR)
             return None
         return pose
 

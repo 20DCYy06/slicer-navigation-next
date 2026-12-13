@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO/'src/slicer_base/src'))
 sys.path.insert(0, str(REPO/'src/slicer_navigation/scripts'))
-from navigate_server import NavigationServer, map_pose, fresh
+from navigate_server import NAVIGATION_INPUT_ERROR, NavigationServer, map_pose, fresh
 from slicer_navigation.arrival_check import yaw_of
 from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocity as executable_body_velocity
 
@@ -120,7 +120,7 @@ class IndoorServer(NavigationServer):
             if self.admitted_goal == task.owner:
                 self.publish_motion_velocity(task.authority_id, 0., 0.)
         if not all(fresh(stamp, 1.) for stamp in stamps.values()):
-            self.begin_stop(task, NavigateToPointResult.LOCALIZATION_UNAVAILABLE, "Navigation input expired")
+            self.begin_stop(task, NavigateToPointResult.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR)
         return None
 
     def watch_tracking(self, task):
