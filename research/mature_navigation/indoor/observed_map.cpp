@@ -54,17 +54,16 @@ class ObservationGrid {
     std::vector<octomap::OcTreeNode> planning_belief;
     bool initialized=false;
 
+    int first_x=0, first_y=0;
     int index(const octomap::OcTreeKey& key) const {
-        const auto p=tree.keyToCoord(key);
-        const int x=std::floor((p.x()-grid.info.origin.position.x)/res);
-        const int y=std::floor((p.y()-grid.info.origin.position.y)/res);
+        const int x=key[0]-first_x, y=key[1]-first_y;
         return x>=0 && x<width && y>=0 && y<width ? y*width+x : -1;
     }
 
     void scanEvidence(const std::vector<tf2::Vector3>& ends,const tf2::Vector3& origin,
                       double x,double y,double c,double sn,const indoor::Bounds& body,
                       const octomap::KeySet& occluded,
-                      octomap::KeySet& free,octomap::KeySet& occupied) {
+                      std::vector<octomap::OcTreeKey>& clears,octomap::KeySet& occupied) {
         const auto to_body = [&](const tf2::Vector3& v) {
             return tf2::Vector3(c*v.x()+sn*v.y(),-sn*v.x()+c*v.y(),0.);
         };
@@ -98,7 +97,8 @@ class ObservationGrid {
                 // A refused near return is neither a hit nor permission for an adjacent
                 // beam in the same projected cell to clear this column or its shadow.
                 if (occluded.count(k)) break;
-                if (free.count(k)) continue;
+                const int i=index(k);
+                if (i<0 || traversed[i]) continue;
                 const double cx=tree.keyToCoord(k[0]), cy=tree.keyToCoord(k[1]);
                 // Check overlap along the axes of both rectangles.
                 if (std::abs(cx-body_x)<extent_x && std::abs(cy-body_y)<extent_y) {
@@ -117,7 +117,8 @@ class ObservationGrid {
                         if (outside*length<=1e-7) continue;
                     }
                 }
-                free.insert(k);
+                traversed[i]=true;
+                if (hit[i]) clears.push_back(k);
             }
         }
     }
@@ -185,7 +186,13 @@ public:
         }
         // No valid rays means no fresh obstacle evidence for the Guard.
         if (ends.empty()) return false;
-        octomap::KeySet free, occupied, occluded;
+        // This grid shares the OctoMap lattice. Use its existing traversal
+        // mask to deduplicate free cells, even after the window moves.
+        first_x=tree.coordToKey(grid.info.origin.position.x+res/2);
+        first_y=tree.coordToKey(grid.info.origin.position.y+res/2);
+        std::fill(traversed.begin(),traversed.end(),false);
+        std::vector<octomap::OcTreeKey> clears;
+        octomap::KeySet occupied, occluded;
         for (const auto& sample:filter.points()) {
             if (!filter.rejected()[sample.row]) continue;
             const auto& p=sample.base;
@@ -194,23 +201,17 @@ public:
             octomap::OcTreeKey k;
             if (tree.coordToKeyChecked(octomap::point3d(q.x(),q.y(),.025f),k)) occluded.insert(k);
         }
-        scanEvidence(ends,tf2::Vector3(origin.x,origin.y,0.),x,y,c,sn,body,occluded,free,occupied);
-        std::fill(traversed.begin(),traversed.end(),false);
+        scanEvidence(ends,tf2::Vector3(origin.x,origin.y,0.),x,y,c,sn,body,occluded,clears,occupied);
         std::vector<bool> frame_hit(width*width,false);
-        for (const auto& k : free) {
-            const int i=index(k);
-            if (i<0 || occupied.count(k)) continue;
-            traversed[i]=true;
-            // A single return marks immediately. Several observed traversals
-            // extinguish it. Missing rays never clear previously seen obstacles.
-            if (hit[i]) {
-                auto* n=tree.updateNode(k,false);
-                hit[i]=tree.isNodeOccupied(n);
-            }
+        // Only prior hits need an OctoMap miss. A hit on any beam wins.
+        for (const auto& k : clears) {
+            if (!occupied.count(k))
+                hit[index(k)]=tree.isNodeOccupied(tree.updateNode(k,false));
         }
         for (const auto& k : occupied) {
             int i=index(k);
             if (i>=0) {
+                traversed[i]=false;
                 frame_hit[i]=true;
                 hit[i]=true;
                 // The Guard retains a new obstacle until repeated measured clears.
