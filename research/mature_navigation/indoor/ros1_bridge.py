@@ -5,6 +5,7 @@ import base64
 from collections import deque
 import json
 import math
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -28,9 +29,12 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO/'src/slicer_base/src'))
 sys.path.insert(0, str(REPO/'src/slicer_navigation/scripts'))
+sys.path.insert(0, str(HERE.parent))
+from mission import FrontierTargets
 from navigate_server import NAVIGATION_INPUT_ERROR, NavigationServer, map_pose, fresh
 from slicer_navigation.arrival_check import yaw_of
-from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocity as executable_body_velocity
+from slicer_base.motion_guard import (GuardTrace, MotionGuard, MotionLimits, observation_resolution,
+                                      c30d_body_velocity as executable_body_velocity)
 
 
 OBSERVED = '/ugv/research/observed'
@@ -40,6 +44,9 @@ LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
 GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
 POINT_RADIUS = .08
 GridArray = numpy_msg(OccupancyGrid)
+SEALED = 'Observed walls disconnect the requested destination'
+NO_APPROACH = 'No reachable observed frontier'
+BLOCKED_SWEEP = 'First command still blocked on the latest observation'
 
 
 def state_xy(th):
@@ -80,6 +87,92 @@ def lower_cost_point(grid, target, radius):
 
 
 class IndoorServer(NavigationServer):
+    def __init__(self, *args, **kwargs):
+        params = yaml.safe_load((HERE/'jazzy_nav.yaml').read_text())
+        self.lookahead = params['controller_server']['ros__parameters']['FollowPath']['lookahead_dist']
+        self.route_for = self.ranking = None
+        super().__init__(*args, **kwargs)
+        self.observed = message_filters.Subscriber(OBSERVED, GridArray, queue_size=1, buff_size=4194304)
+        self.pair = message_filters.TimeSynchronizer([self.move_base.plan_input, self.observed], 4)
+        self.pair.registerCallback(self.cache_pair)
+
+    def cache_pair(self, belief, current):
+        if (belief.header.frame_id == current.header.frame_id == 'map' and
+                belief.info.resolution == current.info.resolution):
+            self.ranking = belief, current
+
+    def blocked(self, local, pose):
+        # A retry starts from measured rest. Use the old request only to veto
+        # a retry, never to issue a command or give permission to move.
+        meta = local.info
+        raw = np.asarray(local.data, 'i1')
+        grid = dict(origin=(meta.origin.position.x, meta.origin.position.y, 0.),
+                    resolution=observation_resolution(meta.resolution),
+                    width=meta.width, height=meta.height, data=np.where(raw == 50, -1, raw))
+        _, reason = MotionGuard(self.move_base.limits).command(
+            self.probe, (0., 0.), .05, pose, (0., 0., 0.), grid, local.header.stamp)
+        self.move_base.record(type='probe', at=pose, command=self.probe,
+                              map_stamp=local.header.stamp.to_nsec(), reason=reason)
+        return bool(reason)
+
+    def select(self, task, now, pair, pose, previous=None):
+        g = task.target.pose.position
+        self.query_stamp = pair[0].header.stamp
+        return self.planning_services.submit(self.frontiers.approach, pair, pose, (g.x, g.y),
+                                             self.move_base.limits.footprint, now, previous, self.lookahead)
+
+    def prepare_position(self, task, now):
+        if self.route_for is not task:
+            self.route_for = task
+            self.frontiers = FrontierTargets()
+            self.refusal = self.probe = self.pending = None
+        pair, pose = self.ranking, self.move_base.origin_pose
+        if pair is None or pose is None or not fresh(pair[0].header.stamp, .5):
+            if self.planning_ready_expired(task, now):
+                self.begin_stop(task, NavigateToPointResult.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR)
+            return False
+        if self.probe is not None:
+            if self.blocked(pair[1], pose):
+                self.begin_stop(task, NavigateToPointResult.NO_PATH, BLOCKED_SWEEP)
+                return False
+            self.probe = None
+        if task.start_plan is None:
+            task.start_plan = self.select(task, now, pair, pose)
+            return False
+        if not task.start_plan.done:
+            return False
+        if task.start_plan.error:
+            self.begin_stop(task, NavigateToPointResult.NO_PATH, str(task.start_plan.error))
+            return False
+        kind, point = task.start_plan.value
+        if kind == 'direct':
+            return True
+        self.move_base.record(type=kind, at=pose, map_stamp=self.query_stamp.to_nsec(), target=point)
+        if point is None:
+            self.begin_stop(task, NavigateToPointResult.NO_PATH, SEALED if kind == 'sealed' else NO_APPROACH)
+            return False
+        task.planning_target = map_pose(*point)
+        return True
+
+    def drive(self, task, now, base):
+        if task.move_sent:
+            if (task is self.route_for and base.nav_goal_id == task.authority_id and
+                    base.reason.startswith('HARD_STOP') and not base.reason.startswith('HARD_STOP SENSOR_STALE')):
+                self.refusal = base.header.stamp
+        elif (task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw and
+              task.planning_target is None and not self.prepare_position(task, now)):
+            return
+        super().drive(task, now, base)
+
+    def resume_settling_motion(self, task, now):
+        if task is self.route_for:
+            if task.start_plan and task.planning_target:
+                p = task.planning_target.pose.position
+                self.frontiers.exclude((p.x, p.y), now+35.)
+                task.planning_target = None
+            task.start_plan = self.pending = self.refusal = None
+        super().resume_settling_motion(task, now)
+
     @staticmethod
     def tolerances(task, *, approaching=False):
         xy, yaw = NavigationServer.tolerances(task, approaching=approaching)
@@ -126,27 +219,66 @@ class IndoorServer(NavigationServer):
         return None
 
     def watch_tracking(self, task):
-        pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
+        # Only intermediate exploration targets may change under the same action.
+        if task is not self.route_for or not task.start_plan or not task.planning_target:
+            return
+        pair, link = self.ranking, self.move_base
+        if self.pending is None:
+            if pair is None or pair[0].header.stamp <= self.query_stamp or not fresh(pair[0].header.stamp, .5):
+                return
+            old = task.planning_target.pose.position
+            self.pending = self.select(task, time.monotonic(), pair, link.origin_pose, (old.x, old.y))
+            return
+        if not self.pending.done:
+            return
+        reply, self.pending = self.pending, None
+        if reply.error or not fresh(self.query_stamp, .5):
+            return
+        kind, point = reply.value
+        if kind == 'sealed':
+            self.begin_stop(task, NavigateToPointResult.NO_PATH, SEALED)
+            return
+        if point is None:
+            return  # Finish the old approach while it remains valid.
+        with link.lock:
+            if not link.ready() or link.active is None:
+                return
+            event = dict(type='handoff', gen=link.active, x=point[0], y=point[1])
+            link.record(**event, at=link.origin_pose, map_stamp=self.query_stamp.to_nsec(), final=kind == 'direct')
+            link.send(event)
+        task.planning_target = None if kind == 'direct' else map_pose(*point)
 
     def retry_navigation(self, task, code, reason, base):
         if task.motion_kind:
             return super().retry_navigation(task, code, reason, base)
-        # One alternative after native planner retries and a confirmed stop. The
-        # caller must explicitly allow space for both the offset and the stop.
+        if task is not self.route_for or code != NavigateToPointResult.NO_PATH:
+            return False
         outcome = self.move_base.native_result or {}
-        if (code != NavigateToPointResult.NO_PATH or task.retries or not task.move_sent
-                or task.goal.mode != NavigateToPointGoal.LOCAL_POSE or task.requires_yaw
-                or task.goal.xy_tolerance_m <= POINT_RADIUS or not outcome.get('path_blocked')):
+        blocked = task.move_sent and outcome.get('path_blocked')
+        delayed = task.move_sent and outcome.get('no_progress') and self.refusal and fresh(self.refusal, .5)
+        if not (blocked or delayed) and reason not in (SEALED, NO_APPROACH, BLOCKED_SWEEP):
             return False
-        grid = self.move_base.global_costs
-        if grid is None or grid.header.frame_id != 'map' or not fresh(grid.header.stamp, 1.5):
+        via = task.planning_target
+        if via and not task.start_plan:
+            return False  # Already tried the one permitted nearby stop.
+        if not super().retry_navigation(task, code, reason, base):
             return False
-        radius = min(.20, task.goal.xy_tolerance_m) - POINT_RADIUS
-        point = lower_cost_point(grid, task.target.pose.position, radius)
-        if point is None or not super().retry_navigation(task, code, reason, base):
-            return False
-        task.planning_target = map_pose(*point, 0.)
-        task.reason = "Trying a lower-cost point within the requested position tolerance"
+        if delayed:
+            self.probe = self.move_base.last_candidate
+        self.refusal = self.pending = task.planning_target = None
+        if blocked and via:
+            pos = via.pose.position
+            self.frontiers.exclude((pos.x, pos.y), time.monotonic()+35.)
+        if blocked and not via and task.retries == 1 and task.goal.xy_tolerance_m > POINT_RADIUS:
+            grid = self.move_base.global_costs
+            if grid and grid.header.frame_id == 'map' and fresh(grid.header.stamp, 1.5):
+                radius = min(.20, task.goal.xy_tolerance_m) - POINT_RADIUS
+                point = lower_cost_point(grid, task.target.pose.position, radius)
+                if point:
+                    task.planning_target = map_pose(*point, 0.)
+                    task.reason = "Trying a lower-cost point within the requested position tolerance"
+        self.move_base.record(type='wait_opening', retry=task.retries, delayed=bool(delayed),
+                              blocked=bool(blocked), reason=reason)
         return True
 
 
@@ -439,6 +571,7 @@ class Bridge:
             if not self.ready():
                 raise RuntimeError('Nav2 or fresh observations unavailable')
             self.gen += 1
+            self.last_candidate = None
             self.active = self.gen
             self.native_result = None
             if self.shadow:
@@ -499,6 +632,8 @@ class Bridge:
             v,w = executable_body_velocity(v,w)
             self.counts['commands'] += 1
             nonzero = abs(v)+abs(w) > 1e-6
+            if nonzero:
+                self.last_candidate = v, w
             self.counts['nonzero'] += int(nonzero)
             gen,target_stamp = self.active,self.target_stamp
         if 'rpp_v' in data:  # An input-timeout stop has no controller sample.
@@ -623,6 +758,8 @@ def run_shadow(bridge, seconds, distance):
 
 
 def main():
+    if os.environ.get('ROS_MASTER_URI') != 'http://127.0.0.1:11479' or Path('/dev/c30d').exists():
+        raise SystemExit('This research checkout is for the isolated mock only')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-dir',type=Path,required=True)
     parser.add_argument('--shadow',action='store_true')

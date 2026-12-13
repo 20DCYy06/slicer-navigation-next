@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import rospy
 from nav_msgs.msg import Odometry, OccupancyGrid
 from rospy.numpy_msg import numpy_msg
-from slicer_interfaces.msg import NavigateToPointGoal as Goal
+from slicer_interfaces.msg import NavigateToPointGoal as Goal, NavigateToPointResult as Result
 
 RESEARCH = Path(__file__).resolve().parents[1] / "research/mature_navigation"
 sys.path[:0] = [str(RESEARCH/'indoor'), str(RESEARCH)]
@@ -95,6 +95,45 @@ class PairedGrids(unittest.TestCase):
             buf = BytesIO()
             b.costmap_pubs[pub].publish.call_args.args[0].serialize(buf)
             self.assertEqual(list(OccupancyGrid().deserialize(buf.getvalue()).data), expected)
+
+
+class PositionTask(unittest.TestCase):
+    def setUp(self):
+        self.server = s = IndoorServer.__new__(IndoorServer)
+        self.task = t = Task(None, 0., 120., 'approaches', Goal(mode=Goal.LOCAL_POSE))
+        t.target = t.goal.local_target
+        t.target.pose.position.x = 12.
+        t.move_sent = True
+        s.route_for, s.refusal = t, rospy.Time(10)
+        s.move_base = Mock(native_result={'no_progress': True}, last_candidate=(.12, 0.))
+
+    @patch.object(rospy.Time, 'now', return_value=rospy.Time(10))
+    @patch.object(NavigationServer, 'retry_navigation', return_value=True)
+    def test_progress_retry_needs_a_recent_refusal_and_the_standard_stop_checks(self, retry, _):
+        s, t = self.server, self.task
+        s.refusal = rospy.Time(8)
+        self.assertFalse(s.retry_navigation(t, Result.NO_PATH, 'Nav2 105', None))
+        retry.assert_not_called()
+        s.refusal = rospy.Time(10)
+        retry.return_value = False
+        self.assertFalse(s.retry_navigation(t, Result.NO_PATH, 'Nav2 105', None))
+        retry.return_value = True
+        self.assertTrue(s.retry_navigation(t, Result.NO_PATH, 'Nav2 105', None))
+        self.assertEqual(s.probe, (.12, 0.))
+        s.move_base.start.assert_not_called()
+        s.move_base.command.assert_not_called()
+
+    def test_reaching_a_private_goal_does_not_replace_the_original_target(self):
+        from navigate_server import map_pose
+        s, t = self.server, self.task
+        s.frontiers = Mock()
+        t.start_plan = Mock()
+        t.planning_target = map_pose(2., 0., 0.)
+        s.resume_settling_motion(t, 12.)
+        self.assertIsNone(t.planning_target)
+        self.assertFalse(t.move_sent)
+        self.assertEqual(t.target.pose.position.x, 12.)
+        s.frontiers.exclude.assert_called_once()
 
 
 class InputGap(unittest.TestCase):

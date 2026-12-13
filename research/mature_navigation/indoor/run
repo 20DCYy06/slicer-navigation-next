@@ -15,6 +15,10 @@ export ROS_IP=127.0.0.1
 out=${SLICER_INDOOR_LOGS:-"$here/../build/indoor/logs"}
 mkdir -p "$out"
 mkdir -p "$here/../build/indoor"
+frontiers="$here/../build/libfrontiers.so"
+if [[ ! -f "$frontiers" || "$here/../frontier_adapter.cpp" -nt "$frontiers" ]]; then
+    bash "$here/../build_frontier.sh" "$NAV2_ROOTFS/../../m-explore"
+fi
 bin="$here/../build/indoor/observed_map"
 if [[ ! -x "$bin" || "$here/observed_map.cpp" -nt "$bin" || "$here/lidar_slice.hpp" -nt "$bin" || "$here/planning_belief.hpp" -nt "$bin" || "$here/candidate_near_filter.hpp" -nt "$bin" ]]; then
     candidate=$(mktemp "$bin.XXXXXXXX")
