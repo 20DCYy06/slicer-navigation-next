@@ -353,3 +353,11 @@
 
 - 09:10 UTC 重启后只读检查，研究现场入口未运行，正式 current 仍为 e03043b，正式 move_base 已启动，底盘零速、停稳有效，无活动任务，Hold 未启用。没有对外发指令。P/online/rooms.sha256 中五个新场景几何已提前冻结。
 - 同一时刻的历史地图叠加实际占用，只供选点。P/online/test_links.py 单看目标格时错误地把 12 cm 缝判为连通。按实测矩形内切半径排除离已知墙太近的中心，复用 NavFn 计算已知区连通性，能识别窄缝且保留墙后、两次小 U 形、错位双板四次已有接回机会。P/logs/link-{base,wall}.log。此项只做选点试验，不能认证运动安全。
+
+### 2026-12-13 09:29 UTC 隔离假底盘先验证可见与连通的差别
+
+- P/online/links.py native 和 verify_links.py 检查已知可达区域。保留离线 FrontierTargets.connected 供后续对照。现场程序没有接入。先查 P/logs/room-far.log、P/logs/probe-offset.log 和 P/online/comparison.csv。错位挡板有成有败，定时重算也能在目标前产生长绕行。
+
+- 5 cm 同帧累计图叠加即时占用，未知不作通路。用车体内切半径作乐观的通路提示，已有 NavFn 只决定是否试直接目标。矩形和运动扫掠仍由原链路检查。12 个冻结样本确认候选排序和独立实现一致，初始窄缝不接回，四处原交接时刻保留，实车 7 个任务共 9 个发点时刻均保留直达尝试。P/online/direct_real.py 只用发点前录下的图和姿态，不能代表实车到达。
+- 一次公开任务的隔离 ROS 闭环。12 cm 缝能看到目标，原版 208，P/fake/route-slot-connected 绕端部成功，7.19 m、93.36 s。85 cm 通道直通过。留出的 hook 在上方发现死路，前进掉头改走另一端，9.49 m、124.49 s，误差 6.79 cm。beyond 到达。offset-connected-new 停下并返回 105，防护图离线复算有 101 次输出被拒，原 offset-independent 到达。闭环时序及地图有差别，不能断言单个变量致因。
+- P/logs/scan-plans.log 仅在原轨迹时刻重算。slot-connected 接回后约 2 s 新规划 2.54 m，此前路线还剩 5.43 m。原生 PathExpiringTimer 对照 slot-timer 缩短到 4.38 m，剩约 16 cm 时又生成 3.31 m 路线。停车过程出现一次 Guard 拒绝，最终误差 6.06 cm，结果 7，计失败。corridor-timer 到达但路径从 1 条增至 5 条。只做实验，现场树不变。

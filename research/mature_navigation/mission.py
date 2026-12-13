@@ -25,6 +25,27 @@ class FrontierTargets:
     def exclude(self, target, until):
         self.recent.append((target[0], target[1], until))
 
+    def _field(self, cost, resolution, x0, y0, source):
+        out = np.empty(cost.shape, np.float32)
+        self.potential(cost, cost.shape[1], cost.shape[0], resolution,
+                       math.floor((source[0] - x0) / resolution),
+                       math.floor((source[1] - y0) / resolution), out)
+        return out
+
+    def connected(self, observed, resolution, x0, y0, pose, goal, inscribed_radius):
+        """Choose when to try the goal. Smac still checks the full oriented footprint."""
+        h, w = observed.shape
+        x = math.floor((goal[0] - x0) / resolution)
+        y = math.floor((goal[1] - y0) / resolution)
+        if not (0 <= x < w and 0 <= y < h and observed[y, x] == 0):
+            return False
+        # A ray may reach the far side of a slit that the vehicle cannot cross.
+        free = observed == 0
+        if (observed == 100).any():
+            free &= ndimage.distance_transform_edt(observed != 100) * resolution >= inscribed_radius
+        cost = np.where(free, 0, 254).astype(np.uint8)
+        return bool(np.isfinite(self._field(cost, resolution, x0, y0, pose)[y, x]))
+
     def candidates(self, observed, resolution, x0, y0, pose, goal, now, visible=False):
         raw = np.where(observed < 0, 255, np.where(observed == 0, 0, 254)).astype(np.uint8)
         groups = np.zeros(raw.shape, np.int32)
@@ -61,17 +82,13 @@ class FrontierTargets:
             score = (np.hypot(rx - goal[0], ry - goal[1]) + .25 * travel
                      + frontier_distance[fy, fx] * resolution - .08 * np.minimum(gain * resolution, 3))
         if visible in ('potential', 'route'):
-            def field(cost,source):
-                out=np.empty(cost.shape,np.float32)
-                self.potential(cost,cost.shape[1],cost.shape[0],resolution,
-                               math.floor((source[0]-x0)/resolution),math.floor((source[1]-y0)/resolution),out)
-                return out
             # Reuse native NavFn for distance ranking. A metre of unseen travel costs about
             # two clear metres. Unknown is still impassable for the actual approach.
             soft=np.where(to_wall<=.45,252*np.exp(-5*np.maximum(0,to_wall-.105)),0)
             cost=np.where(to_wall<.105,254,soft).astype('u1')
-            here=field(np.where(observed<0,254,cost).astype('u1'),pose)
-            remaining=field(np.maximum(cost,np.where(observed<0,64,0)).astype('u1'),goal)
+            here = self._field(np.where(observed < 0, 254, cost).astype('u1'), resolution, x0, y0, pose)
+            remaining = self._field(np.maximum(cost, np.where(observed < 0, 64, 0)).astype('u1'),
+                                    resolution, x0, y0, goal)
             score=(here[fy,fx]+frontier_distance[fy,fx]*resolution+
                    remaining[nearest[0,fy,fx],nearest[1,fy,fx]]-.08*np.minimum(gain*resolution,3))
         score[travel < (.08+resolution if visible=='potential' else .55)] = np.inf
