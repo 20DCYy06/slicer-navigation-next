@@ -422,10 +422,11 @@ class Bridge:
             nonzero = abs(v)+abs(w) > 1e-6
             self.counts['nonzero'] += int(nonzero)
             gen,target_stamp = self.active,self.target_stamp
-        candidate_speed = TwistStamped()
-        candidate_speed.header.stamp,candidate_speed.header.frame_id = stamp,'base_link'
-        candidate_speed.twist.linear.x,candidate_speed.twist.angular.z = data['rpp_v'], data['rpp_w']
-        self.candidate_pub.publish(candidate_speed)
+        if 'rpp_v' in data:  # An input-timeout stop has no controller sample.
+            candidate_speed = TwistStamped()
+            candidate_speed.header.stamp,candidate_speed.header.frame_id = stamp,'base_link'
+            candidate_speed.twist.linear.x,candidate_speed.twist.angular.z = data['rpp_v'], data['rpp_w']
+            self.candidate_pub.publish(candidate_speed)
         if self.shadow:
             start_trace, cruise_trace = GuardTrace(), GuardTrace()
             safe,reason = self.guard.command((v,w),(0.,0.),.05,start_trace)

@@ -5,6 +5,11 @@
 - 重启后先只读核对 `cat /proc/sys/kernel/random/boot_id`、`readlink -f /home/ugv/workspace/slicer-navigation-next/current`、`systemctl list-units --type=service --all | grep -Ei 'slicer|ugv'` 及实际节点进程。未获新现场授权，只做离线工作，禁止接管、发运动命令、切换服务或 current、推送与合并。仿真进程与车端网络和设备隔离。换电通知时停实验、核实本地提交和有效输出、同步磁盘并通知用户。
 - 初始 boot ID 为 `596ea341-93e8-482a-82a4-4a627b7a0cd4`，正式 current 解析到 `20049633cdb3dc69e242e9b1005473dab103a5b0`。
 
+## 2026-12-13 06:53 UTC 私有传输短时中断，先停下再等
+
+- 研究版 Nav2 子进程保留 0.5 s 的数据过期门限，首个过期周期发零速，数据年龄超过 1 s 才因内部过期取消。恢复时隔离旧速度。外部定位、扫描、控制权、Guard 和 Mux 保护均未放宽。P/fake/delay-{before,verified}、P/logs/delays.audit 和 P/fake/ownership-early 保存完整假底盘对照。现场未经验证。
+- 正在 P/inside 核对第 4 次的附近目标与通道净距。
+
 ## 2026-12-13 06:46 UTC 位置到达留停稳余量，限研究版
 
 - 普通 map 位置目标行驶中采用小 1 cm 的停止半径，缩减不超过请求半径的 20%。停稳、初始已在范围内、姿态与地理任务语义保持。仅本地候选，未部署。P/approach.py、P/loops/stop-margin、P/drift.py 和 P/fake/drift-{base,inner}-8 保留对照。

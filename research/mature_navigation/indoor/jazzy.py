@@ -38,6 +38,7 @@ STUDY = Path(__file__).resolve().parent
 SERVERS = [('nav2_planner', 'planner_server'), ('nav2_controller', 'controller_server'),
            ('nav2_bt_navigator', 'bt_navigator')]
 FRESH_NS = 500_000_000
+INPUT_TIMEOUT_NS = 1_000_000_000
 
 
 def stamp(msg):
@@ -99,6 +100,7 @@ class Endpoint(Node):
         self.newest_gen = -1
         self.requested = self.dispatching = self.active = self.retiring = self.action_handle = None
         self.gen_start = 0
+        self.paused = False
         self.map_stamp = self.pose_stamp = 0
         self.map_pose = None
         self.recent_states, self.recent_inputs, self.recent_global = deque(maxlen=50), deque(maxlen=18), deque(maxlen=4)
@@ -130,13 +132,28 @@ class Endpoint(Node):
         finally:
             self.events.put(None)
 
-    def fresh(self):
+    def fresh(self, limit=FRESH_NS):
         now = self.get_clock().now().nanoseconds
-        return all(0 <= now-s <= FRESH_NS for s in (self.map_stamp,self.pose_stamp))
+        return all(0 <= now-s <= limit for s in (self.map_stamp,self.pose_stamp))
+
+    def inputs_expired(self):
+        # Keep the private action alive for a short transport gap only. ROS1
+        # source checks, motion ownership, Guard and the Mux timeout still apply.
+        if self.fresh():
+            if self.paused:
+                self.gen_start = self.get_clock().now().nanoseconds
+                self.paused = False  # reject queued twists from before recovery
+            return False
+        if not self.paused:
+            self.paused = True
+            now = self.get_clock().now().nanoseconds
+            self.emit('cmd', gen=self.active['gen'], stamp_ns=now, v=0., w=0.,
+                      map_age_ns=now-self.map_stamp, pose_age_ns=now-self.pose_stamp)
+        return not self.fresh(INPUT_TIMEOUT_NS)
 
     def cmd(self, m):
         ts = stamp(m.header.stamp)
-        if self.active is None or self.active is not self.requested or not self.fresh():
+        if self.active is None or self.active is not self.requested or self.paused or not self.fresh():
             return
         if ts < self.gen_start or not 0 <= self.get_clock().now().nanoseconds-ts <= 250_000_000:
             return
@@ -294,7 +311,7 @@ class Endpoint(Node):
         while True:
             self.pump()
             if self.action_handle:
-                if self.result.done() or self.active is not self.requested or not self.fresh():
+                if self.result.done() or self.active is not self.requested or self.inputs_expired():
                     self.finish()
             elif self.requested is not None:
                 self.dispatching = self.requested
@@ -328,6 +345,7 @@ class Endpoint(Node):
         req.pose.pose.position.x,req.pose.pose.position.y = gx,gy
         orient(req.pose.pose.orientation,yaw)
         self.gen_start = self.get_clock().now().nanoseconds
+        self.paused = False
         handle = self.wait_future(self.nav.send_goal_async(req))
         if not handle.accepted:
             if self.requested is goal:
