@@ -15,6 +15,7 @@ import time
 import numpy as np
 import message_filters
 import rospy
+from rospy.numpy_msg import numpy_msg
 import tf2_ros
 import yaml
 from actionlib_msgs.msg import GoalStatus
@@ -38,6 +39,7 @@ MAPPED = '/ugv/research/map'
 LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
 GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
 POINT_RADIUS = .08
+GridArray = numpy_msg(OccupancyGrid)
 
 
 def state_xy(th):
@@ -186,8 +188,8 @@ class Bridge:
         self.listener = tf2_ros.TransformListener(self.buffer)
         self.path_pub = rospy.Publisher('/ugv/research/nav2/path', RosPath, queue_size=1)
         self.costmap_pubs = {
-            'local': rospy.Publisher(LOCAL_COSTS, OccupancyGrid, queue_size=1),
-            'global': rospy.Publisher(GLOBAL_COSTS, OccupancyGrid, queue_size=1),
+            'local': rospy.Publisher(LOCAL_COSTS, GridArray, queue_size=1),
+            'global': rospy.Publisher(GLOBAL_COSTS, GridArray, queue_size=1),
         }
         self.candidate_pub = rospy.Publisher('/ugv/research/nav2/candidate_velocity', TwistStamped, queue_size=5)
         self.log = (folder/'jazzy.log').open('w')
@@ -208,8 +210,8 @@ class Bridge:
             rospy.set_param('~lio_topic', '/lio/odom')
             rospy.set_param('~grid_freshness_s', .25)
             self.guard = module.Guard(limits,trace_previous=True)
-        self.plan_input = message_filters.Subscriber(MAPPED, OccupancyGrid, queue_size=1, buff_size=4194304)
-        self.local_input = message_filters.Subscriber(OBSERVED_ODOM, OccupancyGrid, queue_size=1, buff_size=4194304)
+        self.plan_input = message_filters.Subscriber(MAPPED, GridArray, queue_size=1, buff_size=4194304)
+        self.local_input = message_filters.Subscriber(OBSERVED_ODOM, GridArray, queue_size=1, buff_size=4194304)
         self.map_pair = message_filters.TimeSynchronizer([self.plan_input, self.local_input], 4)
         self.map_pair.registerCallback(self.on_grid)
         self.inputs = [
@@ -313,7 +315,7 @@ class Bridge:
                 or msg.header.stamp != local.header.stamp or not fresh(msg.header.stamp, 1.5)):
             return
         for grid in (msg, local):
-            if (not math.isclose(grid.info.resolution, .05, abs_tol=1e-6) or not grid.data
+            if (not math.isclose(grid.info.resolution, .05, abs_tol=1e-6) or len(grid.data) == 0
                     or len(grid.data) != grid.info.width * grid.info.height):
                 return
         data = np.asarray(msg.data, dtype=np.int8)
@@ -369,7 +371,7 @@ class Bridge:
                        velocity=speed),sensor=True)
 
     def native_grid(self, msg):
-        grid = OccupancyGrid()
+        grid = GridArray()
         grid.header.frame_id = msg['frame']
         grid.header.stamp = stamp_from_ns(msg['stamp_ns'])
         grid.info.width,grid.info.height,grid.info.resolution = msg['w'],msg['h'],msg['resolution']
@@ -379,7 +381,7 @@ class Bridge:
         cells = np.frombuffer(base64.b64decode(msg['data'],validate=True), np.int8)
         if len(cells) != grid.info.width*grid.info.height:
             raise ValueError('invalid native costmap length')
-        grid.data = cells.tolist()
+        grid.data = cells
         if msg['which'] == 'global':
             self.global_costs = grid
         self.costmap_pubs[msg['which']].publish(grid)

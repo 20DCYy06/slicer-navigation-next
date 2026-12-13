@@ -1,4 +1,5 @@
 """Offline checks for the research owner. Run with Noetic and built project messages."""
+from io import BytesIO
 from pathlib import Path
 from threading import Lock, RLock
 import sys
@@ -8,11 +9,36 @@ from types import SimpleNamespace
 
 import rospy
 from nav_msgs.msg import Odometry, OccupancyGrid
+from rospy.numpy_msg import numpy_msg
 from slicer_interfaces.msg import NavigateToPointGoal as Goal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research/mature_navigation/indoor"))
 from ros1_bridge import Bridge, IndoorServer, NavigationServer, lower_cost_point
 from navigate_server import GoalOwnership, Task
+
+
+class PairedGrids(unittest.TestCase):
+    @patch.object(rospy.Time, "now", return_value=rospy.Time(10))
+    def test_numpy_preserves_unknown_and_distinct_local_hits(self, _):
+        b = Bridge.__new__(Bridge)
+        b.lock, b.last_grid_ns, b.shadow, b.send = RLock(), 0, False, Mock()
+        b.costmap_pubs = {'global': Mock(), 'local': Mock()}
+
+        def decoded(frame, cells):
+            raw = OccupancyGrid()
+            raw.header.stamp, raw.header.frame_id = rospy.Time(10), frame
+            raw.info.resolution, raw.info.width, raw.info.height = .05, 3, 1
+            raw.info.origin.orientation.w, raw.data = 1., cells
+            buf = BytesIO()
+            raw.serialize(buf)
+            return numpy_msg(OccupancyGrid)().deserialize(buf.getvalue())
+        b.on_grid(decoded('map', [-1, 0, 100]), decoded('odom', [100, 0, -1]))
+        msg, = b.send.call_args.args
+        for pub, payload, expected in [('global', msg, [-1, 0, 100]), ('local', msg['local'], [100, 0, -1])]:
+            b.native_grid(dict(payload, stamp_ns=msg['stamp_ns'], which=pub))
+            buf = BytesIO()
+            b.costmap_pubs[pub].publish.call_args.args[0].serialize(buf)
+            self.assertEqual(list(OccupancyGrid().deserialize(buf.getvalue()).data), expected)
 
 
 class InputGap(unittest.TestCase):
