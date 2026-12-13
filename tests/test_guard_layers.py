@@ -42,6 +42,23 @@ class GuardLayersTest(unittest.TestCase):
     def command(self, grid, stamp=1, requested=CRUISE, previous=CRUISE, observed=MOVING, dt=.05):
         return self.guard.command(requested, previous, dt, POSE, observed, grid, stamp)
 
+    def test_completed_braking_check_releases_its_map_without_cyclic_gc(self):
+        import gc
+        import weakref
+
+        class Cells(list):
+            pass
+
+        grid = grid_with_obstacle()
+        grid['data'] = Cells(grid['data'])
+        cells = weakref.ref(grid['data'])
+        if gc.isenabled():
+            self.addCleanup(gc.enable)
+            gc.disable()
+        self.assertEqual(self.command(grid), (CRUISE, ''))
+        del grid
+        self.assertTrue(cells() is None, 'the sweep retained the observation')
+
     def test_legacy_motion_profiles_use_the_same_footprint(self):
         config = ROOT / "src/slicer_bringup/config"
         expected = ((-.165, -.160), (.115, -.160), (.115, .160), (-.165, .160))
