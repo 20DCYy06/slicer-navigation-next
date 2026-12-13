@@ -21,7 +21,7 @@ global_costmap:
   obstacle_layer:
     enabled: true
     # Distance from the current robot pose, independent of the raytrace ranges.
-    far_obstacle_min_range_m: 25.0
+    far_obstacle_min_range_m: 40.0
     # 2.5 s plus one 0.4 s map cycle fits the three 1 s retry delays.
     far_obstacle_keep_s: 2.5
     observation_sources: scan scan_front
@@ -33,23 +33,23 @@ global_costmap:
       data_type: LaserScan
       marking: true
       clearing: true
-      obstacle_range: 16.0
-      raytrace_range: 20.0
+      obstacle_range: 40.0
+      raytrace_range: 43.0
       min_obstacle_height: -0.05
       max_obstacle_height: 0.50
       # Cloud-to-scan leaves +Inf in bins with no retained return.
       inf_is_valid: false
       observation_persistence: 0.0
       expected_update_rate: 0.20
-    # Competition terrain: a forward no-return bin may clear near space.
+    # Forward no-return rays clear up to 30 m without marking obstacles.
     # /scan_front masks out-of-sector bins and short gaps in observed surfaces.
-    # Real returns use /scan for marking and clearing up to 20 m.
+    # Real returns use /scan for marking up to 40 m and clearing up to 43 m.
     scan_front:
       topic: /scan_front
       data_type: LaserScan
       marking: false
       clearing: true
-      raytrace_range: 5.0
+      raytrace_range: 30.0
       min_obstacle_height: -0.05
       max_obstacle_height: 0.50
       inf_is_valid: true
@@ -67,8 +67,8 @@ local_costmap:
   rolling_window: true
   track_unknown_space: true
   always_send_full_costmap: true
-  width: 16.0
-  height: 16.0
+  width: 45.0
+  height: 45.0
   resolution: 0.05
   update_frequency: 5.0
   publish_frequency: 4.0
@@ -85,8 +85,8 @@ local_costmap:
       data_type: LaserScan
       marking: true
       clearing: true
-      obstacle_range: 7.0
-      raytrace_range: 7.5
+      obstacle_range: 18.0
+      raytrace_range: 22.0
       min_obstacle_height: -0.05
       max_obstacle_height: 0.50
       inf_is_valid: true
