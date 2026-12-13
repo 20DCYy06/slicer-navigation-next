@@ -38,7 +38,7 @@ def main():
     goals, plans, commands, statuses = [], [], [], []
     rospy.Subscriber(MOVE_BASE + "/current_goal", PoseStamped, goals.append)
     rospy.Subscriber(MOVE_BASE + "/GlobalPlanner/plan", Path, plans.append)
-    rospy.Subscriber(MOVE_BASE + "/DWAPlannerROS/command", PlannerVelocity, commands.append)
+    rospy.Subscriber(MOVE_BASE + "/TebLocalPlannerROS/command", PlannerVelocity, commands.append)
     rospy.Subscriber("/ugv/status", UgvStatus, statuses.append)
     client = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
     assert client.wait_for_server(rospy.Duration(12)), "navigation action unavailable"
@@ -58,6 +58,7 @@ def main():
         second_plan = matching_paths()[1]
         wait_for(lambda: any(cmd.header.stamp > second_plan.header.stamp for cmd in commands))
         after_replan = [cmd for cmd in commands if cmd.header.stamp > second_plan.header.stamp]
+        assert after_replan[0].header.frame_id == "base_link"
         assert after_replan[0].target_stamp == stamp, (
             f"replan sent target stamp {after_replan[0].target_stamp}, expected {stamp}")
         wait_for(lambda: any(cmd.header.stamp > second_plan.header.stamp

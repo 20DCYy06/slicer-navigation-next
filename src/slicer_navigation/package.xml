@@ -10,7 +10,7 @@
   <depend>angles</depend>
   <depend>base_local_planner</depend>
   <depend>costmap_2d</depend>
-  <depend>dwa_local_planner</depend>
+  <exec_depend>teb_local_planner</exec_depend>
   <depend>geometry_msgs</depend>
   <depend>global_planner</depend>
   <build_depend>message_generation</build_depend>

@@ -38,13 +38,13 @@ def check_start_heading(plant):
     handle = client.send_goal(goal(0., 3.), feedback_cb=lambda _, msg: feedback.append(msg))
 
     wait_for(lambda: any(abs(cmd.twist.angular.z) > .1 for cmd in commands), timeout=10.)
-    assert not private_goals, "DWA was given the goal before turning"
+    assert not private_goals, "TEB was given the goal before turning"
     wait_for(lambda: private_goals, timeout=16.)
     msg, yaw = private_goals[0]
     wait_for(lambda: measured and measured[-1].header.stamp >= msg.header.stamp)
     pre_goal_feedback = [sample for sample in measured if sample.header.stamp <= msg.header.stamp]
     assert pre_goal_feedback and pre_goal_feedback[-1].stop_valid and pre_goal_feedback[-1].stopped, (
-        "DWA was given the goal before measured stop")
+        "TEB was given the goal before measured stop")
     assert abs(math.remainder(yaw - math.pi / 2, math.tau)) < math.radians(8.), yaw
     preturn = [item.twist for item in commands if item.header.stamp < msg.header.stamp]
     assert preturn and all(abs(twist.linear.x) < 1e-6 for twist in preturn)
@@ -57,7 +57,7 @@ def check_start_heading(plant):
     assert handle.get_result().stopped
     for sub in subs:
         sub.unregister()
-    print(f"Initial turn requested {peak:.2f} rad/s and stopped at {math.degrees(yaw):.1f}° before DWA")
+    print(f"Initial turn requested {peak:.2f} rad/s and stopped at {math.degrees(yaw):.1f}° before TEB")
 
 
 def main():

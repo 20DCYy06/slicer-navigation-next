@@ -17,12 +17,15 @@ from yaml import safe_load
 
 
 MOVE_BASE = "/ugv/internal/move_base"
-DWA = f"{MOVE_BASE}/DWAPlannerROS"
+TEB = f"{MOVE_BASE}/TebLocalPlannerROS"
+DWA = f"{MOVE_BASE}/DWAPlannerROS"  # Historical field recordings
 NAV = "/ugv/navigate"
 TOPICS = {
     f"{NAV}/goal": "goal", f"{NAV}/feedback": "feedback", f"{NAV}/result": "result",
-    f"{MOVE_BASE}/GlobalPlanner/plan": "global", f"{DWA}/local_plan": "local",
-    f"{DWA}/command": "dwa", f"{MOVE_BASE}/unrouted_cmd_vel": "raw",
+    f"{MOVE_BASE}/GlobalPlanner/plan": "global",
+    f"{TEB}/local_plan": "local", f"{TEB}/command": "teb",
+    f"{DWA}/local_plan": "local", f"{DWA}/command": "dwa",
+    f"{MOVE_BASE}/unrouted_cmd_vel": "raw",
     "/ugv/cmd_vel/mission": "mission", "/ugv/internal/nav_velocity": "nav",
     "/ugv/internal/body_velocity": "mux", "/ugv/internal/mcu_feedback": "mcu",
     "/ugv/internal/driver_status": "driver", "/ugv/internal/base_status": "base",
@@ -68,7 +71,7 @@ def read_bag(path):
         end = bag.get_end_time() - start
         for topic, message, receipt in bag.read_messages(topics=list(TOPICS)):
             data[TOPICS[topic]].append((header_time(message, receipt.to_sec()) - start, message))
-    return {name: Stream(data[name]) for name in TOPICS.values()}, end
+    return {name: Stream(data[name]) for name in dict.fromkeys(TOPICS.values())}, end
 
 
 def twist(message):
@@ -221,7 +224,7 @@ def phase_measurement(data, time, goal):
     points = path_points(local)
     if points:
         fields["local_rollout_arc_m"] = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
-    for name in ("dwa", "raw", "mux", "odom", "wheel"):
+    for name in ("teb", "dwa", "raw", "mux", "odom", "wheel"):
         stamp, message = data[name].at(time)
         if message is not None:
             fields[f"{name}_v"], fields[f"{name}_w"] = twist(message)

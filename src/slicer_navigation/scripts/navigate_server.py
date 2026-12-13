@@ -240,7 +240,7 @@ class NavigationServer:
             rospy.Subscriber("/scan", LaserScan, self.on_scan, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", OccupancyGrid, self.on_grid, queue_size=1),
             rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", OccupancyGrid, self.on_local_grid, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/DWAPlannerROS/command", PlannerVelocity, self.on_velocity,
+            rospy.Subscriber(MOVE_BASE + "/TebLocalPlannerROS/command", PlannerVelocity, self.on_velocity,
                              queue_size=1, tcp_nodelay=True),
         ]
         self.server = actionlib.ActionServer("/ugv/navigate", NavigateToPointAction,
@@ -1017,7 +1017,7 @@ class NavigationServer:
         geographic = task.goal.mode == Goal.WGS84
         xy = task.goal.xy_tolerance_m or (.50 if geographic else .20)
         if approaching and task.approach_target is not None:
-            # Reserve the offset from the original goal before configuring DWA.
+            # Reserve the offset from the original goal before configuring TEB.
             xy -= pose_error(task.approach_target.pose, task.target.pose, False)[0]
         if approaching and task.goal.require_geographic_verification:
             # Leave room for the pose to settle before the stopped MAP and GNSS checks.

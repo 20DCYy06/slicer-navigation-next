@@ -6,14 +6,14 @@
 
 namespace slicer_navigation {
 
-constexpr int kDwaWindowMeters = 16;
+constexpr int kPlannerWindowMeters = 16;
 
 // The rolling local map is centred on the robot. Keep the original 16 m
 // scoring extent, including inflation and unknown cells, without resampling.
 // The caller holds both grid locks during the copy.
-inline void copyDwaWindow(const costmap_2d::Costmap2D& src, costmap_2d::Costmap2D& dst) {
+inline void copyPlannerWindow(const costmap_2d::Costmap2D& src, costmap_2d::Costmap2D& dst) {
   const double resolution = src.getResolution();
-  const auto cells = static_cast<unsigned int>(std::ceil(kDwaWindowMeters / resolution));
+  const auto cells = static_cast<unsigned int>(std::ceil(kPlannerWindowMeters / resolution));
   const auto w = std::min(cells, src.getSizeInCellsX());
   const auto h = std::min(cells, src.getSizeInCellsY());
   const auto x = (src.getSizeInCellsX() - w) / 2;

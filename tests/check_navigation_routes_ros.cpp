@@ -108,9 +108,9 @@ void checkCorridor(costmap_2d::Costmap2DROS& map, ros::NodeHandle& nh) {
 
 void checkShortLocalPrefix(costmap_2d::Costmap2DROS& map, tf2_ros::Buffer& tf, ros::NodeHandle& nh) {
   pluginlib::ClassLoader<nav_core::BaseLocalPlanner> plugins("nav_core", "nav_core::BaseLocalPlanner");
-  auto planner = plugins.createInstance("slicer_navigation/DWAPlannerROS");
-  nh.setParam("DWAPlannerROS/xy_goal_tolerance", .20);
-  planner->initialize("DWAPlannerROS", &tf, &map);
+  auto planner = plugins.createInstance("slicer_navigation/TebLocalPlannerROS");
+  nh.setParam("TebLocalPlannerROS/xy_goal_tolerance", .20);
+  planner->initialize("TebLocalPlannerROS", &tf, &map);
   auto& grid = *map.getCostmap();
   fill(grid, -20., 20., -20., 20., 0);
   fill(grid, -.35, 20., -20., 20., costmap_2d::NO_INFORMATION);

@@ -15,7 +15,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import rosnode
 import rospy
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import Imu, LaserScan
 from slicer_interfaces.msg import NavigateToPointAction, NavigateToPointGoal, NavigateToPointResult, UgvStatus
 from slicer_interfaces.srv import Control
 from tf.transformations import quaternion_from_euler, quaternion_from_matrix, quaternion_matrix
@@ -31,7 +31,7 @@ def wait_for(predicate, timeout=6.0):
 
 
 class Plant:
-    def __init__(self, scan_range=12.0):
+    def __init__(self, scan_range=12.0, *, publish_gyro=False):
         self.scan_range = scan_range
         self.lock = Lock()
         self.x = self.y = self.yaw = 0.0
@@ -48,6 +48,8 @@ class Plant:
         imu_to_laser[:3, 3] = mapping["extrinsic_T"]
         self.base_to_imu = base_to_laser @ np.linalg.inv(imu_to_laser)
 
+        # Even a straight target may require a short pre-turn after a replan.
+        self.gyro_pub = rospy.Publisher("/livox/imu", Imu, queue_size=1) if publish_gyro else None
         self.lio = rospy.Publisher("/Odometry", Odometry, queue_size=1)
         self.scan = rospy.Publisher("/scan", LaserScan, queue_size=1)
         rospy.Subscriber("/ugv/internal/body_velocity", TwistStamped, self.on_velocity, queue_size=1)
@@ -89,6 +91,14 @@ class Plant:
         rotation = odometry.pose.pose.orientation
         rotation.x, rotation.y, rotation.z, rotation.w = quaternion_from_matrix(imu)
         self.lio.publish(odometry)
+        if self.gyro_pub is not None:
+            rate = cmd.twist.angular.z if cmd and 0. <= (stamp - cmd.header.stamp).to_sec() < .25 else 0.
+            sample = Imu()
+            sample.header.stamp, sample.header.frame_id = stamp, "livox_frame"
+            omega = sample.angular_velocity
+            omega.x, omega.y, omega.z = self.base_to_imu[2, :3] * rate
+            sample.angular_velocity_covariance = [.002, 0., 0., 0., .002, 0., 0., 0., .002]
+            self.gyro_pub.publish(sample)
 
         if publish_scan:
             scan = LaserScan()
@@ -117,7 +127,7 @@ def main():
     wait_for(lambda: rospy.has_param("/slicer_lio_projector/fast_lio/mapping"))
     if rospy.get_param("/slicer_base_driver/mock", False) is not True:
         raise RuntimeError("The test requires the simulated driver on an isolated ROS Master")
-    simulated = Plant()
+    simulated = Plant(publish_gyro=True)
     client = actionlib.ActionClient("/ugv/navigate", NavigateToPointAction)
     assert client.wait_for_server(rospy.Duration(12)), "public action not online"
     status = []

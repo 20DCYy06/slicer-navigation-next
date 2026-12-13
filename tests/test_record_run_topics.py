@@ -14,8 +14,9 @@ SPEC.loader.exec_module(recorder)
 class RecordRunTopicsTest(unittest.TestCase):
     def test_navigation_paths_do_not_depend_on_startup_topic_discovery(self):
         base = "/ugv/internal/move_base"
-        for topic in (f"{base}/GlobalPlanner/plan", f"{base}/DWAPlannerROS/global_plan",
-                      f"{base}/DWAPlannerROS/local_plan", f"{base}/goal", f"{base}/result"):
+        for channel in ("command", "global_plan", "local_plan", "parameter_updates"):
+            self.assertIn(f"{base}/TebLocalPlannerROS/{channel}", recorder.TOPICS)
+        for topic in (f"{base}/GlobalPlanner/plan", f"{base}/goal", f"{base}/result"):
             self.assertIn(topic, recorder.TOPICS)
 
     def test_relative_actions_and_dual_antenna_observations_are_retained(self):

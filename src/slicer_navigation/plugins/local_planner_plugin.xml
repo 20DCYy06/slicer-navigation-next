@@ -1,6 +1,6 @@
-<library path="lib/libslicer_native_dwa_planner">
-  <class name="slicer_navigation/DWAPlannerROS" type="slicer_navigation::NativeDWAPlanner"
+<library path="lib/libslicer_native_teb_planner">
+  <class name="slicer_navigation/TebLocalPlannerROS" type="slicer_navigation::NativeTEBPlanner"
          base_class_type="nav_core::BaseLocalPlanner">
-    <description>Noetic DWA with the navigation goal ownership and velocity interface.</description>
+    <description>Noetic TEB with the navigation goal ownership and velocity interface.</description>
   </class>
 </library>

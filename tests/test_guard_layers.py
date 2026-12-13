@@ -50,14 +50,18 @@ class GuardLayersTest(unittest.TestCase):
                 limits = motion_guard.MotionLimits(yaml.safe_load(profile.read_text()))
                 self.assertEqual(limits.footprint, expected)
 
-    def test_field_navigation_keeps_map_padding_and_disables_extra_dwa_clearance(self):
+    def test_field_navigation_keeps_map_padding_and_scheme1_teb_clearance(self):
         nav = ROOT / "src/slicer_navigation/config"
         maps = yaml.safe_load((nav / "costmaps.yaml").read_text())
         planners = yaml.safe_load((nav / "planner.yaml").read_text())
         global_map, local_map = maps["global_costmap"], maps["local_costmap"]
         self.assertEqual(global_map["footprint_padding"], .04)
         self.assertEqual(local_map["footprint_padding"], .03)
-        self.assertNotIn("min_obstacle_dist", planners["DWAPlannerROS"])
+        self.assertEqual(planners["base_local_planner"], "slicer_navigation/TebLocalPlannerROS")
+        teb = planners["TebLocalPlannerROS"]
+        self.assertEqual(teb["min_obstacle_dist"], .15)
+        self.assertEqual(teb["inflation_dist"], .32)
+        self.assertEqual(teb["max_global_plan_lookahead_dist"], 2.4)
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
         self.assertEqual(global_radius, .32)
@@ -72,9 +76,9 @@ class GuardLayersTest(unittest.TestCase):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)
 
-    def test_field_cruise_limit_matches_dwa_wheel_limit(self):
+    def test_field_cruise_limit_matches_teb_wheel_limit(self):
         nav = ROOT / "src/slicer_navigation/config/planner.yaml"
-        planner = yaml.safe_load(nav.read_text())["DWAPlannerROS"]
+        planner = yaml.safe_load(nav.read_text())["TebLocalPlannerROS"]
         limits = motion_guard.MotionLimits(self.field_settings)
         self.assertEqual(limits.clip(CRUISE), (.55, 0.))
         self.assertEqual(limits.max_linear_mps, planner["wheel_speed_limit_mps"])

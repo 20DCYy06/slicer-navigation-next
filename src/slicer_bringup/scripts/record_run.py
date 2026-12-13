@@ -11,7 +11,7 @@ import sys
 
 
 MOVE_BASE = "/ugv/internal/move_base"
-DWA = f"{MOVE_BASE}/DWAPlannerROS"
+TEB = f"{MOVE_BASE}/TebLocalPlannerROS"
 ACTION_TOPICS = tuple(
     f"{action}/{channel}"
     for action in ("/ugv/navigate", "/ugv/base/go", "/ugv/base/turn", "/ugv/navigate_direct",
@@ -26,8 +26,8 @@ TOPICS = ACTION_TOPICS + (
     "/gnss/fix", "/gnss/fix_quality", "/gnss/nmea", "/gnss/heading", "/gnss/diagnostics",
     "/ugv/localization/gnss_xy", "/ugv/localization/gnss_yaw",
     "/lio/base_attitude", "/lio/global_motion", "/ugv/internal/geographic_reference",
-    f"{MOVE_BASE}/GlobalPlanner/plan", f"{DWA}/command", f"{DWA}/global_plan", f"{DWA}/local_plan",
-    f"{DWA}/parameter_updates",
+    f"{MOVE_BASE}/GlobalPlanner/plan", f"{TEB}/command", f"{TEB}/global_plan", f"{TEB}/local_plan",
+    f"{TEB}/parameter_updates",
     "/ugv/cmd_vel/mission", "/ugv/internal/nav_velocity", "/ugv/internal/move_base/unrouted_cmd_vel",
     "/ugv/internal/body_velocity", "/ugv/internal/mcu_feedback", "/scan",
     "/ugv/internal/move_base/global_costmap/costmap",

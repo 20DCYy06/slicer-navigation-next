@@ -52,7 +52,7 @@ class MoveBaseAdapter:
         self.active = None
         self.retiring = None
         self.sent_at = None
-        self.tolerances = rospy.ServiceProxy(MOVE_BASE + "/DWAPlannerROS/set_parameters", Reconfigure)
+        self.tolerances = rospy.ServiceProxy(MOVE_BASE + "/TebLocalPlannerROS/set_parameters", Reconfigure)
         self.plan = rospy.ServiceProxy(MOVE_BASE + "/make_plan", GetPlan)
 
     def ready(self):
@@ -71,13 +71,12 @@ class MoveBaseAdapter:
             DoubleParameter("xy_goal_tolerance", xy),
             DoubleParameter("yaw_goal_tolerance", yaw),
             DoubleParameter("max_vel_x", self.max_linear),
-            DoubleParameter("max_vel_trans", self.max_linear),
             DoubleParameter("max_vel_theta", self.max_angular),
         ])
         response = self.tolerances(parameters)
         applied = {entry.name: entry.value for entry in response.config.doubles}
         if any(applied.get(parameter.name) != parameter.value for parameter in parameters.doubles):
-            raise ValueError("DWA rejected the goal tolerance or speed cap")
+            raise ValueError("TEB rejected the goal tolerance or speed cap")
 
     def start(self, target):
         self.sent_at = rospy.Time.now()
