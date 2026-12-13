@@ -107,6 +107,64 @@ class PositionTask(unittest.TestCase):
         s.route_for, s.refusal = t, rospy.Time(10)
         s.move_base = Mock(native_result={'no_progress': True}, last_candidate=(.12, 0.))
 
+    def test_stalled_turn_can_propose_one_observed_approach(self):
+        import math
+        import numpy as np
+        import yaml
+        from slicer_base.motion_guard import MotionLimits
+        s = self.server
+        s.lookahead = .5
+        s.move_base.limits = MotionLimits(yaml.safe_load((RESEARCH/'indoor/motion.yaml').read_text()))
+        m = OccupancyGrid()
+        m.info.origin.position.x = m.info.origin.position.y = -1.
+        m.info.height = m.info.width = 40
+        m.info.resolution = .05
+        m.data = np.zeros(1600, dtype='i1')
+        # Frozen synthetic stop. The rejected turn would sweep across the
+        # left boundary. A straight approach uses a different part of the grid.
+        p = (.14039041306481834, -.02022560076203991, -.2853535870619863)
+        turn = (.052, -.133)
+        side = 22*40 + 23
+        m.data[side] = -1
+        before = m.data.copy()
+        kind, point = s.reassess(m, p, turn, True)
+        self.assertEqual(kind, 'observe')
+        self.assertAlmostEqual(point[0], p[0] + s.lookahead*math.cos(p[2]))
+        self.assertAlmostEqual(point[1], p[1] + s.lookahead*math.sin(p[2]))
+        np.testing.assert_array_equal(m.data, before)
+        self.assertEqual(s.reassess(m, p, turn, False), ('blocked', None))
+        for value in (-1, 50, 100):
+            # Include the outside edge of the 36 cm strip, away from its center.
+            m.data[20*40 + 30] = value
+            self.assertEqual(s.reassess(m, p, turn, True), ('blocked', None))
+        m.data[20*40 + 30] = 0
+        m.data[side] = 100
+        self.assertEqual(s.reassess(m, p, turn, True), ('blocked', None))
+        m.data[side] = 0
+        self.assertIsNone(s.reassess(m, p, turn, True))
+        s.move_base.start.assert_not_called()
+        s.move_base.command.assert_not_called()
+
+    @patch.object(rospy.Time, 'now', return_value=rospy.Time(10))
+    def test_observation_approach_is_not_immediately_undone_by_the_same_route(self, _):
+        s, t = self.server, self.task
+        s.lookahead = .5
+        s.ranking = (OccupancyGrid(), OccupancyGrid())
+        s.ranking[0].header.stamp = rospy.Time(10)
+        s.query_stamp = rospy.Time(9)
+        s.pending, s.select = None, Mock()
+        t.start_plan = SimpleNamespace(value=('observe', (.5, 0., 0.)))
+        t.planning_target = type(t.target)()
+        t.planning_target.pose.position.x = .5
+        s.move_base.origin_pose = (.02, 0., 0.)
+        s.watch_tracking(t)
+        s.select.assert_not_called()
+        s.move_base.origin_pose = (.28, 0., 0.)
+        s.watch_tracking(t)
+        s.select.assert_called_once()
+        self.assertEqual(s.select.call_args.args[-1], (.5, 0.))
+        self.assertEqual(t.target.pose.position.x, 12.)
+
     @patch.object(rospy.Time, 'now', return_value=rospy.Time(10))
     @patch.object(NavigationServer, 'retry_navigation', return_value=True)
     def test_progress_retry_needs_a_recent_refusal_and_the_standard_stop_checks(self, retry, _):

@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE.parent))
 from mission import FrontierTargets
 from navigate_server import NAVIGATION_INPUT_ERROR, NavigationServer, map_pose, fresh
 from slicer_navigation.arrival_check import yaw_of
-from slicer_base.motion_guard import (GuardTrace, MotionGuard, MotionLimits, observation_resolution,
+from slicer_base.motion_guard import (GuardTrace, MotionGuard, MotionLimits, footprint_clear, observation_resolution,
                                       c30d_body_velocity as executable_body_velocity)
 
 
@@ -101,7 +101,7 @@ class IndoorServer(NavigationServer):
                 belief.info.resolution == current.info.resolution):
             self.ranking = belief, current
 
-    def blocked(self, local, pose):
+    def reassess(self, local, pose, probe, allow_view):
         # A retry starts from measured rest. Use the old request only to veto
         # a retry, never to issue a command or give permission to move.
         meta = local.info
@@ -109,17 +109,40 @@ class IndoorServer(NavigationServer):
         grid = dict(origin=(meta.origin.position.x, meta.origin.position.y, 0.),
                     resolution=observation_resolution(meta.resolution),
                     width=meta.width, height=meta.height, data=np.where(raw == 50, -1, raw))
+        trace = GuardTrace()
         _, reason = MotionGuard(self.move_base.limits).command(
-            self.probe, (0., 0.), .05, pose, (0., 0., 0.), grid, local.header.stamp)
-        self.move_base.record(type='probe', at=pose, command=self.probe,
+            probe, (0., 0.), .05, pose, (0., 0., 0.), grid, local.header.stamp, trace)
+        self.move_base.record(type='probe', at=pose, command=probe,
                               map_stamp=local.header.stamp.to_nsec(), reason=reason)
-        return bool(reason)
+        if not reason:
+            return None
+        if (allow_view and probe[1] and trace.trigger == 'output' and
+                trace.checks['output'].cause == 'unknown'):
+            # The front face swept through one lookahead must be observed now.
+            # This only nominates an intermediate goal for Smac, RPP and the mux.
+            xs, ys = zip(*self.move_base.limits.footprint)
+            a, b = max(xs), max(xs) + self.lookahead
+            strip = ((a, min(ys)), (b, min(ys)), (b, max(ys)), (a, max(ys)))
+            if footprint_clear(pose, strip, grid):
+                x, y, yaw = pose
+                return 'observe', (x + self.lookahead * math.cos(yaw), y + self.lookahead * math.sin(yaw), yaw)
+        return 'blocked', None
 
     def select(self, task, now, pair, pose, previous=None):
         g = task.target.pose.position
         self.query_stamp = pair[0].header.stamp
-        return self.planning_services.submit(self.frontiers.approach, pair, pose, (g.x, g.y),
-                                             self.move_base.limits.footprint, now, previous, self.lookahead)
+        search, request = self.frontiers, self.probe
+        first_retry = task.retries == 1
+
+        def choose():
+            if request is not None and previous is None:
+                alternate = self.reassess(pair[1], pose, request, first_retry)
+                if alternate:
+                    return alternate
+            return search.approach(pair, pose, (g.x, g.y), self.move_base.limits.footprint,
+                                   now, previous, self.lookahead)
+
+        return self.planning_services.submit(choose)
 
     def prepare_position(self, task, now):
         if self.route_for is not task:
@@ -131,11 +154,6 @@ class IndoorServer(NavigationServer):
             if self.planning_ready_expired(task, now):
                 self.begin_stop(task, NavigateToPointResult.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR)
             return False
-        if self.probe is not None:
-            if self.blocked(pair[1], pose):
-                self.begin_stop(task, NavigateToPointResult.NO_PATH, BLOCKED_SWEEP)
-                return False
-            self.probe = None
         if task.start_plan is None:
             task.start_plan = self.select(task, now, pair, pose)
             return False
@@ -145,6 +163,10 @@ class IndoorServer(NavigationServer):
             self.begin_stop(task, NavigateToPointResult.NO_PATH, str(task.start_plan.error))
             return False
         kind, point = task.start_plan.value
+        if kind == 'blocked':
+            self.begin_stop(task, NavigateToPointResult.NO_PATH, BLOCKED_SWEEP)
+            return False
+        self.probe = None
         if kind == 'direct':
             return True
         self.move_base.record(type=kind, at=pose, map_stamp=self.query_stamp.to_nsec(), target=point)
@@ -227,6 +249,13 @@ class IndoorServer(NavigationServer):
             if pair is None or pair[0].header.stamp <= self.query_stamp or not fresh(pair[0].header.stamp, .5):
                 return
             old = task.planning_target.pose.position
+            kind, first = task.start_plan.value
+            if kind == 'observe' and first[:2] == (old.x, old.y):
+                # The original route is still connected, but its first turn was
+                # rejected. Reconsider it after the viewpoint has changed.
+                x, y, _ = link.origin_pose
+                if math.hypot(old.x - x, old.y - y) > self.lookahead / 2:
+                    return
             self.pending = self.select(task, time.monotonic(), pair, link.origin_pose, (old.x, old.y))
             return
         if not self.pending.done:
