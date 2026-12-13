@@ -1,5 +1,5 @@
-// A short-range evidence grid for the first indoor run. Use OctoMap's ray traversal
-// on one horizontal slice. Nav2's two native costmaps add their own inflation.
+// A rolling observation window in each frame and a growing planning map.
+// Nav2's two native costmaps add their own inflation.
 #include <ros/ros.h>
 #include <nav_msgs/OccupancyGrid.h>
 #include <sensor_msgs/LaserScan.h>
@@ -52,9 +52,72 @@ class ObservationGrid {
     octomap::KeyRay scan_keys;
     std::vector<bool> traversed, hit;
     std::vector<octomap::OcTreeNode> planning_belief;
+    const bool rolling;
     bool initialized=false;
 
     int first_x=0, first_y=0;
+    size_t history_offset=0;
+
+    // Enlarge only the planner's published map. The two short-range maps
+    // remain fixed-size, with cell boundaries on the OctoMap lattice.
+    void includeWindow(int x, int y) {
+        auto& info=history.info;
+        auto& p=info.origin.position;
+        const int ox=std::lround(p.x/res), oy=std::lround(p.y/res);
+        const int w=info.width, h=info.height;
+        const int left=std::min(x,ox), bottom=std::min(y,oy);
+        const int nw=std::max(x+width,ox+w)-left, nh=std::max(y+width,oy+h)-bottom;
+        if (nw!=w || nh!=h) {
+            std::vector<int8_t> data(size_t(nw)*nh,-1);
+            std::vector<octomap::OcTreeNode> belief(data.size());
+            for (int j=0;j<h;++j) {
+                const size_t dest=size_t(j+oy-bottom)*nw+(ox-left);
+                std::copy_n(history.data.begin()+size_t(j)*w,w,data.begin()+dest);
+                for (int i=0;i<w;++i)
+                    belief[dest+i].setLogOdds(planning_belief[size_t(j)*w+i].getLogOdds());
+            }
+            history.data.swap(data);
+            planning_belief.swap(belief);
+            p.x=left*res; p.y=bottom*res;
+            info.width=nw; info.height=nh;
+        }
+        history_offset=size_t(y-bottom)*nw+(x-left);
+    }
+
+    bool centerWindow(double x,double y) {
+        auto& p=grid.info.origin.position;
+        if (initialized && !rolling) {
+            // The fixed-size replay ABI supplies its own origin and pages.
+            first_x=tree.coordToKey(p.x+res/2);
+            first_y=tree.coordToKey(p.y+res/2);
+            if (!planning_belief.empty()) history.info=grid.info;
+            return true;
+        }
+        const double dx=x-p.x-width*res/2, dy=y-p.y-width*res/2;
+        if (initialized && std::max(std::abs(dx),std::abs(dy))<1.5) return true;
+        // Never allocate a rectangle between disjoint localization frames.
+        if (initialized && std::max(std::abs(dx),std::abs(dy))>=width*res) return false;
+        const double extent=((1u << (tree.getTreeDepth()-1))-width/2)*res;
+        if (std::max(std::abs(x),std::abs(y))>=extent) return false;
+        const int nx=int(std::floor(x/res))-width/2;
+        const int ny=int(std::floor(y/res))-width/2;
+        p.x=nx*res; p.y=ny*res;
+        first_x=tree.coordToKey(p.x+res/2);
+        first_y=tree.coordToKey(p.y+res/2);
+        if (!initialized) {
+            if (!planning_belief.empty()) history.info=grid.info;
+            initialized=true;
+            return true;
+        }
+        if (!planning_belief.empty()) includeWindow(nx,ny);
+        const auto z=tree.coordToKey(res/2);
+        for (int j=0;j<width;++j) for (int i=0;i<width;++i) {
+            const auto* node=tree.search(octomap::OcTreeKey(first_x+i,first_y+j,z));
+            hit[j*width+i]=node && tree.isNodeOccupied(node);
+        }
+        return true;
+    }
+
     int index(const octomap::OcTreeKey& key) const {
         const int x=key[0]-first_x, y=key[1]-first_y;
         return x>=0 && x<width && y>=0 && y<width ? y*width+x : -1;
@@ -125,9 +188,9 @@ class ObservationGrid {
 public:
     nav_msgs::OccupancyGrid grid, history;
 
-    ObservationGrid(const char* frame,bool build_history)
+    ObservationGrid(const char* frame,bool build_history,bool move_window=false)
         : traversed(width*width,false),hit(width*width,false),
-          planning_belief(build_history ? width*width : 0) {
+          planning_belief(build_history ? width*width : 0),rolling(move_window) {
         grid.header.frame_id=frame;
         grid.info.width=grid.info.height=width;
         grid.info.resolution=res;
@@ -145,11 +208,6 @@ public:
         const auto& origin=laser.transform.translation;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(yaw) ||
             !std::isfinite(origin.x) || !std::isfinite(origin.y)) return false;
-        if (!initialized) {
-            grid.info.origin.position.x=std::floor(x/res)*res-width*res*.5;
-            grid.info.origin.position.y=std::floor(y/res)*res-width*res*.5;
-            initialized=true;
-        }
         std::vector<tf2::Vector3> ends;
         ends.reserve(scan.ranges.size());
         const auto bins=filter.scanBins(scan.ranges.size(),body);
@@ -188,8 +246,7 @@ public:
         if (ends.empty()) return false;
         // This grid shares the OctoMap lattice. Use its existing traversal
         // mask to deduplicate free cells, even after the window moves.
-        first_x=tree.coordToKey(grid.info.origin.position.x+res/2);
-        first_y=tree.coordToKey(grid.info.origin.position.y+res/2);
+        if (!centerWindow(x,y)) return false;
         std::fill(traversed.begin(),traversed.end(),false);
         std::vector<octomap::OcTreeKey> clears;
         octomap::KeySet occupied, occluded;
@@ -230,10 +287,7 @@ public:
             tree.setNodeValue(octomap::point3d(x,y,.025),tree.getClampingThresMaxLog());
         }
         grid.header.stamp=scan.header.stamp;
-        if (!planning_belief.empty()) {
-            history.header=grid.header;
-            history.info=grid.info;
-        }
+        if (!planning_belief.empty()) history.header=grid.header;
         const double half=res*(std::abs(c)+std::abs(sn))/2;
         for (int j=0;j<width;++j) for (int i=0;i<width;++i) {
             const double dx=grid.info.origin.position.x+(i+.5)*res-x;
@@ -242,9 +296,11 @@ public:
             const bool inside=cellInsideBody(bx,by,half,body);
             int k=j*width+i;
             grid.data[k]=hit[k] ? 100 : ((traversed[k] || inside) ? 0 : -1);
-            if (!planning_belief.empty())
-                history.data[k]=indoor::planningCell(tree,planning_belief[k],frame_hit[k],
-                                                     traversed[k],inside && !hit[k]);
+            if (!planning_belief.empty()) {
+                const size_t pos=history_offset+size_t(j)*history.info.width+i;
+                history.data[pos]=indoor::planningCell(tree,planning_belief[pos],frame_hit[k],
+                                                      traversed[k],inside && !hit[k]);
+            }
         }
         // Only the private map-frame observation carries the neutral (50%)
         // observation. It invalidates visibility, not a positive obstacle or
@@ -263,7 +319,7 @@ class ObservedMap {
     ros::NodeHandle node, priv{"~"};
     tf2_ros::Buffer tf;
     tf2_ros::TransformListener listener{tf};
-    ObservationGrid map{"map",true}, odom{"odom",false};
+    ObservationGrid map{"map",true,true}, odom{"odom",false,true};
     ros::Publisher out, map_out, odom_out;
     message_filters::Subscriber<sensor_msgs::LaserScan> scan, raw;
     message_filters::Subscriber<sensor_msgs::PointCloud2> cloud;
