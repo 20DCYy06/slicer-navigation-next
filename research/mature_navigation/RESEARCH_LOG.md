@@ -393,3 +393,12 @@
 
 - 426b10f 恢复公开输入过期错误原文。P/fake/timed-numpy-a 在主动挂起进程后因文本差异触发原测试断言，未放宽测试。P/fake/owner-numpy 无附加计时，首个目标到达，故意挂起后 0.222 秒收到零速，最后确认停稳，取消、Hold、人工接管、急停返回相应中断。个别快速切换的模拟客户端记录 goal handle 警告，未归因到实车问题。
 - P/online/transport/measure.py 从现场 bag 的四个栅格主题各取前 120 条。输入转换输出的栅格字节与两张代价图的序列化结果均一致。P/logs/grid-transport.log 中两张 4 万格输入各约 5.4 ms CPU 降到 0.88/0.83 ms。计时包含校验和字节检查。P/logs/probe-transport.log 在首目标的四次隔离运行中，配对后至校验完的墙钟中位数从普通消息 36.82 和 13.51 ms 到 NumPy 0.71 和 0.74 ms。普通版 120/133 和 116/116 个已见时间戳配成对，数组版 116/116 和 119/119。负载无法完全匹配。不能证明真实第 2 次源头，也不能承诺无超时。
+
+### 2026-12-13 10:32 UTC 探索时提前换段，保留本任务中仍有效的原路
+
+- P/online/RESUME.md、approach.sha256、comparison.csv 记录隔离假底盘。audit/approach_bt.xml 只在无设备的私有 master 用。下一步核对 route-*-keep 的真实动作结果，继续复测错误选点、窄通道和大地图。
+- 研究树已保存源头短断流恢复 3d092bc、兼容错误文本 426b10f、地图等价传输 bdd05b0。原有 fake 通过，均未部署。
+
+- 首次观察点的路径与最终位置分开。旧分段与在 50 cm 预瞄范围内更新下一观察点共用一个公开动作。route-offset-staged 失败，Guard 对未知格有 105 次拒绝。route-offset-rolling 一个私有动作两次换段，63.05 s 到达，走 4.904 m，净距下界 7.4 cm。另一方面，hook 和 slot 提前换段均出现过 208。前沿可达估计未必能通过 Smac。hook 从停稳处重排的第一个候选与失败时相差约 21 cm，若一概排除 85 cm 邻域就会一起丢掉，见 P/logs/stopped-ranking.log。
+- Jazzy 的 ComputePathToPose 失败会清空输出。将候选与当前输出分开，在私有任务开始时清空旧路。候选失败时原生 IsPathValid 通过才可继续，仍保留独立 RPP 与 Guard。IsPathValid 对多边形检查致命代价，不能单独证明整个真实车体安全。恢复成功后清除该次候选的过期错误码，避免错误归因。P/fake/route-slot-retain 和 hook-retain 分别 4.50、8.70 m 到达，两次未触发同样的 208，不能证明保持旧路的收益。
+- 另做可重复的错误换段注入。P/fake/fault-clear-original 行驶 0.213 m 后错误退出，fault-clear-keep 到达 1.2 m 目标，实际停在 x=1.131 m。fault-block-original 未行至挡板出现位置。fault-block-keep 从 x≥0.30 m 才出现挡板，停在 x=0.490 m，最小采样车身净距 12.49 cm，任务失败 208。随后地图外新任务全为 204 且无非零底盘命令。这里只是合成闭环，未重写现场 BT、规划器和 Guard。
