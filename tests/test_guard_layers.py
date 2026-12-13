@@ -44,7 +44,7 @@ class GuardLayersTest(unittest.TestCase):
 
     def test_motion_profiles_share_the_measured_footprint(self):
         config = ROOT / "src/slicer_bringup/config"
-        expected = ((-.165, -.160), (.115, -.160), (.115, .160), (-.165, .160))
+        expected = ((-.165, -.180), (.115, -.180), (.115, .180), (-.165, .180))
         for profile in sorted(config.glob("motion*.yaml")):
             with self.subTest(profile=profile.name):
                 limits = motion_guard.MotionLimits(yaml.safe_load(profile.read_text()))
@@ -183,8 +183,8 @@ class GuardLayersTest(unittest.TestCase):
         self.assertTrue(reason.startswith("HARD_STOP "))
 
     def test_rotation_sweeps_footprint_before_publishing_angular_motion(self):
-        grid = dict(origin=(-.90, -.83, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
-        grid['data'][20 * 40 + 19] = 100  # x=[.05,.10], y=[.17,.22]
+        grid = dict(origin=(-.90, -.81, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20 * 40 + 19] = 100  # x=[.05,.10], y=[.19,.24]
         output, reason = self.command(grid, requested=(0., .45),
                                       previous=(0., .45), observed=(0., 0., .45))
         self.assertEqual(output, ZERO)
@@ -192,8 +192,8 @@ class GuardLayersTest(unittest.TestCase):
 
     def test_yaw_braking_continues_after_linear_velocity_reaches_zero(self):
         self.settings['angular_acceleration_rps2'] = .20
-        grid = dict(origin=(-.90, -.827, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
-        grid['data'][20 * 40 + 20] = 100  # x=[.10,.15], y=[.173,.223]
+        grid = dict(origin=(-.90, -.807, 0.), width=40, height=40, resolution=.05, data=[0]*1600)
+        grid['data'][20 * 40 + 20] = 100  # x=[.10,.15], y=[.193,.243]
         trace = motion_guard.GuardTrace()
         output, _ = self.guard.command((.10, .20), (.10, .20), .05, POSE, (.10, 0., .20), grid, 1, trace)
         self.assertEqual(output, ZERO)
@@ -225,7 +225,7 @@ class GuardLayersTest(unittest.TestCase):
         self.assertIn("in_flight", reason)
 
     def test_executable_turn_while_still_translating_checks_the_transition(self):
-        grid = dict(origin=(-.88956, -.83591, 0.), width=40, height=40,
+        grid = dict(origin=(-.88956, -.81591, 0.), width=40, height=40,
                     resolution=.05, data=[0] * 1600)
         grid['data'][20 * 40 + 20] = 100
         output, reason = self.command(grid, requested=(0., .20), previous=(0., .15),
