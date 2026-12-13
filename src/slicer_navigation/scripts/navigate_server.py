@@ -34,7 +34,7 @@ from slicer_navigation.goal_ownership import GoalOwnership
 from slicer_navigation.motion_actions import ACTIONS, DIRECT, GO, TURN, motion_feedback, motion_result, validate_motion
 from slicer_navigation.move_base_adapter import MOVE_BASE, MoveBaseAdapter, SerialServiceCalls
 from slicer_navigation.msg import PlannerVelocity
-from slicer_navigation.observed_space import grid_cell, grid_occupancy
+from slicer_navigation.observed_space import grid_cell, grid_occupancy, nearby_goal_cells
 from slicer_navigation.relative_motion import BaseGo, BaseTurn, MotionPathError, OpenLoopTurn, initial_path_yaw, positive
 
 
@@ -52,6 +52,7 @@ class Task:
     phase: int = Feedback.PLANNING
     reason: str = ""
     target: PoseStamped = None
+    approach_target: PoseStamped = None
     projected: object = None
     grant: object = None
     control_epoch: int = None
@@ -221,7 +222,7 @@ class NavigationServer:
                    for value in settings.values()):
             raise ValueError("Motion action limits and tolerances must be finite and positive")
         self.startup_timeout = rospy.get_param("~startup_timeout_s", 3.0)
-        self.start_heading_tolerance = math.radians(6.)
+        self.start_heading_tolerance = math.radians(10.)
         self.start_turn_rate = positive(rospy.get_param("~start_turn_rate_rps", .60), "start_turn_rate_rps")
         self.geo = RosGeographicClient()
         self.move_base = MoveBaseAdapter()
@@ -629,8 +630,9 @@ class NavigationServer:
                     task.target.pose.orientation = pose.pose.pose.orientation
 
         if not task.requires_yaw:
-            position_error, _ = pose_error(pose.pose.pose, task.target.pose, False)
-            if position_error <= self.tolerances(task, approaching=task.move_sent)[0]:
+            destination = task.approach_target or task.target
+            position_error, _ = pose_error(pose.pose.pose, destination.pose, False)
+            if position_error <= self.tolerances(task, approaching=True)[0]:
                 self.begin_settle(task, now, base)
                 return
         self.drive(task, now, base)
@@ -777,9 +779,25 @@ class NavigationServer:
         if not self.claim_motion(task, base):
             return
         task.replan_started = None
-        task.target.header.stamp = rospy.Time.now()
-        self.move_base.start(task.target)
+        destination = task.approach_target or task.target
+        destination.header.stamp = task.target.header.stamp = rospy.Time.now()
+        self.move_base.start(destination)
         task.move_sent = True
+
+    def log_start_failure(self, task, pose, reason):
+        grid = self.current_grid()
+
+        def describe(point):
+            cell = grid_cell(grid, point.x, point.y) if grid is not None else None
+            value = grid.data[cell] if cell is not None and cell < len(grid.data) else "n/a"
+            return f"({point.x:.3f},{point.y:.3f}) occupancy={value}"
+
+        geo = (f"lat={task.goal.latitude_deg:.8f} lon={task.goal.longitude_deg:.8f}"
+               if task.goal.mode == Goal.WGS84 else "local")
+        rospy.logwarn("Initial plan %s attempt=%d/%d %s start=%s goal=%s requested=%s: %s",
+                      task.goal_id, task.retries + 1, NAVIGATION_RETRY_LIMIT + 1, geo,
+                      describe(pose.pose.pose.position), describe(task.target.pose.position),
+                      describe((task.approach_target or task.target).pose.position), reason)
 
     def align_start_heading(self, task, now, base):
         if task.start_turn is None:
@@ -797,19 +815,42 @@ class NavigationServer:
                 if self.planning_ready_expired(task, now):
                     self.begin_stop(task, Result.STOP_NOT_CONFIRMED, task.reason)
                 return False
+            start = PoseStamped(header=pose.header, pose=pose.pose.pose)
             if task.start_plan is None:
-                start = PoseStamped(header=pose.header, pose=pose.pose.pose)
                 task.start_plan = self.planning_services.submit(self.move_base.plan, start, task.target, 0.)
                 task.reason = "Planning the initial path tangent"
             if not task.start_plan.done:
                 if self.planning_ready_expired(task, now):
+                    self.log_start_failure(task, pose, "Initial global plan request timed out")
                     self.begin_stop(task, Result.NO_PATH, "Initial global plan request timed out")
                 return False
-            plan = None if task.start_plan.error else task.start_plan.value.plan
-            points = ((p.pose.position.x, p.pose.position.y) for p in plan.poses) if plan else ()
-            tangent = initial_path_yaw(points)
+            error = task.start_plan.error
+            poses = [] if error else task.start_plan.value.plan.poses
+            tangent = initial_path_yaw((p.pose.position.x, p.pose.position.y) for p in poses)
             if tangent is None:
-                self.begin_stop(task, Result.NO_PATH, "No initial global path tangent is available")
+                if error:
+                    reason = f"Initial make_plan service error: {error}"
+                elif not poses:
+                    reason = "Initial make_plan returned an empty path"
+                else:
+                    reason = f"No usable initial path tangent ({len(poses)} poses)"
+                self.log_start_failure(task, pose, reason)
+                # Retry the true goal first. A rolling-window path may legitimately
+                # end far from the goal, so never infer a substitute from plan.back().
+                if (not error and not poses and task.goal.mode == Goal.WGS84 and task.retries
+                        and task.approach_target is None and not self.planning_ready_expired(task, now)):
+                    xy = self.tolerances(task)[0]
+                    cells = nearby_goal_cells(self.current_grid(), task.target.pose.position,
+                                              start.pose.position, xy)
+                    if cells:
+                        x, y = cells[(task.retries - 1) % len(cells)]
+                        task.approach_target = map_pose(x, y, 0.)
+                        task.start_plan = self.planning_services.submit(
+                            self.move_base.plan, start, task.approach_target, 0.)
+                        rospy.loginfo("Initial plan %s trying nearby WGS84 approach (%.3f,%.3f) m",
+                                      task.goal_id, x, y)
+                        return False
+                self.begin_stop(task, Result.NO_PATH, reason)
                 return False
             delta = math.remainder(tangent - yaw_of(pose.pose.pose.orientation), math.tau)
             if abs(delta) <= self.start_heading_tolerance:
@@ -973,10 +1014,17 @@ class NavigationServer:
 
     @staticmethod
     def tolerances(task, *, approaching=False):
-        xy = task.goal.xy_tolerance_m or .20
+        geographic = task.goal.mode == Goal.WGS84
+        xy = task.goal.xy_tolerance_m or (.50 if geographic else .20)
+        if approaching and task.approach_target is not None:
+            # Reserve the offset from the original goal before configuring DWA.
+            xy -= pose_error(task.approach_target.pose, task.target.pose, False)[0]
         if approaching and task.goal.require_geographic_verification:
             # Leave room for the pose to settle before the stopped MAP and GNSS checks.
             xy *= .8
+        if approaching and geographic:
+            # Never use the full acceptance circle to stop early on a clear path.
+            xy = min(.08, xy)
         yaw = (task.goal.yaw_tolerance_rad or .30) if task.requires_yaw else 3.15
         return xy, yaw
 
@@ -1248,6 +1296,9 @@ class NavigationServer:
         task.motion_stamp = None
         task.motion_issue = ""
         task.start_plan = task.start_turn = task.start_turn_stop_stamp = None
+        if task.approach_target is not None or (task.goal.mode == Goal.WGS84 and code == Result.NO_PATH):
+            task.approach_target = None
+            task.start_heading_done = False
         self.last_velocity_goal = ""
         if task.motion_kind == DIRECT:
             p = task.goal.local_target.pose.position

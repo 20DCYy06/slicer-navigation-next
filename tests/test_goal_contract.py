@@ -71,8 +71,8 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.server.planning_services.submit.assert_called_once()
         configure, xy, yaw = self.server.planning_services.submit.call_args.args
         self.assertIs(configure, self.server.move_base.configure)
-        self.assertAlmostEqual(xy, 0.16)
-        self.assertEqual(self.server.tolerances(task)[0], 0.20)
+        self.assertAlmostEqual(xy, 0.08)
+        self.assertEqual(self.server.tolerances(task)[0], 0.50)
         self.assertEqual(yaw, 3.15)
 
     def test_a_pending_previous_planner_rpc_does_not_block_until_the_goal_deadline(self):
@@ -101,7 +101,7 @@ class VerifiedArrivalContract(unittest.TestCase):
         task = self.task()
         task.stop_code = NavigateToPointResult.SUCCESS
         task.target = map_pose(0.0, 0.0, 0.0)
-        pose.pose.pose = map_pose(0.195, 0.0, math.pi).pose
+        pose.pose.pose = map_pose(0.50, 0.0, math.pi).pose
         self.server.confirm_stop(task, 1.0)
         self.assertEqual(task.phase, NavigateToPointFeedback.VERIFYING)
         self.server.finish.assert_not_called()
@@ -109,7 +109,7 @@ class VerifiedArrivalContract(unittest.TestCase):
         task = self.task()
         task.stop_code = NavigateToPointResult.SUCCESS
         task.target = map_pose(0.0, 0.0, 0.0)
-        pose.pose.pose = map_pose(0.201732, 0.0, 0.0).pose
+        pose.pose.pose = map_pose(0.501, 0.0, 0.0).pose
         self.server.confirm_stop(task, 1.0)
         self.server.finish.assert_called_once_with(
             task, NavigateToPointResult.NO_PATH, "Final stopped pose is outside the requested tolerance")

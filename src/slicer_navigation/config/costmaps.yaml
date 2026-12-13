@@ -13,11 +13,17 @@ global_costmap:
   update_frequency: 2.5
   publish_frequency: 2.5
   footprint_padding: 0.04
+  # Both maps load the same library first (Noetic pluginlib factory ownership).
+  # Only the global map enables expiry.
   plugins: &layers
-    - {name: obstacle_layer, type: "costmap_2d::ObstacleLayer"}
+    - {name: obstacle_layer, type: "slicer_navigation::TimedObstacleLayer"}
     - {name: inflation_layer, type: "costmap_2d::InflationLayer"}
   obstacle_layer:
     enabled: true
+    # Distance from the current robot pose, independent of the raytrace ranges.
+    far_obstacle_min_range_m: 25.0
+    # 2.5 s plus one 0.4 s map cycle fits the three 1 s retry delays.
+    far_obstacle_keep_s: 2.5
     observation_sources: scan scan_front
     combination_method: 1
     track_unknown_space: true

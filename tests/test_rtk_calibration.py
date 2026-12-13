@@ -145,12 +145,13 @@ class GeographicNavigation(unittest.TestCase):
         self.activate_reference()
         self.server.move(task, task.accepted + 1.)
         task.phase = Feedback.VERIFYING
+        task.approach_target = map_pose(1.55, 1., 0.)
         task.stop_stamp = self.stamp - rospy.Duration(.1)
         task.verify_deadline = task.accepted + 10.
         self.server.geo.verify.return_value = SimpleNamespace(valid=True, arrived=True, reason="verified", error_m=.06)
         self.server.move(task, task.accepted + 2.)
 
-        self.server.geo.verify.assert_called_once_with(task.projected, task.stop_stamp.to_nsec(), .20)
+        self.server.geo.verify.assert_called_once_with(task.projected, task.stop_stamp.to_nsec(), .50)
         result, _ = task.handle.set_succeeded.call_args.args
         self.assertEqual(result.code, Result.SUCCESS)
         self.assertEqual(result.error_source, "gnss_xy")

@@ -1,0 +1,5 @@
+<library path="lib/libslicer_global_obstacle_layer">
+  <class name="slicer_navigation::TimedObstacleLayer" type="slicer_navigation::TimedObstacleLayer" base_class_type="costmap_2d::Layer">
+    <description>Expire unobserved distant hits on the rolling global costmap.</description>
+  </class>
+</library>

@@ -29,7 +29,7 @@
   <exec_depend>rosgraph</exec_depend>
   <exec_depend>roslib</exec_depend>
   <exec_depend>rospy</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
+  <depend>sensor_msgs</depend>
   <exec_depend>slicer_base</exec_depend>
   <exec_depend>slicer_interfaces</exec_depend>
   <exec_depend>slicer_localization</exec_depend>
@@ -38,6 +38,7 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>topic_tools</exec_depend>
   <export>
+    <costmap_2d plugin="${prefix}/plugins/global_obstacle_plugin.xml"/>
     <nav_core plugin="${prefix}/plugins/global_planner_plugin.xml"/>
     <nav_core plugin="${prefix}/plugins/local_planner_plugin.xml"/>
   </export>
