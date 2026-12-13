@@ -10,7 +10,7 @@
               <Inverter>
                 <GlobalUpdatedGoal/>
               </Inverter>
-              <IsPathValid path="{path}" server_timeout="100" _onFailure="trackable:=false"/>
+              <IsPathValid path="{path}" server_timeout="100" _onSuccess="trackable:=true" _onFailure="trackable:=false"/>
             </ReactiveSequence>
             <!-- Allow one 5 Hz map cycle for the planner action handshake. -->
             <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" _onSuccess="trackable:=true" server_timeout="200" error_code_id="{compute_path_error_code}"/>
