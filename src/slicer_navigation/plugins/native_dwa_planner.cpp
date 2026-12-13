@@ -1,8 +1,10 @@
 #include <slicer_navigation/PlannerVelocity.h>
+#include <slicer_navigation/dwa_window.h>
 #include <slicer_navigation/wheel_speed_limit.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 
@@ -28,10 +30,24 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
         !std::isfinite(wheel_turn_slip_) || wheel_turn_slip_ < 0.) {
       throw std::invalid_argument("DWA wheel speed limit or turn arm is invalid");
     }
-    // The navigation server configures tolerances and subscribes under this namespace.
-    DWAPlannerROS::initialize("DWAPlannerROS", tf, costmap);
     tf_ = tf;
     costmap_ = costmap;
+    // DWA propagates distances across its whole grid every control cycle.
+    // Supply a private, sensorless copy. move_base and Guard keep the full map.
+    ros::NodeHandle window("~/dwa_window");
+    window.setParam("plugins", std::vector<std::string>{});
+    window.setParam("global_frame", costmap->getGlobalFrameID());
+    window.setParam("robot_base_frame", costmap->getBaseFrameID());
+    window.setParam("transform_tolerance", costmap->getTransformTolerance());
+    window.setParam("width", kDwaWindowMeters);
+    window.setParam("height", kDwaWindowMeters);
+    window.setParam("resolution", costmap->getCostmap()->getResolution());
+    window.setParam("update_frequency", 0.);
+    window.setParam("publish_frequency", 0.);
+    window.setParam("footprint_padding", 0.);
+    window_ = std::make_unique<costmap_2d::Costmap2DROS>("dwa_window", *tf);
+    refreshWindow();
+    DWAPlannerROS::initialize("DWAPlannerROS", tf, window_.get());
     double speed, horizon;
     dwa.param("max_vel_x", speed, .8);
     dwa.param("sim_time", horizon, 1.7);
@@ -67,9 +83,11 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
       std::lock_guard<std::mutex> lock(goal_lock_);
       goal = current_goal_;
     }
-    const bool valid = !matchesPlan(goal) ||
-        (tracking_ && (tracksRealGoal(goal) || provisionalTargetAhead()) &&
-         DWAPlannerROS::computeVelocityCommands(candidate));
+    bool valid = !matchesPlan(goal);
+    if (!valid && tracking_ && (tracksRealGoal(goal) || provisionalTargetAhead())) {
+      refreshWindow();
+      valid = DWAPlannerROS::computeVelocityCommands(candidate);
+    }
     if (valid) {
       if (wheel_speed_limit_ > 0.) {
         // Slowing both components preserves the constant-twist path checked by DWA.
@@ -96,6 +114,17 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
 
  private:
   using Plan = std::vector<geometry_msgs::PoseStamped>;
+
+  void refreshWindow() {
+    auto& src = *costmap_->getCostmap();
+    auto& dst = *window_->getCostmap();
+    boost::unique_lock<costmap_2d::Costmap2D::mutex_t> full_lock(*src.getMutex());
+    boost::unique_lock<costmap_2d::Costmap2D::mutex_t> window_lock(*dst.getMutex());
+    copyDwaWindow(src, dst);
+    // The source footprint already includes the local costmap padding.
+    if (window_->getRobotFootprint() != costmap_->getRobotFootprint())
+      window_->setUnpaddedRobotFootprint(costmap_->getRobotFootprint());
+  }
 
   Plan trackingPrefix(const Plan& plan, double remaining) {
     geometry_msgs::TransformStamped transform;
@@ -187,6 +216,7 @@ class NativeDWAPlanner final : public dwa_local_planner::DWAPlannerROS {
 
   tf2_ros::Buffer* tf_ = nullptr;
   costmap_2d::Costmap2DROS* costmap_ = nullptr;
+  std::unique_ptr<costmap_2d::Costmap2DROS> window_;
   double lookahead_ = 0.;
   double wheel_speed_limit_ = 0.;
   double wheel_turn_arm_ = .16;
