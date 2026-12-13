@@ -10,8 +10,10 @@ import worlds
 class Rolling(Sensor):
     def __init__(self,sim,lib,blind,vary):
         super().__init__(sim,lib.with_name('libpages.so'),blind,vary)
-        # Simulator constructs its own planar scan. The mapper must be the only source.
-        sim.observed.fill(-1)
+        # Ignore the simulator's scan and its goal-sized allocation. Only
+        # virtual observations determine the origin and extent of this map.
+        sim.observed = None
+        self.whole = self.world0 = None
         # Real surfaces for the ray caster, supplied to the synthetic plant only.
         w,h=worlds.FIELD_SIZE
         sim._obstacles=np.vstack((sim._obstacles,[(-.25,0.,0.,h),(w,w+.25,0.,h),
@@ -23,21 +25,30 @@ class Rolling(Sensor):
         self.global_now=None
 
     def observe(self,seq,stamp):
-        sim=self.sim
-        sim._expand()
-        self.lib.slide(self.cache,self.state,*sim.pose[:2])
+        self.lib.slide(self.cache,self.state,*self.sim.pose[:2])
         super().observe(seq,stamp)
-        x,y=np.rint((self.origin-[sim.x0,sim.y0])/.05).astype(int)
-        assert x>=0 and y>=0 and np.allclose(self.origin,[sim.x0+.05*x,sim.y0+.05*y])
-        if self.global_now is None or self.global_now.shape!=sim.observed.shape:
-            self.global_now=np.full(sim.observed.shape,255,'u1')
-        else:self.global_now.fill(255)
-        belief=sim.observed.view('u1')
-        # Current observations are local, old global beliefs remain world-aligned.
-        self.global_now[y:y+200,x:x+200]=self.now
-        belief[y:y+200,x:x+200]=self.plan
-        self.plan=belief;self.now=self.global_now
-        self.dims=sim.x0,sim.y0,.05
+        h, w = self.plan.shape
+        if self.whole is None:
+            self.world0 = self.origin.copy()
+            self.whole = self.plan.copy()
+        x, y = np.rint((self.origin-self.world0)/.05).astype(int)
+        assert np.allclose(self.world0 + np.array([x,y])*.05, self.origin, rtol=0)
+        rows, cols = self.whole.shape
+        left, right = max(-x,0), max(x+w-cols,0)
+        bottom, top = max(-y,0), max(y+h-rows,0)
+        if left+right+bottom+top:
+            self.whole = np.pad(self.whole, ((bottom,top),(left,right)), constant_values=255)
+            self.world0 -= np.array([left,bottom])*.05
+            x, y = x+left, y+bottom
+        # Preserve the global belief outside this window, never the live hits.
+        self.whole[y:y+h,x:x+w] = self.plan
+        if self.global_now is None or self.global_now.shape != self.whole.shape:
+            self.global_now = np.full_like(self.whole,255)
+        else:
+            self.global_now.fill(255)
+        self.global_now[y:y+h,x:x+w] = self.now
+        self.plan, self.now = self.whole, self.global_now
+        self.dims = (*self.world0,.05)
 
     def close(self):
         self.lib.delete_cache(self.cache)

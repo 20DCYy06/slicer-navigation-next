@@ -12,9 +12,34 @@ from nav_msgs.msg import Odometry, OccupancyGrid
 from rospy.numpy_msg import numpy_msg
 from slicer_interfaces.msg import NavigateToPointGoal as Goal
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research/mature_navigation/indoor"))
+RESEARCH = Path(__file__).resolve().parents[1] / "research/mature_navigation"
+sys.path[:0] = [str(RESEARCH/'indoor'), str(RESEARCH)]
 from ros1_bridge import Bridge, IndoorServer, NavigationServer, lower_cost_point
 from navigate_server import GoalOwnership, Task
+
+
+class GrowingMap(unittest.TestCase):
+    @unittest.skipUnless((RESEARCH/'build/libfrontiers.so').is_file(),
+                         'build the explore_lite adapter to check native route ranking')
+    def test_goals_outside_the_scan_window(self):
+        import numpy as np
+        from mission import FrontierTargets
+        search = FrontierTargets()
+        grid = np.zeros((200, 200), dtype=np.int8)
+
+        def approaches(goal):
+            return search.candidates(grid, .05, -5., -5., (0., 0., 0.), goal, 0., 'route')
+
+        for axis in (0, 1):
+            for sign in (-1, 1):
+                goal = [0., 0.]
+                goal[axis] = sign * 1000.
+                first = approaches(goal)[0]
+                self.assertGreater(sign * first[axis], 4.)
+                self.assertLess(max(map(abs, first[:2])), 5.)
+        self.assertFalse(grid.any())
+        grid[:4, :] = grid[-4:, :] = grid[:, :4] = grid[:, -4:] = 100
+        self.assertEqual(approaches((10., 0.)), [])
 
 
 class PairedGrids(unittest.TestCase):

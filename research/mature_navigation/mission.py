@@ -47,6 +47,13 @@ class FrontierTargets:
         return bool(np.isfinite(self._field(cost, resolution, x0, y0, pose)[y, x]))
 
     def candidates(self, observed, resolution, x0, y0, pose, goal, now, visible=False):
+        if visible == 'route':
+            # A scan can end exactly at the edge of a growing map. Expose the
+            # unknown frontier there and leave one more cell for NavFn's border.
+            # This copy is for scoring. No navigation or safety grid is enlarged.
+            observed = np.pad(observed, 2, constant_values=-1)
+            x0 -= 2 * resolution
+            y0 -= 2 * resolution
         raw = np.where(observed < 0, 255, np.where(observed == 0, 0, 254)).astype(np.uint8)
         groups = np.zeros(raw.shape, np.int32)
         count = self.search(raw, raw.shape[1], raw.shape[0], resolution, x0, y0,
@@ -87,10 +94,19 @@ class FrontierTargets:
             soft=np.where(to_wall<=.45,252*np.exp(-5*np.maximum(0,to_wall-.105)),0)
             cost=np.where(to_wall<.105,254,soft).astype('u1')
             here = self._field(np.where(observed < 0, 254, cost).astype('u1'), resolution, x0, y0, pose)
-            remaining = self._field(np.maximum(cost, np.where(observed < 0, 64, 0)).astype('u1'),
-                                    resolution, x0, y0, goal)
+            h, w = observed.shape
+            gx = math.floor((goal[0] - x0) / resolution)
+            gy = math.floor((goal[1] - y0) / resolution)
+            if visible == 'route' and not (0 < gx < w-1 and 0 < gy < h-1):
+                # Outside the map NavFn cannot seed a potential. Estimate only
+                # the unseen remainder from each frontier, at the same premium.
+                tail = 2. * np.hypot(rx - goal[0], ry - goal[1])
+            else:
+                remaining = self._field(np.maximum(cost, np.where(observed < 0, 64, 0)).astype('u1'),
+                                        resolution, x0, y0, goal)
+                tail = remaining[nearest[0, fy, fx], nearest[1, fy, fx]]
             score=(here[fy,fx]+frontier_distance[fy,fx]*resolution+
-                   remaining[nearest[0,fy,fx],nearest[1,fy,fx]]-.08*np.minimum(gain*resolution,3))
+                   tail-.08*np.minimum(gain*resolution,3))
         score[travel < (.08+resolution if visible=='potential' else .55)] = np.inf
         self.recent = [point for point in self.recent if point[2] > now]
         for bx, by, _ in self.recent:
