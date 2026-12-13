@@ -326,9 +326,13 @@ class GuardLayersTest(unittest.TestCase):
                     memory.observe(grid,t,t,(.06,0.),POSE)
                     view = memory.view(grid,t,t)
                     return grid['data'] if view is None else view
-                sample(1, {near:0, inside:0, far:0})
+                # Just outside the front boundary remains in the near field.
+                # On loss of the sector it cannot authorize continued travel.
+                ahead = 20*40+23
+                sample(1, {near:0, inside:0, far:0, ahead:0})
                 view = sample(2, {})
                 self.assertEqual((view[near], view[inside], view[far], view[near-1]), (0,-1,-1,-1))
+                self.assertEqual(view[ahead], -1)
                 view = sample(3, {obstruction:100})
                 self.assertEqual(view[obstruction], 100)
                 self.assertEqual(view[near], 100 if obstruction==near else -1)

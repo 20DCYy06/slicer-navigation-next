@@ -241,6 +241,7 @@ class _FreeObservation:
         body = _grid_footprint(base_pose, footprint, grid)
         if _cross(*body[:3]) < 0:
             body.reverse()
+        self.overlaps = _cell_overlap_test(body)
         # The minimum edge projection over the entire unit square is at a corner.
         halfplanes = []
         for a, b in zip(body, body[1:]+body[:1]):
@@ -363,6 +364,10 @@ class _LocalFreeView:
         if not self.scans:
             return 'no_recent_free'
         width = self.grid['width']
+        # Resolve intermittent sampling at the vehicle boundary only. A missing
+        # sector outside the current footprint must still stop a braking sweep.
+        if not self.scans[-1].overlaps(k % width, k // width):
+            return 'outside_body'
         dx, dy = self.scans[-1].offset
         gx, gy = k % width + dx, k // width + dy
         # A measured endpoint anywhere on the intervening view invalidates
