@@ -87,7 +87,6 @@ class Task:
     spin_backup_deadline: float = 0.
     after_stop: object = None
     authority_id: str = field(default_factory=lambda: uuid4().hex)
-    planning_target: PoseStamped = None  # Optional private approach. Keep target for all arrival checks.
 
     @property
     def owner(self):
@@ -790,9 +789,7 @@ class NavigationServer:
             return
         task.replan_started = None
         task.target.header.stamp = rospy.Time.now()
-        planning_target = task.planning_target or task.target
-        planning_target.header.stamp = task.target.header.stamp
-        self.move_base.start(planning_target)
+        self.move_base.start(task.target)
         task.move_sent = True
 
     def align_start_heading(self, task, now, base):

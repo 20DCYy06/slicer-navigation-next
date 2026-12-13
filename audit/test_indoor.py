@@ -5,7 +5,6 @@ from threading import Lock, RLock
 import sys
 import unittest
 from unittest.mock import Mock, patch
-from types import SimpleNamespace
 
 import rospy
 from nav_msgs.msg import Odometry, OccupancyGrid
@@ -14,7 +13,7 @@ from slicer_interfaces.msg import NavigateToPointGoal as Goal
 
 RESEARCH = Path(__file__).resolve().parents[1] / "research/mature_navigation"
 sys.path[:0] = [str(RESEARCH/'indoor'), str(RESEARCH)]
-from ros1_bridge import Bridge, IndoorServer, NavigationServer, lower_cost_point
+from ros1_bridge import Bridge, IndoorServer, NavigationServer
 from navigate_server import GoalOwnership, Task
 
 
@@ -110,28 +109,6 @@ class InputGap(unittest.TestCase):
 
 
 class Arrival(unittest.TestCase):
-    def test_a_larger_search_area_keeps_the_nominal_approach(self):
-        goal = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.20)
-        task = Task(None, 0., 120., "regional", goal)
-        self.assertAlmostEqual(IndoorServer.tolerances(task, approaching=True)[0], .07)
-        # A 16 cm click in a clear room should still cause an approach.
-        self.assertEqual(IndoorServer.tolerances(task)[0], .08)
-        task.planning_target = goal.local_target
-        self.assertAlmostEqual(IndoorServer.tolerances(task, approaching=True)[0], .07)
-        self.assertEqual(IndoorServer.tolerances(task)[0], .20)
-
-    def test_propose_only_strictly_better_known_cells_inside_the_budget(self):
-        info = SimpleNamespace(width=7, height=1, resolution=.05,
-                               origin=SimpleNamespace(position=SimpleNamespace(x=0., y=0.)))
-        grid = SimpleNamespace(info=info, data=[0, -1, 99, 100, 60, 40, 0])
-        target = SimpleNamespace(x=.175, y=.025)
-        self.assertAlmostEqual(lower_cost_point(grid, target, .12)[0], .275)
-        self.assertIsNone(lower_cost_point(grid, target, .04))
-        target.x = .17
-        self.assertAlmostEqual(lower_cost_point(grid, target, .12)[0], .27)
-        grid.data[3] = 35
-        self.assertIsNone(lower_cost_point(grid, target, .12))
-
     def test_position_approach_leaves_room_for_stopped_pose(self):
         goal = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.08)
         task = Task(None, 0., 120., "indoor", goal)
