@@ -1,18 +1,18 @@
 # Slicer 自主导航研究恢复入口
 
 - 工作目录 `/home/ugv/workspace/slicer-navigation-next/build/worktrees/autonomy-20261212`，当前是本地假底盘分支 `research/offline-route-feedback`。室内基线保留在 `research/observed-motion-recovery` 的 `a2ed8fb`，该实验分支只使用 `./run fake`。先看 `git status --short --branch`、`git log -6 --oneline`、[研究日志](research/mature_navigation/RESEARCH_LOG.md) 和 [复现说明](audit/README.md)。
-- 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 11:13 UTC，boot 2e272d13-d55d-44af-887e-024917e8736b，current 394c859。底盘停稳，无活动目标，Hold 为 false，当时未见导航状态发布者和研究会话。该快照随时会变。
+- 已恢复离线研究。未获新的现场授权，禁止接管、启动实车服务、切换 current、发运动命令、推送或合并。实车测试一次一授权，重启不会恢复运动。先只读检查 boot ID、current 解析路径、服务、节点、目标、Hold 与速度。最近一次只读检查为 2026-12-13 13:22 UTC，boot 8fc0014b-41b7-49ab-8223-22fd869bb446，current 394c859。正式导航已随重启上线，无活动目标，底盘已确认停稳，零速源，Hold 为 false，未见研究实车会话。该快照随时会变。
 - 按现有硬件做导航。车尾执行机构、雷达位置、FAST-LIO、ROS1 接口、控制权与制动保护保留。先比较真实任务表现和误停、漏检、绕行风险，再选用成熟能力。研究线允许失败和撤销候选。
+
+## 2026-12-13 13:23 UTC 换电中断与恢复点
+
+- 13:18 前已写 STOP，隔离批次在右转结束后退出，没有启动第三项。13:22 发现已经重启，复核两份录包完整封口，26 项校验见 P/online/lab/battery-1318.sha256。未改变正式控制权。
+- 固定 81a5d6b 的假底盘左侧位置目标到达并停稳，右侧目标行进 14.23 cm 后制动扫掠遇未知，Nav2 105 后只做静止复核，任务返回 7 并停稳。恢复时不要重跑这两项。继续 pair1、pair3、pair6、straight、explicit、narrow，随后对照封路与失观，先查右转录包。
 
 ## 2026-12-13 13:17 UTC 固定假底盘组合 81a5d6b，未部署
 
 - 当前本地分支接通已有定位、两张滚动观测、累计图、原生 Smac/RPP、按目标方向选前沿、原生 GoalUpdater、同一任务停稳后有限重试。b023cbd 接通重选，81a5d6b 只保留当前车体边界的短时实测空闲。现场版本与正式 current 均未动。实验复现见 P/online/lab/RESUME.md。
 - 已通过 P/fake/lab-stock-81a5d6b 基本运动与中断。P/online/lab/links.sha256 已核对。继续验证同一版本的左右目标、指定朝向、通道、远目标和动态封路，运行名 route-场景-lab81。若换电途中中断，保留原目录，查 checked、结果和封口再另起标签补缺项。
-
-## 2026-12-13 13:05 UTC 车身历史的收益及静止反例
-
-- P/online/border/RESUME.md 及 paired.sha256 已封存。放弃仅凭车身位置历史生成通行依据。保留只借用边界实测空闲的 edge 候选作大场景对照。未给实车开服务。
-- a84b6fc 两份原生 BT 分离位置和姿态。P/fake/lab-bt-a84b6fc 原有假底盘 6 项和实测停稳检查通过。继续把临时观察点、停稳后重选及图外目标放入隔离入口。
 
 ## 保存与续跑
 
