@@ -10,3 +10,4 @@
 - R/field{,2}/history 和 paired 已按 30 s 分块。R/native/queries.py、R/causal/real_turn.py、R/native/corner.py 分别复现 A1 和短距规划、静止首步、合成转角。接着查 A1 原始回波、B3 视线和路径偏离、A2 观测失鲜恢复。候选 fedcb44 未部署。
 - 关键差异是现场两包 /scan_raw 下限 20 cm、量程 45 m，研究仓库和旧录包下限 5 cm、量程 20 m，近场 3D 补障始终 5 cm 起。R/plots/A1.png 和 R/{height,target,slice_replay}.py。只重放，未更改任何共享扫描。接着验证 A2 失鲜撤权后的一次本地任务恢复。
 - 已在新副本复用一次停稳后的观测重试，未上车。R/gaps、R/fake/gap-* 和 R/logs/*gap*。B3 仍须验证改善切弯时能否保留旧起转能力。
+- 07:01 本地重启后核对，boot 2424b5b9，仍为正式 394c859。状态变化见日志。c415971 为独立离线候选，R/loops/finish0、R/fake/endpoint-*、R/endpoints/review.py。R/lab_env.sh 仅供离线 Python 读包。接续端点反例和转角。
