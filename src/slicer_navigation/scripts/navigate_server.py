@@ -1270,6 +1270,12 @@ class NavigationServer:
                 task.start_heading_done = False
         return True
 
+    def navigation_result(self, task, code, reason, base):
+        """Finalize under dispatch_lock. A backend can wait for a stopped pose by returning None."""
+        result = self.result_for(task.goal, code, reason)
+        self.set_navigation_errors(task, result)
+        return result
+
     def finish(self, task, code, reason, *, confirm_at=None, replacing_canceled=False):
         with self.dispatch_lock:
             if code == Result.SUCCESS and task.settle_guard_reason:
@@ -1301,8 +1307,13 @@ class NavigationServer:
                 confirmed_stop = True
             if self.retry_navigation(task, code, reason, base):
                 return
-            result = (motion_result(task.motion_kind, code, reason, controller) if task.motion_kind
-                      else self.result_for(task.goal, code, reason))
+            if task.motion_kind:
+                result = motion_result(task.motion_kind, code, reason, controller)
+            else:
+                result = self.navigation_result(task, code, reason, base)
+                if result is None:
+                    return
+                code, reason = result.code, result.reason
             if code != Result.REPLACED:
                 result.stop_valid, result.stopped = (True, True) if confirmed_stop else self.observed_stop(task, base)
             self.ownership.cancel(task.owner)
@@ -1318,7 +1329,6 @@ class NavigationServer:
                 result.stop_commanded = bool(not task.external_stop and task.stop_call is not None
                                              and task.stop_call.done and task.stop_call.error is None
                                              and task.stop_call.value.accepted)
-            self.set_navigation_errors(task, result)
         if code == Result.SUCCESS:
             task.handle.set_succeeded(result, reason)
         elif code in (Result.CANCELED, Result.REPLACED):

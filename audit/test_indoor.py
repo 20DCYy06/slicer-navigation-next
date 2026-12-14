@@ -2,6 +2,7 @@
 from io import BytesIO
 from pathlib import Path
 from threading import Lock, RLock
+from types import SimpleNamespace
 import sys
 import unittest
 from unittest.mock import Mock, patch
@@ -9,12 +10,12 @@ from unittest.mock import Mock, patch
 import rospy
 from nav_msgs.msg import Odometry, OccupancyGrid
 from rospy.numpy_msg import numpy_msg
-from slicer_interfaces.msg import NavigateToPointGoal as Goal
+from slicer_interfaces.msg import NavigateToPointGoal as Goal, UgvStatus
 
 RESEARCH = Path(__file__).resolve().parents[1] / "research/mature_navigation"
 sys.path[:0] = [str(RESEARCH/'indoor'), str(RESEARCH)]
 from ros1_bridge import Bridge, IndoorServer, NavigationServer
-from navigate_server import GoalOwnership, Task
+from navigate_server import Feedback, GoalOwnership, Result, Task
 
 
 class GrowingMap(unittest.TestCase):
@@ -106,6 +107,74 @@ class InputGap(unittest.TestCase):
         t.goal.mode = Goal.WGS84
         self.assertIsNone(s.navigation_pose(t, .1))
         s.begin_stop.assert_called_once()
+
+
+class BrakingAtGoal(unittest.TestCase):
+    def setUp(self):
+        s = self.server = IndoorServer.__new__(IndoorServer)
+        s.ownership, s.dispatch_lock = GoalOwnership(), Lock()
+        s.move_base, s.publish_motion_velocity = Mock(), Mock()
+        s.move_base.limits.footprint = [(-.175, -.18), (.105, -.18), (.105, .18), (-.175, .18)]
+        s.relative_task, s.stop_freshness = None, .5
+        g = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.08)
+        reason = "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE output braking sweep: unknown)"
+        t = self.task = s.task = Task(Mock(), 0., 90., 'goal', g, target=g.local_target,
+            phase=Feedback.STOPPING, control_epoch=5, stop_code=Result.NO_PATH,
+            reason=reason, settle_guard_reason=reason, stop_stamp=rospy.Time(9), stop_deadline=12.)
+        t.stop_call = SimpleNamespace(done=True, error=None, value=SimpleNamespace(accepted=True))
+        s.ownership.accept(t.owner, valid=True)
+        s.admitted_goal, s.admitted_handle = t.owner, t.handle
+        b = s.base = UgvStatus(base_online=True, control_epoch=5, velocity_valid=True,
+                              stop_valid=True, stopped=True, active_velocity_source='zero')
+        b.header.stamp = b.velocity.header.stamp = rospy.Time(10)
+        s.pose = Odometry()
+        s.pose.header.stamp = s.lio_stamp = s.scan_stamp = rospy.Time(10)
+        s.pose.pose.pose.orientation.w = 1.
+        s.pose.pose.pose.position.x = .067
+        m = s.observation = OccupancyGrid()
+        m.header.stamp, m.header.frame_id = rospy.Time.from_sec(9.91), 'map'
+        m.info.resolution, m.info.width, m.info.height = .05, 20, 20
+        m.info.origin.position.x = m.info.origin.position.y = -.5
+        m.data = [-1]*400
+
+    def check(self, success):
+        s, t = self.server, self.task
+        with patch.object(rospy.Time, "now", return_value=rospy.Time(10)), patch('time.monotonic', return_value=10.):
+            s.move(t, 10.)
+        self.assertEqual(t.handle.set_succeeded.called, success)
+        s.publish_motion_velocity.assert_not_called()
+        s.move_base.start.assert_not_called()
+
+    def test_wait_for_final_pose_without_rearming(self):
+        self.server.pose.header.stamp = rospy.Time.from_sec(9.99)
+        self.check(False)
+        self.assertIs(self.server.task, self.task)
+        self.server.pose.header.stamp = rospy.Time(10)
+        self.check(True)
+        result = self.task.handle.set_succeeded.call_args.args[0]
+        self.assertTrue(result.stopped and result.stop_valid and result.stop_commanded)
+        self.assertAlmostEqual(result.position_error_m, .067)
+
+    def test_do_not_reclassify_blocked_or_unverified_arrival(self):
+        for case in ('owner', 'canceled', 'moving', 'rejected', 'occupied', 'uncertain',
+                     'contact', 'old_map', 'outside', 'pose_goal', 'held', 'epoch', 'timeout'):
+            with self.subTest(case=case):
+                self.setUp()
+                s, t = self.server, self.task
+                if case == 'owner': s.base.nav_goal_id = 'someone'
+                if case == 'canceled': s.admitted_goal = None
+                if case == 'moving': s.base.stopped = False
+                if case == 'rejected': t.stop_call.done = False
+                if case == 'occupied': s.observation.data[210] = 100
+                if case == 'uncertain': s.observation.data[210] = 50
+                if case == 'contact': t.reason = t.settle_guard_reason = t.reason.replace('unknown', 'occupied')
+                if case == 'old_map': s.observation.header.stamp = rospy.Time(9)
+                if case == 'outside': s.pose.pose.pose.position.x = .081
+                if case == 'pose_goal': t.goal.has_yaw = True
+                if case == 'held': s.base.hold = True
+                if case == 'epoch': s.base.control_epoch += 1
+                if case == 'timeout': t.deadline = 10.
+                self.check(False)
 
 
 class Arrival(unittest.TestCase):

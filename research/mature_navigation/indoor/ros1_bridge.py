@@ -30,7 +30,8 @@ sys.path.insert(0, str(REPO/'src/slicer_base/src'))
 sys.path.insert(0, str(REPO/'src/slicer_navigation/scripts'))
 from navigate_server import NAVIGATION_INPUT_ERROR, NavigationServer, fresh
 from slicer_navigation.arrival_check import yaw_of
-from slicer_base.motion_guard import GuardTrace, MotionLimits, c30d_body_velocity as executable_body_velocity
+from slicer_base.motion_guard import (GuardTrace, MotionLimits, c30d_body_velocity as executable_body_velocity,
+                                     footprint_clear, observation_resolution)
 
 
 OBSERVED = '/ugv/research/observed'
@@ -55,6 +56,49 @@ def grid_payload(msg, cells):
 
 
 class IndoorServer(NavigationServer):
+    def __init__(self, *args, **kwargs):
+        self.observation = None
+        super().__init__(*args, **kwargs)
+        self.observation_sub = rospy.Subscriber(OBSERVED, GridArray, self.on_observation, queue_size=1)
+
+    def on_observation(self, msg):
+        if msg.header.frame_id == 'map' and len(msg.data) == msg.info.width * msg.info.height:
+            self.observation = msg
+
+    def navigation_result(self, task, code, reason, base):
+        # An unknown braking sweep still stops and releases the base. Only the
+        # final report can change, without resuming motion or adjusting the goal.
+        sample = self.pose
+        result = super().navigation_result(task, code, reason, base)
+        if (code != NavigateToPointResult.NO_PATH or reason != task.settle_guard_reason
+                or not reason.endswith('braking sweep: unknown)') or task.external_stop
+                or task.goal.mode != NavigateToPointGoal.LOCAL_POSE or task.requires_yaw
+                or task.goal.require_geographic_verification or self.admitted_goal != task.owner
+                or time.monotonic() >= min(task.deadline, task.stop_deadline)
+                or self.control_failure(base, task) or base.nav_goal_id or base.active_velocity_source != 'zero'
+                or task.stop_call is None or not self.stop_confirmed(task, base) or not task.stop_call.value.accepted):
+            return result
+        if task.stop_observed_at is None:
+            task.stop_observed_at = base.velocity.header.stamp
+        obs = self.observation
+        if (not result.position_error_valid or sample is not self.pose or sample.header.stamp < task.stop_observed_at
+                or not fresh(self.scan_stamp, .5) or obs is None or obs.header.stamp <= task.stop_stamp
+                or not fresh(obs.header.stamp, .25)):
+            return None
+        pose, info = sample.pose.pose, obs.info
+        at = pose.position.x, pose.position.y, yaw_of(pose.orientation)
+        grid = dict(origin=(info.origin.position.x, info.origin.position.y, 0.),
+                    resolution=observation_resolution(info.resolution), width=info.width, height=info.height,
+                    data=obs.data)
+        # No newly swept area at rest. Both confirmed and weak hits veto this exception.
+        if (result.position_error_m <= self.tolerances(task)[0] and
+                footprint_clear(at, self.move_base.limits.footprint, grid, threshold=50, unknown=False)):
+            self.move_base.record(type='stopped_at_goal', guard=reason, at=at, stop_ns=task.stop_observed_at.to_nsec(),
+                                  pose_ns=sample.header.stamp.to_nsec(), observed_ns=obs.header.stamp.to_nsec())
+            result.code = NavigateToPointResult.SUCCESS
+            result.reason = 'Target reached and measured stop confirmed after braking'
+        return result
+
     @staticmethod
     def tolerances(task, *, approaching=False):
         xy, yaw = NavigationServer.tolerances(task, approaching=approaching)

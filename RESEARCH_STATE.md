@@ -6,3 +6,4 @@
 - R 为 `~/workspace/data/slicer-autonomy-20261214`。两段原始记录各自保留，依次是 `~/workspace/data/slicer-indoor-20261213/field.6hGiN0ZP` 和 `~/workspace/data/slicer-indoor-first-20261211/field.OR05bnxL`。后者也录于 12 月 13 日。R/field、R/field2 已有校验、公开目标、逐任务输入和地图。分析入口 R/analyze.py，按 A1–3 和 B1–5 识别。勿重跑完整提取。
 - 12 月 14 日首次只读快照 boot 26a2a6cd，正式 current 394c859，正式服务已运行，无任务，非 Hold，反馈停稳。该快照不能代替任何后续现场核对。
 - 本轮先研究终止时制动与到达结果的次序，再核对 B3 拒动、路径与感知。分开处理 A1 规划、A2 失鲜和 A3 底盘反馈消失。未确认停稳绝不算成功。
+- 停稳结算候选只改报告，未上车。外部证据 R/replay/settle-{base,prior,final}.json、R/logs/timeline.log、R/fake/stop-v1*。后续先查 B3 车头跨格、A1 原生规划和短距回环。R/native/build/nav2_worker、研究版假底盘已编译。所有闭环使用隔离网络和设备。
