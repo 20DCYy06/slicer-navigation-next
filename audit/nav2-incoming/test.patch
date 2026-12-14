@@ -1,0 +1,60 @@
+--- a/nav2_smac_planner/test/test_nodelattice.cpp
++++ b/nav2_smac_planner/test/test_nodelattice.cpp
+@@ -150,6 +150,57 @@
+     0.05, 0.005);
+ }
+
++TEST(NodeLatticeTest, checks_each_incoming_motion)
++{
++  using Node = nav2_smac_planner::NodeLattice;
++  Node::NodeContext context;
++  nav2_smac_planner::SearchInfo info;
++  info.lattice_filepath = nav2::get_package_share_directory("nav2_smac_planner") +
++    "/sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json";
++  info.allow_reverse_expansion = false;
++  unsigned int width = 50;
++  context.motion_table.initMotionModel(width, info);
++
++  nav2_costmap_2d::Costmap2D grid(width, width, 0.05, 0.0, 0.0, 0);
++  nav2_smac_planner::GridCollisionChecker checker(nullptr, 72, nullptr);
++  checker.setCostmap(&grid);
++  checker.setFootprint(nav2_costmap_2d::Footprint(), true, 0.0);
++
++  // The straight and curved primitives both end at (24.5, 24.5, 0).
++  // Only the curve passes through cell (20, 23).
++  Node straight(Node::getIndex(21, 24, 0, width, 16), &context);
++  Node curve(Node::getIndex(17, 22, 1, width, 16), &context);
++  straight.setPose(Node::Coordinates(21.5f, 24.5f, 0));
++  curve.setPose(Node::Coordinates(17.5f, 22.5f, 1));
++  Node child(Node::getIndex(24, 24, 0, width, 16), &context);
++  std::function<bool(const uint64_t &, Node * &)> get_child =
++    [&child](const uint64_t & index, Node * & node) {
++      node = &child;
++      return index == child.getIndex();
++    };
++  auto reaches_child = [&](Node & parent) {
++      Node::NodeVector neighbors;
++      parent.getNeighbors(get_child, &checker, false, neighbors);
++      return !neighbors.empty();
++    };
++
++  grid.setCost(20, 23, nav2_costmap_2d::LETHAL_OBSTACLE);
++  ASSERT_TRUE(reaches_child(straight));
++  EXPECT_FALSE(reaches_child(curve));
++  child.reset();
++  ASSERT_FALSE(reaches_child(curve));
++  EXPECT_TRUE(reaches_child(straight));
++
++  grid.setCost(20, 23, 100);
++  child.reset();
++  ASSERT_TRUE(reaches_child(straight));
++  EXPECT_FLOAT_EQ(child.getCost(), 0.0f);
++  ASSERT_TRUE(reaches_child(curve));
++  EXPECT_FLOAT_EQ(child.getCost(), 100.0f);
++  ASSERT_TRUE(reaches_child(straight));
++  EXPECT_FLOAT_EQ(child.getCost(), 0.0f);
++}
++
+ TEST(NodeLatticeTest, test_node_lattice_conversions)
+ {
+   auto node = std::make_shared<nav2::LifecycleNode>("test");

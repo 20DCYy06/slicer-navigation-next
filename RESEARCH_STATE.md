@@ -1,6 +1,6 @@
 # 12 月 14 日 · 两场室内实车后的离线研究
 
-**12 月 13 日现场授权已结束。** 不接管服务、恢复目标、发送运动指令、改正式 current、合并或推送。重启后先只读核对 boot、正式版本和服务、任务、控制权、急停、Hold 与有效停稳。12 月 14 日 09:14 重启后已只读核对，boot 8143673a，正式 394c859 自启，底盘在线、有效停稳，零输出，无任务，Hold 和急停均未置位。09:30 用户通知再次重启，已创建 R/STOP，暂停。下次先只读复核新 boot、服务、任务和底盘，再仅解除 R/STOP。
+**12 月 13 日现场授权已结束。** 不接管服务、恢复目标、发送运动指令、改正式 current、合并或推送。重启后先只读核对 boot、正式版本和服务、任务、控制权、急停、Hold 与有效停稳。09:45 新 boot 7d7d6ea2 正式服务自启，current 394c859。反馈在线、有效停稳，来源 zero，Hold 和急停均未置位，无目标。仅恢复离线。
 
 - 本地独立仓库 `~/workspace/slicer-navigation-next/build/worktrees/autonomy-20261214`，分支 `research/indoor-evidence-1214`，无远端。现场 89dc7cd 及其记录在 `reference/indoor-1213`，上一轮离线 bd75b45 在 `reference/offline-1213`。同名本地分支也保留在主仓库中供 VS Code 查看。仅快进此分支，保留队友工作区及旧研究分支。
 - 研究目录 R 为 `~/workspace/data/slicer-autonomy-20261214`。先看 R/README.md、R/summary/tasks.json 和[研究日志末尾](research/mature_navigation/RESEARCH_LOG.md)。两段录于 12 月 13 日，第二段在旧的 1211 父目录。原包与分块齐备，不重提取。R/lab_env.sh 供离线读包。只在独立设备和网络命名空间中运行闭环，示例见 R/logs/isolated-bench-example.txt。
@@ -9,8 +9,6 @@
 - 仅离线保留 fedcb44 停车结算、46b82b4 观测中断后停稳重试一次、e4c541f 区分路径末点与用户目标。B3 不能靠开启倒车、缩短预瞄或忽略遮挡解决。原始近点直补有反例。
 - 只读快照 R/stable/baseline/passive-0914.log。每次提交后用 bash "$R/show_local.sh" 快进主仓库本地同名分支供 VS Code 查看，不推远端。
 - A2 复例见 [离线审计](audit/README.md)。R/trace 下的离线消融和 R/loops/consistency0 的 26 场均完成。逐点候选改善同图验路，两组闭环均 7/13 抵达，未部署。下次从转角拒绝和可执行运动继续，避免重跑这组。R/trace/recheck_cases.py 为重命名后的回放入口。
-- 新增两条并行目标，保留原委托。source R/resume_stable.sh。稳定线 CR 为研究工作树 stable-1214，分支 research/stable-navigation-1214 从实装 394c859 分出，未改代码。R/stable/bench/smoke-1 已完成。下一步复核发布清单和接口、制动数据、同输入完整任务对照。不接管、不替换。
-- R/upstream 已保存官方 main f91333a 完整源码包及 SHA，入边的缓存短路仍在源码，尚未执行新版最小复例。下一步独立回归、核实上游修复，英文草案仅本地供审。两条线不要混装。
-- 09:23 核对发布清单 21+11 项通过，隔离假底盘的运动和 move_base 加载完成后参数与实际服务相同。5 段同档位旧实车的速度与制动见 audit/stable、R/stable/observed。高速零指令后存在明显滑行，不上调上限。pilot 已完成，基线编译暂停。新上游 ARM64 OCI 已校验。
-- 09:30 恢复入口 source R/resume_stable.sh，工具示例 R/stable/logs/offline-tools.json。脚本、数据及编译缓存保留。CR 无代码修改，SDK 已编完，catkin 生成消息时中断，在隔离环境内单线程重跑 tools/build_candidate.sh -j1 即可。R/stable/bench/pilot-* 五场结束，编译并发影响计时，未形成候选优于 current 的结论。
-- UP/bundle 已解包官方 Rolling ARM64。UP/work/src 为固定 main 加测试，work/transition.inc 对照同一后继、原语 3 和 8。CMake 尚缺 ros-rolling-point-cloud-transport，用 UP/apt_cache.py 和隔离 rollprep 续装到镜像，重新配置、运行 test_lattice_node，再决定补丁。未发 Issue。
+- 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
+- CR 在 stable-1214 工作树，research/stable-navigation-1214。394c859 全量基线和 d66e364 NumPy 候选均已独立编译。R/stable/baseline 存正式参数和逐文件核对依据，R/stable/observed 保存实车提取。R/stable/bench/array1-* 为首轮滑行模型对比。高速度停车余量待复核，禁止从模拟推断提速已通过。
+- 上游 UP/work 为 ARM64 Rolling，src 是固定 main 加独立测试及源码改动。red-tree 保留原生库和红测。UP/work/red.log 确认误放、误拒、代价继承。补丁和回归在 audit/nav2-incoming，仅本地。下一步完整同组回归及范围审查。
