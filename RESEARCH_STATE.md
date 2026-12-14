@@ -12,3 +12,4 @@
 - 已在新副本复用一次停稳后的观测重试，未上车。R/gaps、R/fake/gap-* 和 R/logs/*gap*。B3 仍须验证改善切弯时能否保留旧起转能力。
 - 07:01 本地重启后核对，boot 2424b5b9，仍为正式 394c859。状态变化见日志。c415971 为独立离线候选，R/loops/finish0、R/fake/endpoint-*、R/endpoints/review.py。R/lab_env.sh 仅供离线 Python 读包。接续端点反例和转角。
 - 半径均分未覆盖 41° 反例，改用已有的 1 cm 停车余量作内部上限。R/summary/endpoint-motion.csv、R/summary/B5-cell.csv、R/logs/approach10.log。已保留失败实验。下一步检验原生运动原语与车体实际过弯轨迹。
+- B3 原始点、两侧障碍和 RPP 采样分别见 R/logs/{known_turn,arcspace,ttc-persistent,tts-persistent-points}.log。仅单侧方柱能绕开不能推广。未将新原语、转向阈值或 3 s 碰撞时窗投入现场。下一步用双侧场景和实测起步样本查跟踪偏差。
