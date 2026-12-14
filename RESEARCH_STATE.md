@@ -11,4 +11,5 @@
 - A2 复例见 [离线审计](audit/README.md)。R/trace 下的离线消融和 R/loops/consistency0 的 26 场均完成。逐点候选改善同图验路，两组闭环均 7/13 抵达，未部署。下次从转角拒绝和可执行运动继续，避免重跑这组。R/trace/recheck_cases.py 为重命名后的回放入口。
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
 - CR 在 stable-1214 工作树，research/stable-navigation-1214。394c859 全量基线和 d66e364 NumPy 候选均已独立编译。R/stable/baseline 存正式参数和逐文件核对依据，R/stable/observed 保存实车提取。R/stable/bench/array1-* 为首轮滑行模型对比。高速度停车余量待复核，禁止从模拟推断提速已通过。
-- 上游 UP/work 为 ARM64 Rolling，src 是固定 main 加独立测试及源码改动。red-tree 保留原生库和红测。UP/work/red.log 确认误放、误拒、代价继承。补丁和回归在 audit/nav2-incoming，仅本地。下一步完整同组回归及范围审查。
+- 上游 ARM64 Rolling 已完成入边复现、独立测试、补丁和[英文草稿与证据](audit/nav2-incoming/README.md)，未发布。R/upstream/work 保存原、修动态库与全部输出。35 项相关回归通过，仍存在格角穿越，保留原安全反例。
+- R/stable/bench 的 array2-* 交换次序并纳入行驶中出现的挡板、通道、静障和短暂失观。按 finished 续跑。对比局部图实际更新频率、停车距离及误停，优先验证可执行任务，再定候选。接口清单在 R/stable/baseline/interfaces-*.json。

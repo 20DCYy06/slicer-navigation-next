@@ -1,0 +1,15 @@
+--- a/nav2_smac_planner/src/node_lattice.cpp
++++ b/nav2_smac_planner/src/node_lattice.cpp
+@@ -232,10 +232,8 @@
+   MotionPrimitive * motion_primitive,
+   bool is_backwards)
+ {
+-  // Already found, we can return the result
+-  if (!std::isnan(_cell_cost)) {
+-    return _is_node_valid;
+-  }
++  // A different primitive can reach the same graph node. Check this transition
++  // and recompute its maximum cost even when the endpoint was checked before.
+
+   // Check primitive end pose
+   // Convert grid quantization of primitives to radians, then collision checker quantization
