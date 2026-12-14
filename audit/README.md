@@ -229,3 +229,20 @@ WARM_FRAMES=10 START_RAYS=0 /usr/bin/python3 "$A"/angle_rooms.py check-large "$V
 ```
 
 地图分页仅供评估大场地。角度来自实录，距离只由仿真当前视角生成。控制时序、传输延迟和底盘反馈还需在隔离假底盘上分别检查。
+
+## 12 月 14 日追加 · 20 个占用格的独立复现
+
+`lattice_conflict.py` 仅需仓库、Python 的 NumPy/PyYAML、bwrap 和研究使用的 Jazzy 1.3.14 镜像根目录。无需录包、ROS master 或实车。使用现有程序和原生插件。以下从研究仓库根目录运行，已有同版 `build/nav2_worker` 可直接在其上级目录执行最后一行。
+
+```bash
+A="$PWD/audit"
+M="$PWD/research/mature_navigation"
+export NAV2_ROOTFS="$HOME/workspace/data/slicer-mature-navigation-20261211/nav2-bundle/rootfs"
+cd "$(mktemp -d)"
+bash "$M/nav2_in_image.sh" "$PWD" /bin/bash -ec 'cmake -S /study/nav2_worker -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j1'
+python3 -B "$A/lattice_conflict.py"
+```
+
+从 A2 冲突形状约减得到合成样本，仅用于证明机制。空图产生 32 个路径点，无中心落入硬占用格，多边形检查通过。加入 20 个格子后返回 73 个点，零起算的 52 号中心直接落入硬占用格，多边形检查也拒绝。两次输入分别规划、在同一张输入图上重建代价并校验。多边形分支复用了原生 FootprintCollisionChecker，复刻 planner_server 的 IsPathValid 逻辑。没有调用在线服务，也没有驱动车辆。
+
+在独立副本的 NodeLattice::isNodeValid 入口只记录调用，对同一索引 48084，38 号原语先检查，42 号原语使用了其通过结论。单查 42 则拒绝。该反例与 A2 原记录的第 5 条路径分别复核，坐标、原语编号不同。无需推断实时地图的每个内部版本即可复现。传感器真假、车辆实际轨迹及最终 Action 原因需另查。
