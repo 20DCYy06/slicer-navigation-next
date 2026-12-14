@@ -776,7 +776,7 @@ class NavigationServer:
                 if self.planning_ready_expired(task, now):
                     self.begin_stop(task, Result.NO_PATH, "The previous planner configuration timed out")
                 return
-            xy, yaw = self.tolerances(task, approaching=True)
+            xy, yaw = self.controller_tolerances(task)
             task.config = self.last_config = self.planning_services.submit(self.move_base.configure, xy, yaw)
         if not task.config.done:
             if self.planning_ready_expired(task, now):
@@ -981,6 +981,9 @@ class NavigationServer:
         message.header.frame_id = "base_link"
         message.twist.linear.x, message.twist.angular.z = linear, angular
         self.velocity.publish(message)
+
+    def controller_tolerances(self, task):
+        return self.tolerances(task, approaching=True)
 
     @staticmethod
     def tolerances(task, *, approaching=False):

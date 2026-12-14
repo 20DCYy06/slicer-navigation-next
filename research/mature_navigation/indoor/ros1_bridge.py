@@ -108,6 +108,14 @@ class IndoorServer(NavigationServer):
             xy -= min(.01, .2 * xy)
         return xy, yaw
 
+    def controller_tolerances(self, task):
+        xy, yaw = super().controller_tolerances(task)
+        if task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw:
+            # Nav2 stops relative to the last path pose. Reserve half the
+            # approach radius for its displacement from the requested point.
+            xy *= .5
+        return xy, yaw
+
     def align_start_heading(self, task, now, base):
         return True  # Initial motion comes from the selected native controller.
 

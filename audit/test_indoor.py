@@ -205,10 +205,23 @@ class StoppedLocalGoal(unittest.TestCase):
 
 
 class Arrival(unittest.TestCase):
+    def configured(self, task):
+        server = IndoorServer.__new__(IndoorServer)
+        server.last_config = None
+        server.move_base, server.planning_services = Mock(), Mock()
+        server.planning_services.submit.return_value.done = False
+        server.planning_ready_expired = lambda *_: False
+        server.drive(task, 0., None)
+        return server.planning_services.submit.call_args[0][1:]
+
     def test_position_approach_leaves_room_for_stopped_pose(self):
         goal = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.08)
         task = Task(None, 0., 120., "indoor", goal)
-        # Both private goal configuration and the active ROS1 distance check use approaching=True.
+        # A lattice endpoint 27 mm short of the requested point must not
+        # consume the entire public arrival budget a second time.
+        xy, yaw = self.configured(task)
+        self.assertLessEqual(.027 + xy, .07)
+        self.assertEqual(yaw, 3.15)
         self.assertAlmostEqual(IndoorServer.tolerances(task, approaching=True)[0], .07)
         self.assertEqual(IndoorServer.tolerances(task), (.08, 3.15))
         goal.xy_tolerance_m = .01
@@ -219,6 +232,7 @@ class Arrival(unittest.TestCase):
         for goal in (Goal(mode=Goal.LOCAL_POSE, has_yaw=True, xy_tolerance_m=.08),
                      Goal(mode=Goal.WGS84), Goal(mode=Goal.WGS84, require_geographic_verification=True)):
             task = Task(None, 0., 120., "indoor", goal)
+            self.assertEqual(self.configured(task), NavigationServer.tolerances(task, approaching=True))
             for active in (True, False):
                 self.assertEqual(IndoorServer.tolerances(task, approaching=active),
                                  NavigationServer.tolerances(task, approaching=active))
