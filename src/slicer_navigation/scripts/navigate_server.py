@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import actionlib
 import rospy
+from rospy.numpy_msg import numpy_msg
 from actionlib_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
@@ -230,6 +231,7 @@ class NavigationServer:
         self.claim_relative = rospy.ServiceProxy("/ugv/internal/relative_motion_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)
         self.status = rospy.Publisher("/ugv/internal/navigation_status", UgvStatus, queue_size=1)
+        grid_type = numpy_msg(OccupancyGrid)
         self.subscribers = [
             rospy.Subscriber("/ugv/internal/base_status", UgvStatus, self.on_base, queue_size=1),
             rospy.Subscriber("/odometry/global", Odometry, self.on_pose, queue_size=1),
@@ -238,8 +240,10 @@ class NavigationServer:
             rospy.Subscriber("/ugv/internal/wheel_odom", Odometry, self.on_relative_wheel, queue_size=1),
             rospy.Subscriber("/livox/imu", Imu, self.on_relative_imu, queue_size=1),
             rospy.Subscriber("/scan", LaserScan, self.on_scan, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", OccupancyGrid, self.on_grid, queue_size=1),
-            rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", OccupancyGrid, self.on_local_grid, queue_size=1),
+            rospy.Subscriber(MOVE_BASE + "/global_costmap/costmap", grid_type, self.on_grid,
+                             queue_size=1, buff_size=4 * 1024 * 1024),
+            rospy.Subscriber(MOVE_BASE + "/local_costmap/costmap", grid_type, self.on_local_grid,
+                             queue_size=1, buff_size=4 * 1024 * 1024),
             rospy.Subscriber(MOVE_BASE + "/TebLocalPlannerROS/command", PlannerVelocity, self.on_velocity,
                              queue_size=1, tcp_nodelay=True),
         ]

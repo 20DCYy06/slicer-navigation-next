@@ -9,6 +9,7 @@ import time
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 import rospy
+from rospy.numpy_msg import numpy_msg
 from std_msgs.msg import Bool
 from tf.transformations import euler_from_quaternion
 import tf2_ros
@@ -45,7 +46,9 @@ class Guard:
         self.grid = None
         self.lio = None
         self.clock_stamp = None
-        self.grid_sub = rospy.Subscriber(rospy.get_param("~costmap_topic"), OccupancyGrid, self.costmap, queue_size=1)
+        self.grid_sub = rospy.Subscriber(
+            rospy.get_param("~costmap_topic"), numpy_msg(OccupancyGrid), self.costmap,
+            queue_size=1, buff_size=4 * 1024 * 1024)
         self.lio_sub = rospy.Subscriber(rospy.get_param("~lio_topic"), Odometry, self.odometry, queue_size=1)
 
     def sample_clock(self):
@@ -68,7 +71,9 @@ class Guard:
                 return
         except ValueError:
             return
-        grid = dict(origin=origin, width=info.width, height=info.height, resolution=info.resolution, data=message.data)
+        # Keep int8 signed (unknown = -1) and avoid NumPy scalar conversion in the sweep.
+        grid = dict(origin=origin, width=info.width, height=info.height,
+                    resolution=info.resolution, data=memoryview(message.data))
         with self.lock:
             received, now = self.sample_clock()
             if (age_valid(received, message.header.stamp, received, now, 1.5)
