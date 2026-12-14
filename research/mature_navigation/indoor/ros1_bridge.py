@@ -144,10 +144,21 @@ class IndoorServer(NavigationServer):
         pass  # Recovery is owned by Nav2; do not run the Noetic DWA reverse sequence.
 
     def retry_navigation(self, task, code, reason, base):
-        # A terminal Nav2 result has already consumed its behavior tree's retry budget.
-        if not task.motion_kind:
+        if task.motion_kind:
+            return super().retry_navigation(task, code, reason, base)
+        # Let Nav2 own path failures. After a sensor outage only, the public
+        # owner can use one ordinary startup window from a confirmed stop.
+        if (code != NavigateToPointResult.LOCALIZATION_UNAVAILABLE or reason != NAVIGATION_INPUT_ERROR
+                or task.goal.mode != NavigateToPointGoal.LOCAL_POSE or not task.move_sent or task.retries
+                or self.move_base.error or task.stop_call is None or task.control_epoch is None):
             return False
-        return super().retry_navigation(task, code, reason, base)
+        epoch = task.control_epoch
+        if not super().retry_navigation(task, code, reason, base):
+            return False
+        # A Hold or takeover during the wait invalidates this goal even if the
+        # operator releases control again before observations recover.
+        task.control_epoch = epoch
+        return True
 
 
 class Bridge:

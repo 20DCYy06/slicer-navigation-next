@@ -15,7 +15,7 @@ from slicer_interfaces.msg import NavigateToPointGoal as Goal, UgvStatus
 RESEARCH = Path(__file__).resolve().parents[1] / "research/mature_navigation"
 sys.path[:0] = [str(RESEARCH/'indoor'), str(RESEARCH)]
 from ros1_bridge import Bridge, IndoorServer, NavigationServer
-from navigate_server import Feedback, GoalOwnership, Result, Task
+from navigate_server import Feedback, GoalOwnership, Result, Task, NAVIGATION_INPUT_ERROR
 
 
 class GrowingMap(unittest.TestCase):
@@ -109,7 +109,7 @@ class InputGap(unittest.TestCase):
         s.begin_stop.assert_called_once()
 
 
-class BrakingAtGoal(unittest.TestCase):
+class StoppedLocalGoal(unittest.TestCase):
     def setUp(self):
         s = self.server = IndoorServer.__new__(IndoorServer)
         s.ownership, s.dispatch_lock = GoalOwnership(), Lock()
@@ -136,6 +136,33 @@ class BrakingAtGoal(unittest.TestCase):
         m.info.resolution, m.info.width, m.info.height = .05, 20, 20
         m.info.origin.position.x = m.info.origin.position.y = -.5
         m.data = [-1]*400
+
+    @patch.object(rospy.Time, 'now', return_value=rospy.Time(10))
+    @patch('navigate_server.monotonic', return_value=10.)
+    def test_lost_inputs_only_retry_the_same_active_local_task_once(self, *_):
+        s, t, b = self.server, self.task, self.server.base
+        t.stop_code, t.reason, t.settle_guard_reason = Result.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR, ''
+        t.move_sent = True
+        s.move_base.error = None
+        def retry():
+            return s.retry_navigation(t, Result.LOCALIZATION_UNAVAILABLE, NAVIGATION_INPUT_ERROR, b)
+        for obj, key, value in [(t, 'move_sent', False), (t.goal, 'mode', Goal.WGS84),
+                                (t, 'retries', 1), (b, 'control_epoch', 6), (b, 'stop_valid', False),
+                                (b, 'nav_goal_id', 'other'), (b, 'hold', True), (t, 'stop_call', None),
+                                (t, 'external_stop', True), (t, 'deadline', 10.1)]:
+            with self.subTest(key=key), patch.object(obj, key, value):
+                self.assertFalse(retry())
+        self.assertFalse(s.retry_navigation(t, Result.NO_PATH, 'Nav2 208', b))
+        self.assertFalse(s.retry_navigation(t, Result.LOCALIZATION_UNAVAILABLE, 'reference changed', b))
+        target = t.target
+        self.assertTrue(retry())
+        self.assertEqual((t.phase, t.control_epoch, t.retries), (Feedback.PLANNING, 5, 1))
+        self.assertFalse(t.move_sent or t.velocity_armed)
+        self.assertIs(t.target, target)
+        self.assertGreater(t.retry_at, 10.)
+        self.assertFalse(retry())
+        s.publish_motion_velocity.assert_not_called()
+        s.move_base.start.assert_not_called()
 
     def check(self, success):
         s, t = self.server, self.task
