@@ -37,6 +37,7 @@ from slicer_base.motion_guard import (GuardTrace, MotionLimits, c30d_body_veloci
 OBSERVED = '/ugv/research/observed'
 OBSERVED_ODOM = '/ugv/research/observed_odom'
 MAPPED = '/ugv/research/map'
+POSITION_SETTLE_MARGIN = .01  # metres
 LOCAL_COSTS = '/ugv/research/nav2/local_costmap'
 GLOBAL_COSTS = '/ugv/research/nav2/global_costmap'
 GridArray = numpy_msg(OccupancyGrid)
@@ -105,15 +106,16 @@ class IndoorServer(NavigationServer):
         if approaching and task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw:
             # Allow for a few mm of localization drift during the measured stop.
             # Initial and final checks still use the caller's full acceptance radius.
-            xy -= min(.01, .2 * xy)
+            xy -= min(POSITION_SETTLE_MARGIN, .2 * xy)
         return xy, yaw
 
     def controller_tolerances(self, task):
         xy, yaw = super().controller_tolerances(task)
         if task.goal.mode == NavigateToPointGoal.LOCAL_POSE and not task.requires_yaw:
-            # Nav2 stops relative to the last path pose. Reserve half the
-            # approach radius for its displacement from the requested point.
-            xy *= .5
+            # The public owner stops against the requested coordinates. The
+            # path can end almost a grid diagonal short, so use only the
+            # settling margin for Nav2's independent path-end check.
+            xy = min(xy, POSITION_SETTLE_MARGIN)
         return xy, yaw
 
     def align_start_heading(self, task, now, base):

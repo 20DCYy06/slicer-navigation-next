@@ -217,14 +217,16 @@ class Arrival(unittest.TestCase):
     def test_position_approach_leaves_room_for_stopped_pose(self):
         goal = Goal(mode=Goal.LOCAL_POSE, xy_tolerance_m=.08)
         task = Task(None, 0., 120., "indoor", goal)
-        # A lattice endpoint 27 mm short of the requested point must not
-        # consume the entire public arrival budget a second time.
+        # Native 5 cm lattice endpoints in the mock room missed the request
+        # by 26 and 59 mm, even with a nominal 40 mm planner tolerance.
         xy, yaw = self.configured(task)
-        self.assertLessEqual(.027 + xy, .07)
+        self.assertGreater(xy, 0.)
+        self.assertLessEqual(.059 + xy, .07)
         self.assertEqual(yaw, 3.15)
         self.assertAlmostEqual(IndoorServer.tolerances(task, approaching=True)[0], .07)
         self.assertEqual(IndoorServer.tolerances(task), (.08, 3.15))
         goal.xy_tolerance_m = .01
+        self.assertLessEqual(self.configured(Task(None, 0., 120., "indoor", goal))[0], .008)
         self.assertGreaterEqual(IndoorServer.tolerances(task, approaching=True)[0], .008)
         self.assertEqual(IndoorServer.tolerances(task)[0], .01)
 
