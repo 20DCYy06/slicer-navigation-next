@@ -15,3 +15,4 @@
 - B3 原始点、两侧障碍和 RPP 采样分别见 R/logs/{known_turn,arcspace,ttc-persistent,tts-persistent-points}.log。仅单侧方柱能绕开不能推广。未将新原语、转向阈值或 3 s 碰撞时窗投入现场。下一步用双侧场景和实测起步样本查跟踪偏差。
 - R/native/{two_sides,resume_turn}.py 用实际限速与取整。角度对照和分段仿真结果为负。R/fake/full-e4c541f 是原样隔离假底盘。视线共边离线有收益、原始点揭示风险，暂不入候选，接 R/{shadow_near,shadow_risk,deskew_shadow}.py 和 band.sh。
 - 20–30 cm 点直接接入与放宽共边遮挡都不保留。R/summary/raw-band.csv、independent-views.csv、R/logs/corrected-shadow.log。早于 B3 目标时可见 415 帧右前角点，需绕开。有些其它近点成因未明，不能代替车辆保护。
+- R/native/{same_goal,back_probe,back_rooms}.py 已核实 B3 从当前点重规划的差异，原生带倒车有首步但仿真未打通。R/logs/{stalled,rejoin-check,parked-rooms}.log。倒车仍未进入研究服务。
