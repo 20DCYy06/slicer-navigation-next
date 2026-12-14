@@ -8,3 +8,4 @@
 - 本轮先研究终止时制动与到达结果的次序，再核对 B3 拒动、路径与感知。分开处理 A1 规划、A2 失鲜和 A3 底盘反馈消失。未确认停稳绝不算成功。
 - 停稳结算候选只改报告，未上车。外部证据 R/replay/settle-{base,prior,final}.json、R/logs/timeline.log、R/fake/stop-v1*。后续先查 B3 车头跨格、A1 原生规划和短距回环。R/native/build/nav2_worker、研究版假底盘已编译。所有闭环使用隔离网络和设备。
 - R/field{,2}/history 和 paired 已按 30 s 分块。R/native/queries.py、R/causal/real_turn.py、R/native/corner.py 分别复现 A1 和短距规划、静止首步、合成转角。接着查 A1 原始回波、B3 视线和路径偏离、A2 观测失鲜恢复。候选 fedcb44 未部署。
+- 关键差异是现场两包 /scan_raw 下限 20 cm、量程 45 m，研究仓库和旧录包下限 5 cm、量程 20 m，近场 3D 补障始终 5 cm 起。R/plots/A1.png 和 R/{height,target,slice_replay}.py。只重放，未更改任何共享扫描。接着验证 A2 失鲜撤权后的一次本地任务恢复。
