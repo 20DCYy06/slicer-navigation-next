@@ -1,0 +1,72 @@
+{
+  "nofoot1-candidate-trace": {
+    "revision": "2b168d5e42ea3f5adb3d00e20006d0ca8f7585aa",
+    "wall_x": 0.9805,
+    "min_gap_m": 0.05758,
+    "commands": [
+      [
+        22.501,
+        0.305,
+        true
+      ],
+      [
+        23.601,
+        0.1258,
+        false
+      ],
+      [
+        25.821,
+        0.1258,
+        true
+      ],
+      [
+        26.181,
+        0.095,
+        false
+      ],
+      [
+        28.389,
+        0.095,
+        true
+      ],
+      [
+        28.641,
+        0.0785,
+        false
+      ],
+      [
+        30.861,
+        0.0774,
+        true
+      ],
+      [
+        31.061,
+        0.0675,
+        false
+      ],
+      [
+        32.201,
+        0.0675,
+        true
+      ],
+      [
+        32.363,
+        0.0576,
+        false
+      ]
+    ],
+    "first_contact_s": null,
+    "visibility_changes": [
+      {
+        "grid_stamp": 22.3733,
+        "received": 22.3892,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 22.2594
+      }
+    ],
+    "actions": null
+  }
+}

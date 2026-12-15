@@ -1,0 +1,145 @@
+{
+  "equivalent": 4400,
+  "cost": {
+    "0.025": {
+      "open": {
+        "median_ms": [
+          24.672,
+          7.865
+        ],
+        "p95_ms": [
+          25.223,
+          8.442
+        ],
+        "command": [
+          [
+            0.45,
+            0.02
+          ],
+          ""
+        ]
+      },
+      "corridor": {
+        "median_ms": [
+          24.465,
+          7.807
+        ],
+        "p95_ms": [
+          24.605,
+          7.899
+        ],
+        "command": [
+          [
+            0.45,
+            0.02
+          ],
+          ""
+        ]
+      },
+      "wall": {
+        "median_ms": [
+          3.16,
+          1.344
+        ],
+        "p95_ms": [
+          3.208,
+          1.411
+        ],
+        "command": [
+          [
+            0.0,
+            0.0
+          ],
+          "HARD_STOP d_free=0.263 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)"
+        ]
+      },
+      "inside": {
+        "median_ms": [
+          0.453,
+          0.473
+        ],
+        "p95_ms": [
+          0.471,
+          0.505
+        ],
+        "command": [
+          [
+            0.0,
+            0.0
+          ],
+          "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)"
+        ]
+      }
+    },
+    "0.05": {
+      "open": {
+        "median_ms": [
+          6.851,
+          4.382
+        ],
+        "p95_ms": [
+          6.961,
+          4.537
+        ],
+        "command": [
+          [
+            0.45,
+            0.02
+          ],
+          ""
+        ]
+      },
+      "corridor": {
+        "median_ms": [
+          6.838,
+          4.358
+        ],
+        "p95_ms": [
+          6.894,
+          4.425
+        ],
+        "command": [
+          [
+            0.45,
+            0.02
+          ],
+          ""
+        ]
+      },
+      "wall": {
+        "median_ms": [
+          1.223,
+          0.982
+        ],
+        "p95_ms": [
+          1.271,
+          1.031
+        ],
+        "command": [
+          [
+            0.0,
+            0.0
+          ],
+          "HARD_STOP d_free=0.263 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)"
+        ]
+      },
+      "inside": {
+        "median_ms": [
+          0.29,
+          0.32
+        ],
+        "p95_ms": [
+          0.308,
+          0.356
+        ],
+        "command": [
+          [
+            0.0,
+            0.0
+          ],
+          "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)"
+        ]
+      }
+    }
+  }
+}

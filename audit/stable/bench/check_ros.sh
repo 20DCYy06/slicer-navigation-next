@@ -17,7 +17,12 @@ rospack find slicer_navigation
 test "$(realpath "$(rospack find slicer_navigation)")" = "$install/share/slicer_navigation"
 mock=true
 if [ "${COAST:-0}" = 1 ];then mock=false;fi
-roslaunch -p 12130 slicer_bringup ugv.launch driver_mock:="$mock" hardware_enabled:=false gamepad_enabled:=false start_lio:=false start_perception:=false hardware_config:="$install/share/slicer_base/config/c30d_v110.yaml" motion_config:="$install/share/slicer_bringup/config/motion_c30d_v110_field.yaml" > "$out/launch.log" 2>&1 &
+geo=""
+if [[ "$1" == tests/check_geographic_ros.py ]];then
+  geo=/tmp/test-geographic.yaml
+  printf "antenna_baseline_m: 0.40\n" > "$geo"
+fi
+roslaunch -p 12130 slicer_bringup ugv.launch geographic_config:="$geo" driver_mock:="$mock" hardware_enabled:=false gamepad_enabled:=false start_lio:=false start_perception:=false hardware_config:="$install/share/slicer_base/config/c30d_v110.yaml" motion_config:="$install/share/slicer_bringup/config/motion_c30d_v110_field.yaml" > "$out/launch.log" 2>&1 &
 pid=$!
 finish() {
   if [ -n "${filter:-}" ]; then kill -INT "$filter" 2>/dev/null || true;fi

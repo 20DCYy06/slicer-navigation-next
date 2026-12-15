@@ -1,0 +1,1137 @@
+{
+  "01-empty": {
+    "frames": 117,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {
+      "front": {
+        "frames": 117,
+        "hit_scan": 0,
+        "hit_cell": {
+          "stock": 0,
+          "finite": 0,
+          "split": 0,
+          "nofoot": 0
+        }
+      },
+      "rear": {
+        "frames": 117,
+        "hit_scan": 0,
+        "hit_cell": {
+          "stock": 0,
+          "finite": 0,
+          "split": 0,
+          "nofoot": 0
+        }
+      },
+      "left": {
+        "frames": 117,
+        "hit_scan": 0,
+        "hit_cell": {
+          "stock": 0,
+          "finite": 0,
+          "split": 0,
+          "nofoot": 0
+        }
+      }
+    },
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "02-front-board": {
+    "frames": 1198,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {
+      "front early": {
+        "frames": 20,
+        "hit_scan": 9,
+        "hit_cell": {
+          "stock": 9,
+          "finite": 20,
+          "split": 20,
+          "nofoot": 9
+        }
+      },
+      "front hold": {
+        "frames": 128,
+        "hit_scan": 128,
+        "hit_cell": {
+          "stock": 128,
+          "finite": 128,
+          "split": 128,
+          "nofoot": 128
+        }
+      }
+    },
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "03-left-board": {
+    "frames": 938,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {
+      "left hold": {
+        "frames": 60,
+        "hit_scan": 60,
+        "hit_cell": {
+          "stock": 60,
+          "finite": 60,
+          "split": 60,
+          "nofoot": 60
+        }
+      }
+    },
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "04-rear-board": {
+    "frames": 782,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 21,
+        "segments": 18,
+        "longest_s": 0.1,
+        "first_s": 65.69
+      },
+      "nofoot": {
+        "frames": 21,
+        "segments": 18,
+        "longest_s": 0.1,
+        "first_s": 65.69
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {
+      "rear hold": {
+        "frames": 131,
+        "hit_scan": 121,
+        "hit_cell": {
+          "stock": 131,
+          "finite": 131,
+          "split": 131,
+          "nofoot": 131
+        }
+      }
+    },
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 21,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 21
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 21
+      },
+      "split": {
+        "current_cell": 21,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 21,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "05-board-removal": {
+    "frames": 1086,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 231,
+        "segments": 165,
+        "longest_s": 0.4,
+        "first_s": 0.44
+      },
+      "nofoot": {
+        "frames": 231,
+        "segments": 165,
+        "longest_s": 0.4,
+        "first_s": 0.44
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {
+      "rear before": {
+        "frames": 930,
+        "hit_scan": 837,
+        "hit_cell": {
+          "stock": 930,
+          "finite": 930,
+          "split": 930,
+          "nofoot": 930
+        }
+      },
+      "rear after": {
+        "frames": 136,
+        "hit_scan": 0,
+        "hit_cell": {
+          "stock": 0,
+          "finite": 0,
+          "split": 0,
+          "nofoot": 0
+        }
+      }
+    },
+    "attribution": {
+      "point_inside": 2,
+      "cell_including_point": 231,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 231
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 231
+      },
+      "split": {
+        "current_cell": 231,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 231,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "06-aisle": {
+    "frames": 118,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "20261213T080011.278717Z": {
+    "frames": 4739,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 25,
+        "segments": 21,
+        "longest_s": 0.2,
+        "first_s": 113.97
+      },
+      "nofoot": {
+        "frames": 23,
+        "segments": 20,
+        "longest_s": 0.2,
+        "first_s": 113.97
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 5,
+      "cell_including_point": 23,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 23
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 23
+      },
+      "split": {
+        "current_cell": 23,
+        "previous_only": 2,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 23,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "board": {
+    "frames": 298,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "empty": {
+    "frames": 299,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "indoor-dynamic": {
+    "frames": 1159,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "indoor-followup": {
+    "frames": 4187,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 16,
+        "segments": 4,
+        "longest_s": 0.9,
+        "first_s": 64.18
+      },
+      "nofoot": {
+        "frames": 4,
+        "segments": 4,
+        "longest_s": 0.0,
+        "first_s": 64.18
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 4,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 4
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 4
+      },
+      "split": {
+        "current_cell": 4,
+        "previous_only": 12,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 4,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "removed": {
+    "frames": 299,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  },
+  "unplugged": {
+    "frames": 299,
+    "body_occupied": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "body_unknown": {
+      "stock": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "finite": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "split": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      },
+      "nofoot": {
+        "frames": 0,
+        "segments": 0,
+        "longest_s": 0.0,
+        "first_s": null
+      }
+    },
+    "regions": {},
+    "attribution": {
+      "point_inside": 0,
+      "cell_including_point": 0,
+      "stock": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "finite": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "split": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      },
+      "nofoot": {
+        "current_cell": 0,
+        "previous_only": 0,
+        "current_missing": 0
+      }
+    }
+  }
+}

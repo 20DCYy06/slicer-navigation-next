@@ -1,0 +1,1073 @@
+{
+  "finePair-base-appear": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "finePair-base-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.06496,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.22352,
+      "current_hull": 0.22352,
+      "old_hull": 0.23346,
+      "distance": 3.99609,
+      "turn": 1.42325,
+      "elapsed": 14.62923,
+      "mean_speed": 0.27316,
+      "idle_start": 0.40342,
+      "idle_interior": 2.3003,
+      "dwell": 1.22691,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 53.13854,
+      "cmd_gap_max": 0.05586,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 388.41712,
+      "guard_ms95": 11.87312,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "finePair-base-appear",
+      "exposed": true,
+      "bumper_gap": 0.6668,
+      "approach_v": 0.4977,
+      "zero": 1.5037,
+      "zero_gap": 0.2263,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.0559,
+      "marked": 0.3247,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0271,
+      "lost": null,
+      "map_dt": 0.4
+    },
+    "missed_update_warnings": 0
+  },
+  "finePair-base-late": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "finePair-base-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.0195,
+      "yaw_error": null,
+      "success": false,
+      "contact": true,
+      "clearance": -0.19402,
+      "current_hull": -0.18835,
+      "old_hull": -0.18908,
+      "distance": 4.03621,
+      "turn": 1.40947,
+      "elapsed": 12.59228,
+      "mean_speed": 0.32053,
+      "idle_start": 0.53154,
+      "idle_interior": 0.0,
+      "dwell": 1.16055,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 11,
+      "cmd_ms95": 56.33783,
+      "cmd_gap_max": 0.08955,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 394.66333,
+      "guard_ms95": 12.82234,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "finePair-base-late",
+      "exposed": true,
+      "bumper_gap": 0.5322,
+      "approach_v": 0.5008,
+      "zero": 0.2339,
+      "zero_gap": 0.4125,
+      "resume": 1.4405,
+      "resume_gap": 0.0201,
+      "first_overlap": 1.7681,
+      "max_body_period": 0.0895,
+      "marked": 0.1908,
+      "missing": 1.3886,
+      "missing_gap": 0.0276,
+      "seen": 0.0181,
+      "lost": 0.7181,
+      "map_dt": 0.4
+    },
+    "missed_update_warnings": 0
+  },
+  "finePair-base-outage": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "finePair-base-outage",
+      "scene": "outage",
+      "code": 4,
+      "stopped": true,
+      "truth_error": 3.2,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 4.69895,
+      "current_hull": 4.70582,
+      "old_hull": 4.69895,
+      "distance": 0.0,
+      "turn": 1.51742,
+      "elapsed": 12.63666,
+      "mean_speed": 0.0,
+      "idle_start": 0.29323,
+      "idle_interior": 2.30013,
+      "dwell": 6.49346,
+      "pauses": 1,
+      "attempts_seen": 3,
+      "hard": 0,
+      "cmd_ms95": 51.7289,
+      "cmd_gap_max": 0.06055,
+      "peak_budget": 0.2112,
+      "grid_age_ms95": 384.85759,
+      "guard_ms95": 7.11607,
+      "reason": "Fresh localization, lidar scan and costmap are required"
+    },
+    "missed_update_warnings": 0
+  },
+  "finePair-candidate-appear": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "finePair-candidate-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.07778,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.19418,
+      "current_hull": 0.19418,
+      "old_hull": 0.20395,
+      "distance": 4.13923,
+      "turn": 2.38513,
+      "elapsed": 17.60852,
+      "mean_speed": 0.23507,
+      "idle_start": 0.48932,
+      "idle_interior": 2.547,
+      "dwell": 1.11968,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 11,
+      "cmd_ms95": 56.82583,
+      "cmd_gap_max": 0.08956,
+      "peak_budget": 0.53639,
+      "grid_age_ms95": 116.373,
+      "guard_ms95": 38.87252,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "finePair-candidate-appear",
+      "exposed": true,
+      "bumper_gap": 0.6533,
+      "approach_v": 0.4401,
+      "zero": 0.5571,
+      "zero_gap": 0.4015,
+      "resume": 1.0518,
+      "resume_gap": 0.2386,
+      "first_overlap": null,
+      "max_body_period": 0.0896,
+      "marked": 0.215,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0529,
+      "lost": null,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 1
+  },
+  "finePair-candidate-late": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "finePair-candidate-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.19377,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.17006,
+      "current_hull": 0.17006,
+      "old_hull": 0.18006,
+      "distance": 3.93911,
+      "turn": 1.19539,
+      "elapsed": 16.56458,
+      "mean_speed": 0.2378,
+      "idle_start": 0.4041,
+      "idle_interior": 2.74968,
+      "dwell": 1.11112,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 13,
+      "cmd_ms95": 57.82042,
+      "cmd_gap_max": 0.25382,
+      "peak_budget": 0.503,
+      "grid_age_ms95": 118.36219,
+      "guard_ms95": 33.05751,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "finePair-candidate-late",
+      "exposed": true,
+      "bumper_gap": 0.535,
+      "approach_v": 0.4563,
+      "zero": 0.2117,
+      "zero_gap": 0.4403,
+      "resume": 0.9585,
+      "resume_gap": 0.1941,
+      "first_overlap": null,
+      "max_body_period": 0.2538,
+      "marked": 0.1045,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0019,
+      "lost": 0.7983,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 2
+  },
+  "finePair-candidate-outage": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "finePair-candidate-outage",
+      "scene": "outage",
+      "code": 11,
+      "stopped": true,
+      "truth_error": 0.23909,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 1.7353,
+      "current_hull": 1.7353,
+      "old_hull": 1.74495,
+      "distance": 3.07114,
+      "turn": 3.53285,
+      "elapsed": 34.08085,
+      "mean_speed": 0.09011,
+      "idle_start": 0.20456,
+      "idle_interior": 13.3491,
+      "dwell": 7.07615,
+      "pauses": 2,
+      "attempts_seen": 3,
+      "hard": 0,
+      "cmd_ms95": 53.40743,
+      "cmd_gap_max": 0.06162,
+      "peak_budget": 0.51251,
+      "grid_age_ms95": 116.02993,
+      "guard_ms95": 34.55142,
+      "reason": "Navigate deadline exceeded"
+    },
+    "missed_update_warnings": 1
+  },
+  "coarsePair-candidate-appear": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "coarsePair-candidate-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.10629,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.24988,
+      "current_hull": 0.24988,
+      "old_hull": 0.25986,
+      "distance": 3.98687,
+      "turn": 1.40012,
+      "elapsed": 16.05816,
+      "mean_speed": 0.24828,
+      "idle_start": 0.32588,
+      "idle_interior": 2.25026,
+      "dwell": 1.13236,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 11,
+      "cmd_ms95": 53.91107,
+      "cmd_gap_max": 0.15957,
+      "peak_budget": 0.54016,
+      "grid_age_ms95": 92.68448,
+      "guard_ms95": 13.30049,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "coarsePair-candidate-appear",
+      "exposed": true,
+      "bumper_gap": 0.6591,
+      "approach_v": 0.4442,
+      "zero": 0.442,
+      "zero_gap": 0.4706,
+      "resume": 0.9938,
+      "resume_gap": 0.2876,
+      "first_overlap": null,
+      "max_body_period": 0.1596,
+      "marked": 0.2532,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0936,
+      "lost": null,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 2
+  },
+  "coarsePair-candidate-late": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "coarsePair-candidate-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.11998,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.13332,
+      "current_hull": 0.13332,
+      "old_hull": 0.14332,
+      "distance": 3.96752,
+      "turn": 1.22999,
+      "elapsed": 15.37389,
+      "mean_speed": 0.25807,
+      "idle_start": 0.34766,
+      "idle_interior": 2.35091,
+      "dwell": 1.17646,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 14,
+      "cmd_ms95": 53.17678,
+      "cmd_gap_max": 0.05549,
+      "peak_budget": 0.52429,
+      "grid_age_ms95": 101.50943,
+      "guard_ms95": 13.39805,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "coarsePair-candidate-late",
+      "exposed": true,
+      "bumper_gap": 0.5338,
+      "approach_v": 0.4488,
+      "zero": 0.218,
+      "zero_gap": 0.4354,
+      "resume": 1.0679,
+      "resume_gap": 0.1643,
+      "first_overlap": null,
+      "max_body_period": 0.0555,
+      "marked": 0.1852,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0686,
+      "lost": 0.7691,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 0
+  },
+  "coarsePair-candidate-outage": {
+    "revision": "419b251944b8a18deab2a9814a36442330c50164",
+    "score": {
+      "label": "coarsePair-candidate-outage",
+      "scene": "outage",
+      "code": 11,
+      "stopped": true,
+      "truth_error": 1.32258,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 2.15262,
+      "current_hull": 2.15623,
+      "old_hull": 2.15262,
+      "distance": 3.26913,
+      "turn": 6.5942,
+      "elapsed": 34.09232,
+      "mean_speed": 0.09589,
+      "idle_start": 0.2124,
+      "idle_interior": 12.64917,
+      "dwell": 5.27973,
+      "pauses": 2,
+      "attempts_seen": 3,
+      "hard": 0,
+      "cmd_ms95": 52.30236,
+      "cmd_gap_max": 0.18105,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 103.96373,
+      "guard_ms95": 12.80381,
+      "reason": "Navigate deadline exceeded"
+    },
+    "missed_update_warnings": 0
+  },
+  "fastBox-base-loss": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "fastBox-base-loss",
+      "scene": "loss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.09579,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 3.86678,
+      "current_hull": 3.86678,
+      "old_hull": 3.87456,
+      "distance": 3.95503,
+      "turn": 1.19871,
+      "elapsed": 21.01009,
+      "mean_speed": 0.18824,
+      "idle_start": 0.4167,
+      "idle_interior": 8.25029,
+      "dwell": 1.14314,
+      "pauses": 1,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 52.96135,
+      "cmd_gap_max": 0.06498,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 394.19674,
+      "guard_ms95": 10.10744,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "dropout": {
+      "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.1031,
+      "simulated": 0.0958,
+      "elapsed": 21.0101,
+      "last_nonzero_during_dropout": 0.3423,
+      "estimated": {
+        "start": {
+          "t": 3.5465,
+          "xy_delta": 0.0016,
+          "yaw_delta_deg": 0.0,
+          "w": 0.0
+        },
+        "before_return": {
+          "t": 13.2545,
+          "xy_delta": 0.0093,
+          "yaw_delta_deg": -0.0007,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 14.1095,
+          "xy_delta": 0.0018,
+          "yaw_delta_deg": -0.2253,
+          "w": -0.167
+        },
+        "result": {
+          "t": 21.0603,
+          "xy_delta": 0.0065,
+          "yaw_delta_deg": 0.0332,
+          "w": 0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 3.5465,
+          "xy_delta": 0.0071,
+          "yaw_delta_deg": 0.0,
+          "w": 0.0
+        },
+        "before_return": {
+          "t": 13.2545,
+          "xy_delta": 0.0132,
+          "yaw_delta_deg": -0.0007,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 14.1095,
+          "xy_delta": 0.0071,
+          "yaw_delta_deg": -0.8044,
+          "w": -0.0533
+        },
+        "result": {
+          "t": 21.0603,
+          "xy_delta": 0.0024,
+          "yaw_delta_deg": -0.2075,
+          "w": 0.0473
+        }
+      }
+    },
+    "missed_update_warnings": 0
+  },
+  "fastBox-base-outage": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "fastBox-base-outage",
+      "scene": "outage",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.86596,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 1.73526,
+      "current_hull": 1.73526,
+      "old_hull": 1.7402,
+      "distance": 3.28347,
+      "turn": 3.09188,
+      "elapsed": 24.52512,
+      "mean_speed": 0.13388,
+      "idle_start": 0.3179,
+      "idle_interior": 10.70094,
+      "dwell": 1.10761,
+      "pauses": 2,
+      "attempts_seen": 3,
+      "hard": 0,
+      "cmd_ms95": 52.70866,
+      "cmd_gap_max": 0.06668,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 397.81933,
+      "guard_ms95": 13.88981,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "dropout": {
+      "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.0557,
+      "simulated": 0.866,
+      "elapsed": 24.5251,
+      "last_nonzero_during_dropout": 0.3655,
+      "estimated": {
+        "start": {
+          "t": 8.0215,
+          "xy_delta": 0.0033,
+          "yaw_delta_deg": 0.4978,
+          "w": 0.1253
+        },
+        "before_return": {
+          "t": 17.7401,
+          "xy_delta": 0.06,
+          "yaw_delta_deg": -64.6204,
+          "w": 0.1253
+        },
+        "after_return": {
+          "t": 18.5955,
+          "xy_delta": 0.0212,
+          "yaw_delta_deg": -30.552,
+          "w": -0.1699
+        },
+        "result": {
+          "t": 24.5329,
+          "xy_delta": 0.9216,
+          "yaw_delta_deg": -29.9963,
+          "w": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 8.0215,
+          "xy_delta": 0.0038,
+          "yaw_delta_deg": 1.543,
+          "w": -0.0005
+        },
+        "before_return": {
+          "t": 17.7401,
+          "xy_delta": 0.0723,
+          "yaw_delta_deg": 6.4888,
+          "w": -0.0005
+        },
+        "after_return": {
+          "t": 18.5955,
+          "xy_delta": 0.0058,
+          "yaw_delta_deg": -1.2285,
+          "w": -0.0371
+        },
+        "result": {
+          "t": 24.5329,
+          "xy_delta": 0.0044,
+          "yaw_delta_deg": 0.2546,
+          "w": -0.0335
+        }
+      }
+    },
+    "missed_update_warnings": 0
+  },
+  "fastBox-base-turnloss": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "fastBox-base-turnloss",
+      "scene": "turnloss",
+      "code": 7,
+      "stopped": true,
+      "truth_error": 2.2,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 4.69895,
+      "current_hull": 4.70582,
+      "old_hull": 4.69895,
+      "distance": 0.0,
+      "turn": 1.23045,
+      "elapsed": 14.68684,
+      "mean_speed": 0.0,
+      "idle_start": 0.17596,
+      "idle_interior": 10.45042,
+      "dwell": 1.161,
+      "pauses": 1,
+      "attempts_seen": 3,
+      "hard": 4,
+      "cmd_ms95": 50.96269,
+      "cmd_gap_max": 0.06643,
+      "peak_budget": 0.2112,
+      "grid_age_ms95": 376.76547,
+      "guard_ms95": 7.00618,
+      "reason": "Stopped outside initial heading tolerance"
+    },
+    "dropout": {
+      "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+      "code": 7,
+      "stopped": true,
+      "reported": 2.2,
+      "simulated": 2.2,
+      "elapsed": 14.6868,
+      "last_nonzero_during_dropout": 0.3693,
+      "estimated": {
+        "start": {
+          "t": 1.7575,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.6263,
+          "w": 0.6
+        },
+        "before_return": {
+          "t": 11.5168,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 41.2366,
+          "w": 0.6
+        },
+        "after_return": {
+          "t": 12.3719,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -152.32,
+          "w": 0.0
+        },
+        "result": {
+          "t": 14.7353,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -152.338,
+          "w": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 1.7575,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.7113,
+          "w": 0.5211
+        },
+        "before_return": {
+          "t": 11.5168,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 85.4249,
+          "w": 0.5211
+        },
+        "after_return": {
+          "t": 12.3719,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -0.731,
+          "w": 0.0989
+        },
+        "result": {
+          "t": 14.7353,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.1019,
+          "w": -0.0216
+        }
+      }
+    },
+    "missed_update_warnings": 0
+  },
+  "fastBox-candidate-appear": {
+    "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+    "score": {
+      "label": "fastBox-candidate-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.06599,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.21907,
+      "current_hull": 0.21907,
+      "old_hull": 0.22856,
+      "distance": 3.97445,
+      "turn": 1.31882,
+      "elapsed": 15.35008,
+      "mean_speed": 0.25892,
+      "idle_start": 0.36598,
+      "idle_interior": 2.05063,
+      "dwell": 1.18418,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 55.90348,
+      "cmd_gap_max": 0.06696,
+      "peak_budget": 0.51649,
+      "grid_age_ms95": 106.75273,
+      "guard_ms95": 15.17813,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "fastBox-candidate-appear",
+      "exposed": true,
+      "bumper_gap": 0.6847,
+      "approach_v": 0.4494,
+      "zero": 1.956,
+      "zero_gap": 0.2193,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.067,
+      "marked": 0.1607,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0686,
+      "lost": null,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 0
+  },
+  "fastBox-candidate-late": {
+    "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+    "score": {
+      "label": "fastBox-candidate-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.09017,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.10132,
+      "current_hull": 0.10132,
+      "old_hull": 0.11132,
+      "distance": 3.99699,
+      "turn": 1.18028,
+      "elapsed": 15.89006,
+      "mean_speed": 0.25154,
+      "idle_start": 0.32893,
+      "idle_interior": 2.15016,
+      "dwell": 1.21137,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 11,
+      "cmd_ms95": 55.84276,
+      "cmd_gap_max": 0.14017,
+      "peak_budget": 0.52968,
+      "grid_age_ms95": 108.72827,
+      "guard_ms95": 16.36993,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "fastBox-candidate-late",
+      "exposed": true,
+      "bumper_gap": 0.535,
+      "approach_v": 0.4436,
+      "zero": 0.224,
+      "zero_gap": 0.4341,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.1402,
+      "marked": 0.1883,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0765,
+      "lost": 0.7764,
+      "map_dt": 0.1
+    },
+    "missed_update_warnings": 1
+  },
+  "fastBox-candidate-loss": {
+    "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+    "score": {
+      "label": "fastBox-candidate-loss",
+      "scene": "loss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.24394,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 3.87664,
+      "current_hull": 3.87664,
+      "old_hull": 3.88551,
+      "distance": 3.96639,
+      "turn": 1.27989,
+      "elapsed": 21.50387,
+      "mean_speed": 0.18445,
+      "idle_start": 0.46173,
+      "idle_interior": 8.34988,
+      "dwell": 1.0925,
+      "pauses": 1,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 53.78098,
+      "cmd_gap_max": 0.1444,
+      "peak_budget": 0.52728,
+      "grid_age_ms95": 116.89506,
+      "guard_ms95": 16.41956,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "dropout": {
+      "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.1346,
+      "simulated": 0.2439,
+      "elapsed": 21.5039,
+      "last_nonzero_during_dropout": 0.4008,
+      "estimated": {
+        "start": {
+          "t": 3.5241,
+          "xy_delta": 0.0021,
+          "yaw_delta_deg": -0.0063,
+          "w": 0.009
+        },
+        "before_return": {
+          "t": 13.2369,
+          "xy_delta": 0.0027,
+          "yaw_delta_deg": -5.4269,
+          "w": 0.009
+        },
+        "after_return": {
+          "t": 14.0919,
+          "xy_delta": 0.0076,
+          "yaw_delta_deg": -3.2981,
+          "w": -0.1534
+        },
+        "result": {
+          "t": 21.5172,
+          "xy_delta": 0.117,
+          "yaw_delta_deg": -3.0297,
+          "w": 0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 3.5241,
+          "xy_delta": 0.0015,
+          "yaw_delta_deg": 0.0422,
+          "w": 0.0018
+        },
+        "before_return": {
+          "t": 13.2369,
+          "xy_delta": 0.003,
+          "yaw_delta_deg": -1.3671,
+          "w": 0.0018
+        },
+        "after_return": {
+          "t": 14.0919,
+          "xy_delta": 0.0061,
+          "yaw_delta_deg": -0.9743,
+          "w": -0.0354
+        },
+        "result": {
+          "t": 21.5172,
+          "xy_delta": 0.0042,
+          "yaw_delta_deg": -0.4218,
+          "w": 0.0555
+        }
+      }
+    },
+    "missed_update_warnings": 1
+  },
+  "fastBox-candidate-outage": {
+    "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+    "score": {
+      "label": "fastBox-candidate-outage",
+      "scene": "outage",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 1.50317,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 2.31135,
+      "current_hull": 2.31135,
+      "old_hull": 2.32133,
+      "distance": 3.17149,
+      "turn": 4.53532,
+      "elapsed": 26.8959,
+      "mean_speed": 0.11792,
+      "idle_start": 0.24744,
+      "idle_interior": 11.04968,
+      "dwell": 1.14803,
+      "pauses": 2,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 53.40838,
+      "cmd_gap_max": 0.16431,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 127.2127,
+      "guard_ms95": 14.713,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "dropout": {
+      "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.0979,
+      "simulated": 1.5032,
+      "elapsed": 26.8959,
+      "last_nonzero_during_dropout": 0.3795,
+      "estimated": {
+        "start": {
+          "t": 8.0153,
+          "xy_delta": 0.0156,
+          "yaw_delta_deg": 0.7822,
+          "w": -0.1534
+        },
+        "before_return": {
+          "t": 17.772,
+          "xy_delta": 0.147,
+          "yaw_delta_deg": 85.3697,
+          "w": -0.1534
+        },
+        "after_return": {
+          "t": 18.6277,
+          "xy_delta": 0.0922,
+          "yaw_delta_deg": 42.7426,
+          "w": -0.0
+        },
+        "result": {
+          "t": 26.9025,
+          "xy_delta": 1.4054,
+          "yaw_delta_deg": 42.8089,
+          "w": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 8.0153,
+          "xy_delta": 0.0057,
+          "yaw_delta_deg": -0.1793,
+          "w": -0.045
+        },
+        "before_return": {
+          "t": 17.772,
+          "xy_delta": 0.0516,
+          "yaw_delta_deg": 23.8165,
+          "w": -0.045
+        },
+        "after_return": {
+          "t": 18.6277,
+          "xy_delta": 0.0001,
+          "yaw_delta_deg": -0.0061,
+          "w": 0.0017
+        },
+        "result": {
+          "t": 26.9025,
+          "xy_delta": 0.0036,
+          "yaw_delta_deg": 0.4231,
+          "w": -0.0555
+        }
+      }
+    },
+    "missed_update_warnings": 6
+  },
+  "fastBox-candidate-turnloss": {
+    "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+    "score": {
+      "label": "fastBox-candidate-turnloss",
+      "scene": "turnloss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 4.13997,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 2.99273,
+      "current_hull": 2.99273,
+      "old_hull": 3.00225,
+      "distance": 2.10794,
+      "turn": 4.37194,
+      "elapsed": 25.38319,
+      "mean_speed": 0.08304,
+      "idle_start": 0.21211,
+      "idle_interior": 11.69975,
+      "dwell": 1.12067,
+      "pauses": 2,
+      "attempts_seen": 3,
+      "hard": 5,
+      "cmd_ms95": 52.47617,
+      "cmd_gap_max": 0.05746,
+      "peak_budget": 0.54587,
+      "grid_age_ms95": 107.39357,
+      "guard_ms95": 13.99414,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "dropout": {
+      "revision": "7c06be03e85faccf8da5b1cf68fdcc6dfbf52a98",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.1431,
+      "simulated": 4.14,
+      "elapsed": 25.3832,
+      "last_nonzero_during_dropout": 0.379,
+      "estimated": {
+        "start": {
+          "t": 1.7665,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.7947,
+          "w": 0.6
+        },
+        "before_return": {
+          "t": 11.4905,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 43.554,
+          "w": 0.6
+        },
+        "after_return": {
+          "t": 12.3461,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -151.2945,
+          "w": 0.0
+        },
+        "result": {
+          "t": 25.4318,
+          "xy_delta": 4.0695,
+          "yaw_delta_deg": -151.4089,
+          "w": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 1.7665,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.725,
+          "w": 0.5207
+        },
+        "before_return": {
+          "t": 11.4905,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 87.6754,
+          "w": 0.5207
+        },
+        "after_return": {
+          "t": 12.3461,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -0.4656,
+          "w": 0.0986
+        },
+        "result": {
+          "t": 25.4318,
+          "xy_delta": 0.0027,
+          "yaw_delta_deg": 0.1558,
+          "w": -0.033
+        }
+      }
+    },
+    "missed_update_warnings": 0
+  }
+}

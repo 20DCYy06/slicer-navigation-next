@@ -20,6 +20,9 @@ SCENES={
  'open':((5.,0.),[]),
  'diagonal':((3.,1.8),[]),
  'left':((0.,1.6),[]),
+ 'outage':((0.,3.2),[]),
+ 'loss':((4.,0.),[]),
+ 'turnloss':((0.,2.2),[]),
  'right':((0.,-1.6),[]),
  'behind':((-2.2,-.6),[]),
  'short':((.68,.07),[]),
@@ -75,6 +78,8 @@ class World(Plant):
  def __init__(self,name):
   self.delayed=os.getenv('COAST')=='1'
   self.scene=name;self.start=math.inf;self.appear=None;self.poses=[];self.ticks=0
+  self.outage=float(os.getenv('TEST_DROP_SEC','9.88')) if name in ('outage','loss','turnloss') else 0.
+  self.cut={'outage':8.,'turnloss':1.75,'loss':3.5}.get(name,math.inf)
   self.returns=[]
   self.raw=rospy.Publisher('/scan_raw',LaserScan,queue_size=1)
   super().__init__(publish_gyro=True)
@@ -96,7 +101,16 @@ class World(Plant):
     if self.pending is None:self.pending=m
     else:send(self.pending);self.pending=None
    self.lio.publish=lower_rate
+  if self.outage:
+   emit=self.lio.publish
+   def drop_odom(m):
+    if self.missing(m.header.stamp.to_sec()-self.start):
+     self.pending=None
+    else:emit(m)
+   self.lio.publish=drop_odom
   if self.delayed:self.sensed=rospy.Subscriber('/ugv/internal/driver_status',UgvStatus,self.measured,queue_size=1,tcp_nodelay=True)
+ def missing(self,e):
+  return self.cut<=e<self.cut+self.outage
  def tick(self,event):
   super().tick(event)
   with self.lock:pose=self.x,self.y,self.yaw
@@ -107,7 +121,7 @@ class World(Plant):
    self.appear=stamp-self.start+(now.to_sec()-stamp)*(1.5-x)/(pose[0]-x)
   self.poses.append((now.to_sec(),*pose));self.ticks+=1
   if self.ticks%2:return
-  if self.scene=='gap' and 3.0<=e<3.9:return
+  if self.missing(e) or (self.scene=='gap' and 3.0<=e<3.9):return
   t,x,y,a=self.poses[-2]
   msg=LaserScan(angle_min=-math.pi,angle_max=math.pi,angle_increment=math.tau/720,range_min=.05,range_max=45.,scan_time=.1)
   msg.header.stamp=rospy.Time.from_sec(t);msg.header.frame_id='base_link'
@@ -129,9 +143,12 @@ def main(name):
   a=m.data.reshape(m.info.height,m.info.width)
   f={'appear':2.30,'late':2.15,'board':1.92}[name]
   x=int((f-pos.x)/m.info.resolution);y=int((0.-pos.y)/m.info.resolution)
-  area=a[y-17:y+17,x-2:x+3]
+  stride=round(.05/m.info.resolution)
+  half=17*stride
+  area=a[y-half:y+half,x-2*stride:x+2*stride+1]
+  center=area[half-4*stride:half+4*stride]
   maps.append((m.header.stamp.to_sec(),rospy.Time.now().to_sec(),pos.x,pos.y,
-               (area==100).sum(),(area[13:21]==100).sum(),(area[13:21]<0).sum(),
+               (area==100).sum(),(center==100).sum(),(center<0).sum(),
                *(area.max(axis=1).tolist())))
  def plan(m):
   plans.append((rospy.Time.now().to_sec(),m.header.stamp.to_sec(),m.header.frame_id,[(q.pose.position.x,q.pose.position.y) for q in m.poses]))
@@ -142,7 +159,14 @@ def main(name):
  def read(dst):
   def add(m):dst.append((m.header.stamp.to_sec(),m.twist.linear.x,m.twist.angular.z))
   return add
- nav=[];lio=[];relative=[]
+ nav=[];lio=[];relative=[];estimated=[];continuous=[]
+ def estimate(dst):
+  def add(m):
+   p=m.pose.pose.position
+   q=m.pose.pose.orientation
+   w=m.twist.twist
+   dst.append((m.header.stamp.to_sec(),rospy.Time.now().to_sec(),p.x,p.y,math.atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.z**2+q.y**2)),w.linear.x,w.linear.y,w.angular.z))
+  return add
  def yaw(dst):
   def add(m):
    q=m.pose.pose.orientation
@@ -156,6 +180,9 @@ def main(name):
   rospy.Subscriber('/ugv/internal/body_velocity',TwistStamped,read(body)),
   rospy.Subscriber('/ugv/internal/move_base/TebLocalPlannerROS/command',PlannerVelocity,read(planner)),
   rospy.Subscriber('/ugv/internal/guard_debug',DiagnosticArray,g)]
+ if p.outage:
+  subs.extend([rospy.Subscriber('/odometry/global',Odometry,estimate(estimated),queue_size=5),
+               rospy.Subscriber('/odom',Odometry,estimate(continuous),queue_size=5)])
  if name in ('appear','late','board'):
   subs.append(rospy.Subscriber('/ugv/internal/move_base/local_costmap/costmap',numpy_msg(OccupancyGrid),local,queue_size=1,buff_size=4*1024**2))
  c=actionlib.ActionClient('/ugv/navigate',NavigateToPointAction)
@@ -180,13 +207,13 @@ def main(name):
   wait_for(done,43)
   end=rospy.Time.now().to_sec()
   result=h.get_result();time.sleep(.9)
-  summary=dict(scene=name,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
+  summary=dict(scene=name,cut_s=p.cut if p.outage else None,drop_s=p.outage,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
   print(json.dumps(summary,ensure_ascii=False),flush=True)
   summary.update(profile={k:v for k,v in os.environ.items() if k.startswith('TEST_')})
   (out/'trial.json').write_text(json.dumps(summary,indent=2))
  finally:
   p.stop()
   (out/'plans.json').write_text(json.dumps(plans))
-  for key,rows in [('nav',nav),('lio_yaw',lio),('relative_yaw',relative),('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
+  for key,rows in [('estimated',estimated),('continuous',continuous),('nav',nav),('lio_yaw',lio),('relative_yaw',relative),('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
    with (out/(key+'.csv')).open('w') as f:csv.writer(f).writerows(rows)
 if __name__=='__main__':main(sys.argv[1])
