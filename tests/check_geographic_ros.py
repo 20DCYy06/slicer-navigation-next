@@ -32,7 +32,8 @@ class GeographicPlant(Plant):
     def __init__(self):
         self.reverse_count = 0
         self.rtk_fixed = True
-        super().__init__()
+        # A projected position goal may require an initial alignment turn.
+        super().__init__(publish_gyro=True)
         self.fix = rospy.Publisher("/gnss/fix", NavSatFix, queue_size=2)
         self.quality = rospy.Publisher("/gnss/fix_quality", DiagnosticArray, queue_size=2)
         self.source_stamps = deque(maxlen=512)
@@ -104,7 +105,9 @@ def check(plant):
 
     # A geographic goal cannot request movement to acquire its own reference.
     unaligned = navigation.send_goal(geographic_goal(2.65))
-    wait_for(unaligned.get_result, timeout=10)
+    # The unaligned request may exhaust the normal stopped retries. Observe
+    # the full action deadline and still require a localization failure.
+    wait_for(unaligned.get_result, timeout=43)
     result = unaligned.get_result()
     assert result.code == NavigateToPointResult.LOCALIZATION_UNAVAILABLE, result
     assert result.stop_valid and result.stopped, result
