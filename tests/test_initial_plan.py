@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import sys
+from threading import RLock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -51,6 +52,37 @@ class InitialPlanTest(unittest.TestCase):
             self.server.drive(self.task, 1., self.base)
             if self.server.begin_stop.called or self.server.move_base.start.called:
                 break
+
+    def test_navigation_turn_follows_lio_not_integrated_gyro_drift(self):
+        s, task = self.server, self.task
+        s.task, s.relative_task = task, None
+        s.dispatch_lock, s.admitted_goal = RLock(), task.owner
+        s.odom = s.relative_odom = None
+        s.motion_limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1.)
+        s.relative_inputs_fresh = Mock(return_value=True)
+        s.drive_start_turn = Mock(return_value=False)
+        s.start_turn_rate = .6
+        s.stop_timeout = 3.
+        s.move_base.plan.return_value = GetPlanResponse(Plan(poses=[
+            map_pose(.25, .25, 0.), map_pose(.25, 1., 0.)]))
+
+        def sample(stamp, yaw):
+            msg = Odometry(child_frame_id="base_link")
+            msg.header.frame_id = "odom"
+            msg.header.stamp = rospy.Time.from_sec(stamp)
+            msg.pose.pose = map_pose(0., 0., yaw).pose
+            return msg
+
+        s.on_lio(sample(99.7, .5))
+        s.on_relative_odom(sample(99.7, -.5))
+        s.align_start_heading(task, 1., self.base)
+        self.assertIsNotNone(task.start_turn)
+        s.on_relative_odom(sample(99.8, -.494))
+        self.assertEqual(task.start_turn.turned, 0.)
+        s.on_lio(sample(99.8, .55))
+        self.assertAlmostEqual(task.start_turn.turned, .05)
+        s.on_lio(sample(99.9, 1.5))
+        self.assertIn("jumped", task.motion_issue)
 
     def test_retry_dispatches_reachable_point_but_verifies_original(self):
         s = self.server

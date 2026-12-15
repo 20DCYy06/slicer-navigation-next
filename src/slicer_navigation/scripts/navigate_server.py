@@ -299,8 +299,11 @@ class NavigationServer:
             if msg.header.frame_id == "odom" and msg.child_frame_id == "base_link":
                 self.lio_stamp = msg.header.stamp
             task = self.task
-            if task is not None and not task.motion_kind and isinstance(task.controller, BaseGo):
-                self.observe_relative(task, previous, self.odom)
+            if task is not None and not task.motion_kind:
+                if task.start_turn is not None:
+                    self.observe_relative(task, previous, self.odom, task.start_turn)
+                elif isinstance(task.controller, BaseGo):
+                    self.observe_relative(task, previous, self.odom)
 
     def on_relative_odom(self, msg):
         with self.dispatch_lock:
@@ -308,8 +311,6 @@ class NavigationServer:
             self.relative_odom = self.odometry_sample(msg)
             if self.relative_task is not None:
                 self.observe_relative(self.relative_task, previous, self.relative_odom)
-            elif self.task is not None and self.task.start_turn is not None:
-                self.observe_relative(self.task, previous, self.relative_odom, self.task.start_turn)
 
     def on_relative_imu(self, msg):
         gyro = msg.angular_velocity
@@ -863,7 +864,9 @@ class NavigationServer:
             with self.dispatch_lock:
                 if self.admitted_goal != task.owner:
                     return False
-                sample = self.relative_odom
+                # Navigation already requires LIO. Use its continuous yaw delta
+                # so stationary gyro bias cannot count as progress through a turn.
+                sample = self.odom
                 if sample is not None and fresh(sample[0].stamp, .5) and self.relative_inputs_fresh():
                     header, relative_pose = sample
                     task.start_turn = OpenLoopTurn(header.stamp.to_sec(), relative_pose, delta, self.motion_limits,
@@ -872,7 +875,7 @@ class NavigationServer:
                     task.motion_stamp = header.stamp
                     task.start_turn_deadline = now + abs(delta) / task.start_turn.rate + self.stop_timeout + 2.
             if task.start_turn is None:
-                task.reason = "Waiting for fresh MID360 IMU and wheel odometry before initial alignment"
+                task.reason = "Waiting for fresh LIO, MID360 IMU and wheel odometry before initial alignment"
                 if self.planning_ready_expired(task, now):
                     self.begin_stop(task, Result.LOCALIZATION_UNAVAILABLE, task.reason)
                 return False
@@ -895,7 +898,7 @@ class NavigationServer:
                 code = Result.LOCALIZATION_UNAVAILABLE if stale else Result.NO_PATH
                 issue = code, base.reason
             elif task.motion_issue or not fresh(task.motion_stamp, .5) or not self.relative_inputs_fresh():
-                issue = Result.LOCALIZATION_UNAVAILABLE, task.motion_issue or "Initial turn lost fresh MID360 IMU or odometry"
+                issue = Result.LOCALIZATION_UNAVAILABLE, task.motion_issue or "Initial turn lost fresh LIO, MID360 IMU or wheel odometry"
             else:
                 rate = task.start_turn.command()
                 self.publish_motion_velocity(task.authority_id, 0., rate)
