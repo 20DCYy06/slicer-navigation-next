@@ -1,0 +1,8 @@
+# 断流和补帧分开验证
+
+使用车上 Noetic robot_localization 2.7.7 和相同时间戳。原始五包由上层 collect.py 与 ekf_data.py 分别导出车体反馈、LIO、轮速和 map 轨迹。时间轴按各包起点归零。两段最长的历史记录未建立地理对齐，见 alignment.log。12 月 13 日 08:00:11 的原车版本是 e03043b，不能把它的任务表现当作 394c859。
+
+1. [原生滤波库](velocity_replay.cpp)和 [compare.py](compare.py) 以测量时序比较 vₓ、全轮速、实测 MCU 转速与 vᵧ 约束、仅 MCU 转速、全 MCU 五组。只用新鲜的 LIO 做差分，不重现补发。五份 2026*.json 的 healthy 按 5 s 不重叠窗口记录位移差中位与 P95（m）、绝对转角差中位与 P95（°）。参考是同段 LIO 相对变换。总共 276 段。08:00:11 的 54 段静态起转样本中轮速积分与 LIO 转角比中位 1.60，车体角速度积分为 1.00。采用后者与弱侧速约束后，正常行驶 82 段位移差 P95 从 1.85 cm 增至 2.27 cm，转角从 0.83° 增至 0.98°。保留这项代价。
+2. [成对 ROS 重放](matched.launch)每次从长延迟前 6 s 启动两个真实 EKF。按录包接收时间发送轮速、首次出现的 MCU tick 和 LIO 运动增量，使用安装后的 driver_node、lio_projector 消息构造，保留消息时间戳和原有 LIO 差分中点。仅用已抵达的数据。输出采用平移与航向相对变化消除起始坐标差，不接 GNSS、控制器或底盘。结果见 [gaps.json](gaps.json)。measurement 为自身相对位移长度、相对航向、相对 LIO 的平移差模长及带符号航向差，用 m 与 °。窗口从上次 LIO 采样前 0.1 s 至恢复新鲜接收后 0.5 s。catch_up 按接收顺序记录补发期相邻输出最大间隔、最大消息年龄、最大平移跳变和角度跳变。LIO 是事后参照，实际轨迹没有独立真值。
+3. 组名 recorded 使用原始接收顺序与 2.5 s 历史。stock 为 394c859，candidate 为 d3d0654。字段 recorded 是历史原车 map。recent 和 within 仅在回放入口将超龄的全局速度增量分别排除在 0.5 和 2.0 s 之外，原始轨迹保留。long 只把两套历史改到 15 s。所有组除这两项因素外共用输入。原始补发延迟可达 12.3 s。按[上游处理](https://github.com/cra-ros-pkg/robot_localization/blob/2.7.7/src/ros_filter.cpp#L2944-L2985)，回滚历史不足时滤波器会退至当前最旧的状态，仍然会融合超出历史的旧观测。第二和第三段复现该告警。第一段补发时轮速已为零，补发后候选相邻 map 估计跳动 43 cm。
+4. 复跑用 R/stable/localization，R/stable/logs/offline-tools.json 中 ekfBuild 后运行 LD_LIBRARY_PATH=/opt/ros/noetic/lib python3 compare.py；在私有网络、无真实设备的命名空间内使用 causalRun 分组执行 ros_compare.py，每个原生窗口单独启动主节点。可绑定 base-long.yaml 与 candidate-long.yaml。已有 result.json 则跳过。最后 python3 delivery.py 汇总。禁在车载 ROS Master 重放。这里均为旧数据输入，无车载 FAST-LIO 在线负载。

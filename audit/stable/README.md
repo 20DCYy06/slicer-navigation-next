@@ -49,3 +49,9 @@ R/stable/bench 保存各次运行，目录名按批次、安装、场景排列�
 - [隔离闭环](wall-and-drops.json)。finePair、coarsePair 在 419b251 上分别绑定 fine-memory、memory，均绑定 track，限速 0.45，制动估值 0.30。fastBox 仅候选绑定 fine-memory 和 track 并用 7c06be0。均采用相同的偏置与滞后条件。正式基线未覆盖安装配置。两块横板的最小间隙依次为 finePair 17.0、19.4 cm，coarsePair 13.3、25.0 cm，fastBox 10.1、21.9 cm，正式 late 仍穿过模拟板。finePair 和 coarsePair 在制动尚未结束时出现短时给速，fastBox 这一次未见，不能证明消除。保持这个反例，假底盘对非零目标的减速度可能过于乐观。细图 Guard P95 从 33/39 降至 16/15 ms，仍有更新超期。本组不能证明任务整体更快。
 - 模拟丢弃 9.88 s 的 /Odometry 和扫描，分别于发点后 1.75 s 原地转向、8 s 转后直行或 3.5 s 直达时开始。与历史晚到且可能补帧不同。fastBox 候选三场均报成功并停稳，实际误差 4.140、1.503、0.244 m，均超过 0.20 m。正式基线第一场转角失败，第二场报成功但差 0.866 m，第三场成功差 0.096 m。转中失观两版最终全局航向偏约 152°，局部 odom 偏差不足 0.2°。原地转向的候选在停后仍按原 0.6 rad/s 外推，观测恢复后 map 航向未纠回。见各份 dropout.json，time 是相对任务，记录以模拟真值为准。
 - 安装的 robot_localization 2.7.7 局部滤波融合 /lio/odom 绝对位姿，全局滤波仅接收 /lio/global_motion 相对运动、轮速纵向和可用 GNSS 修正。投影器不在超过 250 ms 的断点上做差分。上游[超时语义](https://github.com/cra-ros-pkg/robot_localization/blob/2.7.7/doc/state_estimation_nodes.rst#L27-L30)与[航向预测](https://github.com/cra-ros-pkg/robot_localization/blob/2.7.7/src/ekf.cpp#L243)说明，超时不会清零转速。先核实实测车体角速度能否约束惯性外推，不改 FAST-LIO。
+
+### 断流和补发，11:45
+
+- 仅候选 d3d0654 通过现有底盘驱动的新增内部 TwistWithCovarianceStamped 发布新鲜实测转速，两个原生 EKF 只取横向弱约束与角速度。轮速 vₓ、正常 GNSS 修正、FAST-LIO、控制权、停车观测和外部接口不变。52 项签名相同，269 项单测通过。bodyApi 在 fine-memory 和 track 覆盖下通过原双天线、单天线和 BT 动作假底盘测试。
+- [缺帧闭环](body-drop.json)。与 fastBox 相同的偏置和延迟模型，bodyPair 三次停后恢复，真值最终偏差 7.0、4.6、3.5 cm。wheelIdeal 使用模拟的无滑移轮速，转后直行超时，且不适用于有滑移的实车。模型中车体角速度直接反映模拟运动，仍属乐观条件。
+- [真实接收时序](localization/README.md)。原版回放补发的三段位移差 47、74、35 cm，航向差 2.46、28.67、22.55°。单独 d3d0654 只将航向差降至 0.38、0.15、3.40°，位移差仍 46、52、41 cm。两种候选处理均有代价。15 s 原生历史三段差距均在 1 cm 内，第三段 map 输出间隔达到 181 ms。保留 2.5 s 历史并限制输入年龄至 2 s 后，三段差距分别为 5.45、3.17、1.05 cm，最大方向差 2.52°。单独限制输入会有 52° 反例。三段参考均为补齐的 LIO，禁止据此推断真实车体绝对误差。

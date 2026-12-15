@@ -1,4 +1,4 @@
-"""Recover wheel twist, published map poses and available external fixes from each original bag once."""
+"""Recover wheel twist and published map poses from each original bag once."""
 from pathlib import Path
 import numpy as np
 import rosbag,math
