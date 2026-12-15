@@ -77,7 +77,10 @@ class OpenLoopTurn(_RelativeMotion):
         super().__init__(stamp, pose, limits)
         self.angle = angle
         self.tolerance = tolerance
-        self.rate = min(rate, limits.max_angular_rps)
+        # For a short turn the acceleration and deceleration ramps alone
+        # cover peak_rate**2 / angular_acceleration radians.
+        peak_rate = math.sqrt(abs(angle) * limits.angular_acceleration_rps2)
+        self.rate = min(rate, limits.max_angular_rps, peak_rate)
         self.direction = math.copysign(1., angle)
         self.turned = 0.
         self.speed = 0.
@@ -90,14 +93,15 @@ class OpenLoopTurn(_RelativeMotion):
     def aligned(self):
         return self.valid and abs(self.angle - self.turned) <= self.tolerance
 
-    def command(self):
+    def command(self, sample_age=0.):
         if not self.valid:
             self.stopping = True
         elif not self.stopping:
-            # Allow for the angular slew limit between the zero request and rest.
+            # A delayed pose already understates progress. Predict only for
+            # braking, never for the measured alignment check.
             forward_speed = max(0., self.direction * self.speed)
             brake_angle = forward_speed ** 2 / (2. * self.limits.angular_acceleration_rps2)
-            remaining = self.direction * (self.angle - self.turned)
+            remaining = self.direction * (self.angle - self.turned) - forward_speed * sample_age
             self.stopping = remaining <= max(self.tolerance / 2., brake_angle)
         return 0. if self.stopping else self.direction * self.rate
 

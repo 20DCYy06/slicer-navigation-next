@@ -44,3 +44,18 @@ class NavigationStartHeadingTest(unittest.TestCase):
         self.assertFalse(turn.aligned())
         turn.observe(1.90, (0., 0., .41))
         self.assertTrue(turn.aligned())
+
+    def test_age_advances_braking_but_never_confirms_an_unmeasured_turn(self):
+        for direction in (1., -1.):
+            turn = OpenLoopTurn(1., (0., 0., 0.), .36 * direction, self.limits,
+                                rate=.60, tolerance=.10)
+            turn.observe(1.2, (0., 0., .12 * direction))
+            self.assertEqual(turn.command(), .6 * direction)
+            self.assertEqual(turn.command(sample_age=.12), 0.)
+            self.assertFalse(turn.aligned())
+            self.assertAlmostEqual(turn.turned, .12 * direction)
+
+    def test_short_correction_leaves_angle_to_brake(self):
+        turn = OpenLoopTurn(1., (0., 0., 0.), -.20, self.limits,
+                            rate=.60, tolerance=math.radians(10))
+        self.assertAlmostEqual(turn.command(), -math.sqrt(.20))

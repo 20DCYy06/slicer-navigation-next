@@ -900,7 +900,7 @@ class NavigationServer:
             elif task.motion_issue or not fresh(task.motion_stamp, .5) or not self.relative_inputs_fresh():
                 issue = Result.LOCALIZATION_UNAVAILABLE, task.motion_issue or "Initial turn lost fresh LIO, MID360 IMU or wheel odometry"
             else:
-                rate = task.start_turn.command()
+                rate = task.start_turn.command(sample_age=(rospy.Time.now() - task.motion_stamp).to_sec())
                 self.publish_motion_velocity(task.authority_id, 0., rate)
                 task.phase = Feedback.PREPARING
                 task.reason = "Turning to the first path segment"

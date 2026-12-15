@@ -58,7 +58,7 @@ class InitialPlanTest(unittest.TestCase):
         s.task, s.relative_task = task, None
         s.dispatch_lock, s.admitted_goal = RLock(), task.owner
         s.odom = s.relative_odom = None
-        s.motion_limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1.)
+        s.motion_limits = SimpleNamespace(max_linear_mps=.55, max_angular_rps=1., angular_acceleration_rps2=1.)
         s.relative_inputs_fresh = Mock(return_value=True)
         s.drive_start_turn = Mock(return_value=False)
         s.start_turn_rate = .6
