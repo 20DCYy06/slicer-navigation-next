@@ -27,6 +27,21 @@ class C30DStartupTest(unittest.TestCase):
         with patch.multiple("driver_node.rospy", Publisher=Mock(), Subscriber=Mock(), Service=Mock()):
             self.driver = BaseDriver(config, motion, mock=False)
 
+    def test_only_stamped_body_samples_feed_the_navigation_filters(self):
+        driver = self.driver
+        driver.measured_pub = Mock()
+        driver.update_velocity(1., rospy.Time(), 0., 0., (0,) * 4)
+        driver.publish_odom(rospy.Time(2), (0., 0., 0., .15, 1.1))
+        driver.measured_pub.publish.assert_not_called()
+        driver.update_velocity(2., rospy.Time(2), .15, .6, (150,) * 4)
+        driver.measured_pub.publish.assert_called_once()
+        measured = driver.measured_pub.publish.call_args.args[0]
+        self.assertEqual((measured.header.stamp, measured.header.frame_id), (rospy.Time(2), 'base_link'))
+        self.assertEqual(measured.twist.twist.angular.z, .6)
+        self.assertEqual(measured.twist.twist.linear.y, 0.)
+        self.assertGreater(measured.twist.covariance[7], 0.)
+        self.assertGreater(measured.twist.covariance[35], 0.)
+
     def test_missing_device_publishes_offline_until_reconnected(self):
         connected = Mock()
         attempts = []

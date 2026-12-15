@@ -9,7 +9,7 @@ import sys
 import time
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
-from geometry_msgs.msg import TwistStamped
+from geometry_msgs.msg import TwistStamped, TwistWithCovarianceStamped
 from nav_msgs.msg import Odometry
 import rospkg
 import rospy
@@ -86,6 +86,7 @@ class BaseDriver:
                                      motion["stop_window_s"], config["body_feedback_timeout_s"])
         self.status_pub = rospy.Publisher(DRIVER_STATUS, UgvStatus, queue_size=1)
         self.odom_pub = rospy.Publisher(WHEEL_ODOM, Odometry, queue_size=2)
+        self.measured_pub = rospy.Publisher("/ugv/internal/measured_twist", TwistWithCovarianceStamped, queue_size=2)
         self.feedback_pub = rospy.Publisher("/ugv/internal/mcu_feedback", DiagnosticArray, queue_size=2)
         self.sub = rospy.Subscriber(BODY_OUTPUT, TwistStamped, self.command, queue_size=1, tcp_nodelay=True)
         self.servo = rospy.Service("/ugv/actuators/servo", Servo, self.servo_request)
@@ -146,6 +147,17 @@ class BaseDriver:
         self.latest_velocity.twist.angular.z = angular
         self.velocity_received = now
         self.still.update(now, stamp.to_sec(), linear, angular, tuple(speed * .001 for speed in wheel_mm_s))
+        # Publish once per new MCU body sample. Wheel yaw includes skid and
+        # the velocity command does not establish how the vehicle moved.
+        if isfinite(linear) and isfinite(angular):
+            measured = TwistWithCovarianceStamped(header=self.latest_velocity.header)
+            measured.twist.twist = self.latest_velocity.twist
+            # Same weak prior as wheel odometry, including nonholonomic vy.
+            for i in (0, 7, 35):
+                measured.twist.covariance[i] = .1
+            for i in (14, 21, 28):
+                measured.twist.covariance[i] = 1e6
+            self.measured_pub.publish(measured)
 
     def publish_odom(self, stamp, pose_twist):
         x, y, yaw, linear, angular = pose_twist
