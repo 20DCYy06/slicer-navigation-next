@@ -72,6 +72,21 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(planners["GlobalPlanner"]["cost_factor"], 1.)
         self.assertGreater(global_radius, local_radius)
 
+    def test_local_no_returns_cannot_erase_measured_obstacles(self):
+        nav = ROOT / "src/slicer_navigation/config"
+        local = yaml.safe_load((nav / "costmaps.yaml").read_text())["local_costmap"]
+        layers = [plugin["name"] for plugin in local["plugins"]]
+        self.assertIn("visibility", layers)
+        self.assertLess(layers.index("visibility"), layers.index("obstacle_layer"))
+        self.assertTrue(local["track_unknown_space"])
+        visible, measured = local["visibility"]["scan"], local["obstacle_layer"]
+        self.assertFalse(visible["marking"])
+        self.assertEqual(measured["combination_method"], 1)  # maximum
+        self.assertFalse(measured["footprint_clearing_enabled"])
+        self.assertFalse(measured["scan"]["inf_is_valid"])
+        self.assertTrue(measured["scan"]["marking"] and measured["scan"]["clearing"])
+        self.assertEqual(visible["topic"], measured["scan"]["topic"])
+
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)
