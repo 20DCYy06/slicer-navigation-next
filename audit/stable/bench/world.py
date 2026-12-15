@@ -1,0 +1,166 @@
+"""Exercise installed ROS1 nodes through an isolated mock chassis. SI coordinates."""
+import csv,json,os,math,time,sys,threading
+from pathlib import Path
+import numpy as np
+import actionlib,rospy
+from sensor_msgs.msg import LaserScan
+from nav_msgs.msg import Path as RosPath, OccupancyGrid
+from rospy.numpy_msg import numpy_msg
+from diagnostic_msgs.msg import DiagnosticArray
+from slicer_interfaces.msg import NavigateToPointAction, UgvStatus
+from slicer_interfaces.srv import Control
+from slicer_navigation.msg import PlannerVelocity
+from check_local_ros import Plant, goal, wait_for
+from geometry_msgs.msg import TwistStamped
+
+out=Path(os.environ['ST_RESULT']) if __name__=='__main__' else None
+# Rectangles. No obstacle locations are sent to navigation.
+wall=lambda y: (.45,y-.035,3.25,y+.035)
+SCENES={
+ 'open':((5.,0.),[]),
+ 'diagonal':((3.,1.8),[]),
+ 'left':((0.,1.6),[]),
+ 'right':((0.,-1.6),[]),
+ 'behind':((-2.2,-.6),[]),
+ 'short':((.68,.07),[]),
+ 'across':((4.,0.),[(1.65,-.60,1.74,.45)]),
+ 'aisle':((3.8,0.),[wall(-.46),wall(.46)]),
+ 'offset':((3.8,.16),[wall(-.30),wall(.62)]),
+ 'board':((3.4,0.),[]),
+ 'gap':((3.6,0.),[]),
+ 'blocked':((3.6,0.),[(1.8,-5.,1.9,5.)]),
+ 'appear':((4.,0.),[]),
+ 'late':((4.,0.),[]),
+ 'kink':((4.8,.3),[(1.4,-2.,1.5,.25),(3.5,-.12,3.6,2.)]),
+ 'side':((3.1,-1.2),[(.85,-1.8,.96,-.25),(1.95,.3,2.9,.42)]),
+ 'corner':((3.2,1.55),[(1.55,.45,3.7,.55),(1.55,-2,1.65,.45)]),
+ 'wallend':((2.20,.03),[(2.25,-1.,2.34,1.2)]),
+ 'heading':((1.35,.55,1.25),[]),
+}
+ROOM=[(-6,-5,-5.9,5),(8,-5,8.1,5),(-6,4.95,8,5),(-6,-5,8,-4.95)]
+def scene(name,elapsed,appear=None):
+ boxes=SCENES[name][1]
+ if name=='board' and 3.3<=elapsed<6.0:boxes=[(1.92,-.7,2.,.7)]
+ if appear is not None and appear<=elapsed<appear+3.5:
+  face={'appear':2.3,'late':2.15}[name]
+  boxes=[(face,-.8,face+.08,.8)]
+ return boxes+ROOM
+
+def ranges(pose,boxes):
+ # Raycast at laser origin, bin wrt base_link like cloud_to_scan.
+ x,y,a=pose
+ ox,oy=x+.06*math.cos(a),y+.06*math.sin(a)
+ angles=BEAMS+a
+ ix,iy=1./np.cos(angles),1./np.sin(angles)
+ r=np.full(len(ix),np.inf)
+ for xmin,ymin,xmax,ymax in boxes:
+  u,v=(xmin-ox)*ix,(xmax-ox)*ix
+  w,z=(ymin-oy)*iy,(ymax-oy)*iy
+  d=np.maximum(np.minimum(u,v),np.minimum(w,z))
+  reach=np.minimum(np.maximum(u,v),np.maximum(w,z))
+  np.minimum(r,d,out=r,where=(d>=0)&(reach>=d))
+ # Synthetic fixed rear occlusion, with no artificial returns for missing rays.
+ good=(r>=.30)&(r<45)&(abs(BEAMS)<math.radians(151))
+ xx,yy=.06+r[good]*np.cos(BEAMS[good]),r[good]*np.sin(BEAMS[good])
+ rg=np.full(720,np.inf)
+ np.minimum.at(rg,((np.arctan2(yy,xx)+math.pi)*720/math.tau).astype(int)%720,np.hypot(xx,yy))
+ return rg.tolist()
+BEAMS=np.linspace(-math.pi,math.pi,2880,endpoint=False)+math.pi/2880
+
+class World(Plant):
+ def on_velocity(self,msg):
+  if not self.delayed:super().on_velocity(msg)
+ def measured(self,msg):
+  if msg.velocity_valid:super().on_velocity(msg.velocity)
+ def __init__(self,name):
+  self.delayed=os.getenv('COAST')=='1'
+  self.scene=name;self.start=math.inf;self.appear=None;self.poses=[];self.ticks=0
+  self.returns=[]
+  self.raw=rospy.Publisher('/scan_raw',LaserScan,queue_size=1)
+  super().__init__(publish_gyro=True)
+  self.publish_scan=False
+  self.scan.unregister()
+  if self.delayed:self.sensed=rospy.Subscriber('/ugv/internal/driver_status',UgvStatus,self.measured,queue_size=1,tcp_nodelay=True)
+ def tick(self,event):
+  super().tick(event)
+  with self.lock:pose=self.x,self.y,self.yaw
+  now=rospy.Time.now()
+  e=now.to_sec()-self.start
+  if self.scene in ('appear','late') and self.appear is None and e>=0 and pose[0]>=1.50:
+   stamp,x,_,_=self.poses[-1]
+   self.appear=stamp-self.start+(now.to_sec()-stamp)*(1.5-x)/(pose[0]-x)
+  self.poses.append((now.to_sec(),*pose));self.ticks+=1
+  if self.ticks%2:return
+  if self.scene=='gap' and 3.0<=e<3.9:return
+  t,x,y,a=self.poses[-2]
+  msg=LaserScan(angle_min=-math.pi,angle_max=math.pi,angle_increment=math.tau/720,range_min=.05,range_max=45.,scan_time=.1)
+  msg.header.stamp=rospy.Time.from_sec(t);msg.header.frame_id='base_link'
+  msg.ranges=ranges((x,y,a),scene(self.scene,t-self.start,self.appear))
+  self.raw.publish(msg)
+  if self.scene in ('appear','late','board'):
+   center=np.array(msg.ranges[347:374])
+   self.returns.append((t,rospy.Time.now().to_sec(),x,y,a,np.isfinite(center).sum(),np.min(center)))
+
+def main(name):
+ assert os.environ['ROS_MASTER_URI']=='http://127.0.0.1:12130'
+ assert not Path('/dev/c30d').exists() and not Path('/dev/input').exists()
+ rospy.init_node('installed_teb_bench',argv=[sys.argv[0],'/scan:=/unconnected_plant_scan'])
+ assert rospy.get_param('/slicer_base_driver/mock') is True
+ p=World(name);maps=[];plans=[];status=[];body=[];planner=[];guard=[];base=[]
+ def local(m):
+  # Observer only. Record complete cross-sections in odom near the synthetic panel.
+  pos=m.info.origin.position
+  a=m.data.reshape(m.info.height,m.info.width)
+  f={'appear':2.30,'late':2.15,'board':1.92}[name]
+  x=int((f-pos.x)/m.info.resolution);y=int((0.-pos.y)/m.info.resolution)
+  area=a[y-17:y+17,x-2:x+3]
+  maps.append((m.header.stamp.to_sec(),rospy.Time.now().to_sec(),pos.x,pos.y,
+               (area==100).sum(),(area[13:21]==100).sum(),(area[13:21]<0).sum(),
+               *(area.max(axis=1).tolist())))
+ def plan(m):
+  plans.append((rospy.Time.now().to_sec(),m.header.stamp.to_sec(),m.header.frame_id,[(q.pose.position.x,q.pose.position.y) for q in m.poses]))
+ def g(m):
+  for s in m.status:
+   a={v.key:v.value for v in s.values}
+   guard.append([m.header.stamp.to_sec(),s.message]+[a.get(k,'')for k in ('trigger','costmap_stamp_s','requested_v_mps','requested_w_radps','output_v_mps','output_w_radps','elapsed_ms')])
+ def read(dst):
+  def add(m):dst.append((m.header.stamp.to_sec(),m.twist.linear.x,m.twist.angular.z))
+  return add
+ subs=[rospy.Subscriber('/ugv/internal/move_base/GlobalPlanner/plan',RosPath,plan,queue_size=1),
+  rospy.Subscriber('/ugv/status',UgvStatus,status.append),rospy.Subscriber('/ugv/internal/base_status',UgvStatus,base.append),
+  rospy.Subscriber('/ugv/internal/body_velocity',TwistStamped,read(body)),
+  rospy.Subscriber('/ugv/internal/move_base/TebLocalPlannerROS/command',PlannerVelocity,read(planner)),
+  rospy.Subscriber('/ugv/internal/guard_debug',DiagnosticArray,g)]
+ if name in ('appear','late','board'):
+  subs.append(rospy.Subscriber('/ugv/internal/move_base/local_costmap/costmap',numpy_msg(OccupancyGrid),local,queue_size=1,buff_size=4*1024**2))
+ c=actionlib.ActionClient('/ugv/navigate',NavigateToPointAction)
+ try:
+  assert c.wait_for_server(rospy.Duration(20))
+  wait_for(lambda: status and status[-1].pose_valid and status[-1].stopped and len(guard)>5,15)
+  wait_for(lambda:rospy.get_param('/ugv/internal/move_base/GlobalPlanner/lethal_cost',None) is not None,15)
+  time.sleep(1.3)
+  from subprocess import check_output
+  for key in ('motion','internal/move_base'):
+   (out/(key.split('/')[-1]+'-ready.yaml')).write_bytes(check_output(['rosparam','get','/ugv/'+key]))
+  assert rospy.ServiceProxy('/ugv/control/release',Control)().accepted
+  wait_for(lambda: not status[-1].hold);assert p.motion_count==0
+  target=SCENES[name][0]; req=goal(*target[:2]);req.timeout=rospy.Duration(34)
+  if len(target)==3:
+   req.has_yaw=True;req.local_target.pose.orientation.w=math.cos(target[2]/2);req.local_target.pose.orientation.z=math.sin(target[2]/2);req.yaw_tolerance_rad=.2
+  p.start=rospy.Time.now().to_sec()
+  h=c.send_goal(req)
+  def done():
+   if Path(os.environ['A'],'STOP').exists():h.cancel();raise InterruptedError('study paused')
+   return h.get_result()
+  wait_for(done,43)
+  end=rospy.Time.now().to_sec()
+  result=h.get_result();time.sleep(.9)
+  summary=dict(scene=name,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
+  print(json.dumps(summary,ensure_ascii=False),flush=True)
+  (out/'trial.json').write_text(json.dumps(summary,indent=2))
+ finally:
+  p.stop()
+  (out/'plans.json').write_text(json.dumps(plans))
+  for key,rows in [('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
+   with (out/(key+'.csv')).open('w') as f:csv.writer(f).writerows(rows)
+if __name__=='__main__':main(sys.argv[1])

@@ -1,6 +1,6 @@
-# 12 月 14 日 · 两场室内实车后的离线研究
+# 12 月 15 日 · 正式版本对照与长期离线研究
 
-**12 月 13 日现场授权已结束。** 不接管服务、恢复目标、发送运动指令、改正式 current、合并或推送。重启后先只读核对 boot、正式版本和服务、任务、控制权、急停、Hold 与有效停稳。09:45 新 boot 7d7d6ea2 正式服务自启，current 394c859。反馈在线、有效停稳，来源 zero，Hold 和急停均未置位，无目标。仅恢复离线。
+**12 月 13 日现场授权已结束。** 不接管服务、恢复目标、发送运动指令、改正式 current、合并或推送。重启后先只读核对 boot、正式版本和服务、任务、控制权、急停、Hold 与有效停稳。12 月 15 日 boot 420f62e2，仅 Jetson 上电且不在现场网段。正式 current 与 pin 均为 394c859，ROS Master 自连接失败。没有停稳或 Hold 的实时证据。保留现场配置与服务不动。
 
 - 本地独立仓库 `~/workspace/slicer-navigation-next/build/worktrees/autonomy-20261214`，分支 `research/indoor-evidence-1214`，无远端。现场 89dc7cd 及其记录在 `reference/indoor-1213`，上一轮离线 bd75b45 在 `reference/offline-1213`。同名本地分支也保留在主仓库中供 VS Code 查看。仅快进此分支，保留队友工作区及旧研究分支。
 - 研究目录 R 为 `~/workspace/data/slicer-autonomy-20261214`。先看 R/README.md、R/summary/tasks.json 和[研究日志末尾](research/mature_navigation/RESEARCH_LOG.md)。两段录于 12 月 13 日，第二段在旧的 1211 父目录。原包与分块齐备，不重提取。R/lab_env.sh 供离线读包。只在独立设备和网络命名空间中运行闭环，示例见 R/logs/isolated-bench-example.txt。
@@ -12,4 +12,5 @@
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
 - CR 在 stable-1214 工作树，research/stable-navigation-1214。394c859 全量基线和 d66e364 NumPy 候选均已独立编译。R/stable/baseline 存正式参数和逐文件核对依据，R/stable/observed 保存实车提取。R/stable/bench/array1-* 为首轮滑行模型对比。高速度停车余量待复核，禁止从模拟推断提速已通过。
 - 上游 ARM64 Rolling 已完成入边复现、独立测试、补丁和[英文草稿与证据](audit/nav2-incoming/README.md)，未发布。R/upstream/work 保存原、修动态库与全部输出。35 项相关回归通过，仍存在格角穿越，保留原安全反例。
-- R/stable/bench 的 array2-* 交换次序并纳入行驶中出现的挡板、通道、静障和短暂失观。按 finished 续跑。对比局部图实际更新频率、停车距离及误停，优先验证可执行任务，再定候选。接口清单在 R/stable/baseline/interfaces-*.json。
+- [稳定线对照与复跑](audit/stable/README.md)。array2、repeat、fresh、finite、split 已归档。动态横板存在到达却发生几何接触的反例。候选 583bd5d 已干净构建，先续跑 turn 左右后方目标。随后比较观测分层与制动预留，勿把更新频率、上限或模型中毫米级净距单独当作实车改善。只在隔离内试配置。
+- R/upstream/r1215 保留 5845a96 的 Smac 模块与仅套测试的源码，继续原生 Rolling 红绿验证，保留早期 work 证据。
