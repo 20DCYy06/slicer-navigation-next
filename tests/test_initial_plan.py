@@ -53,6 +53,20 @@ class InitialPlanTest(unittest.TestCase):
             if self.server.begin_stop.called or self.server.move_base.start.called:
                 break
 
+    def test_forward_departure_uses_teb_only_after_measured_stop(self):
+        s, task = self.server, self.task
+        s.dispatch_lock, s.admitted_goal = RLock(), task.owner
+        s.odom = None
+        s.move_base.plan.return_value = GetPlanResponse(Plan(poses=[
+            map_pose(.25, .25, 0.), map_pose(.65, .53, 0.), task.target]))
+        self.base.stopped = False
+        self.assertFalse(s.align_start_heading(task, 1., self.base))
+        s.move_base.plan.assert_not_called()
+        self.base.stopped = True
+        self.assertTrue(s.align_start_heading(task, 1., self.base))
+        self.assertIsNone(task.start_turn)
+        self.assertTrue(task.start_heading_done)
+
     def test_navigation_turn_follows_lio_not_integrated_gyro_drift(self):
         s, task = self.server, self.task
         s.task, s.relative_task = task, None

@@ -858,7 +858,9 @@ class NavigationServer:
                 self.begin_stop(task, Result.NO_PATH, reason)
                 return False
             delta = math.remainder(tangent - yaw_of(pose.pose.pose.orientation), math.tau)
-            if abs(delta) <= self.start_heading_tolerance:
+            # TEB can steer onto a forward-dominant path while moving.
+            # Larger departures still need a separately measured turn.
+            if abs(delta) <= math.pi / 4:
                 task.start_heading_done = True
                 return True
             with self.dispatch_lock:
