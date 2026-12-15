@@ -24,6 +24,7 @@ class VelocityMux:
         self.slots = {}
         self.last_stamp = {}
         self.clock_stamp = None
+        self.braking_since = None
 
     def _invalidate(self, now, stamp):
         self.epoch += 1
@@ -38,6 +39,7 @@ class VelocityMux:
         if rolled_back:
             self.online = False
             self.last_stamp.clear()
+            self.braking_since = None
             self._invalidate(now, stamp)
         return rolled_back
 
@@ -95,6 +97,15 @@ class VelocityMux:
             self.since, self.since_stamp = now, stamp
         return True, "navigation authority accepted"
 
+    def brake_navigation(self, stamp):
+        self.slots.pop("nav", None)
+        self.braking_since = stamp
+
+    def confirm_stop(self, stamp):
+        if self.braking_since is not None and stamp > self.braking_since:
+            self.last_stamp["nav"] = max(stamp, self.last_stamp.get("nav", 0))
+            self.braking_since = None
+
     def command(self, source, velocity, received, now, stamp, ros_now, goal_id=""):
         if not self.online or self.estop or received < self.since:
             return False
@@ -103,7 +114,7 @@ class VelocityMux:
                 return False
         elif self.held or self.manual:
             return False
-        if source == "nav" and (not goal_id or goal_id != self.goal_id):
+        if source == "nav" and (not goal_id or goal_id != self.goal_id or self.braking_since is not None):
             return False
 
         age = ros_now - stamp

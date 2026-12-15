@@ -346,6 +346,11 @@ class MuxNode:
                 status.velocity_valid = measurement_fresh and data.velocity_valid
                 status.stop_valid = measurement_fresh and data.stop_valid
                 status.stopped = status.stop_valid and data.stopped
+            # Keep the goal active. A zero command is not a measured stop.
+            if same_owner and selected_source == "nav" and reason.startswith("HARD_STOP"):
+                self.policy.brake_navigation(stamp.to_sec())
+            if status.stopped:
+                self.policy.confirm_stop(status.velocity.header.stamp.to_sec())
             if self.policy.estop:
                 status.reason = "emergency stop is latched"
             elif not self.policy.online:
@@ -354,6 +359,8 @@ class MuxNode:
                 status.reason = "manual takeover held"
             elif self.policy.held:
                 status.reason = "autonomous and mission motion held"
+            elif source == "zero" and self.policy.braking_since is not None:
+                status.reason = reason or "waiting for measured stop after Guard brake"
             else:
                 status.reason = reason or ("awaiting a fresh command" if source == "zero" else "")
             self.status_pub.publish(status)

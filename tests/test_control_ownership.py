@@ -19,6 +19,27 @@ def online_mux():
 
 
 class ControlOwnership(unittest.TestCase):
+    def test_nav_brakes_to_feedback_then_waits_for_a_new_command(self):
+        mux = online_mux()
+        self.assertTrue(mux.authorize("a", True, mux.epoch, 1., 1.)[0])
+
+        def send(t, stamp):
+            return mux.command("nav", (.3, 0.), t, t, stamp, t, "a")
+
+        self.assertTrue(send(1.1, 1.1))
+        mux.brake_navigation(1.15)
+        self.assertEqual(mux.select(1.16)[0], "zero")
+        mux.confirm_stop(1.09)
+        self.assertFalse(send(1.2, 1.2))
+        mux.confirm_stop(2.3)
+        self.assertFalse(send(2.35, 2.29))
+        self.assertTrue(send(2.4, 2.35))
+        self.assertEqual(mux.select(2.42)[0], "nav")
+        mux.brake_navigation(2.43)
+        mux.takeover(2.45)
+        self.assertTrue(mux.command("teleop", (.1, 0.), 2.5, 2.5, 2.5, 2.5))
+        self.assertEqual(mux.select(2.5)[0], "teleop")
+
     def test_startup_accepts_fresh_authorized_motion_after_base_online(self):
         mux = VelocityMux(timeout=0.25)
         previous_epoch = mux.epoch
