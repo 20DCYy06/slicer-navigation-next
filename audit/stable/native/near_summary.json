@@ -1,0 +1,143 @@
+{
+  "grid1-old1": {
+    "short": {
+      "queries": 4200,
+      "blocked": 0,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 4200,
+      "plans": 4200,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 0
+    },
+    "tip": {
+      "queries": 1650,
+      "blocked": 240,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 1410,
+      "plans": 1410,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 144
+    },
+    "wall": {
+      "queries": 1650,
+      "blocked": 450,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 1200,
+      "plans": 480,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 0
+    }
+  },
+  "grid0-old0": {
+    "short": {
+      "queries": 4200,
+      "blocked": 0,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 4200,
+      "plans": 4200,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 4,
+      "start_error_gt45": 4
+    },
+    "tip": {
+      "queries": 1650,
+      "blocked": 240,
+      "blocked_looking_legal": 32,
+      "legal_looking_blocked": 62,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 32,
+      "passing_cost_goals": 1410,
+      "plans": 1348,
+      "hits_253": 28,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 103
+    },
+    "wall": {
+      "queries": 1650,
+      "blocked": 450,
+      "blocked_looking_legal": 60,
+      "legal_looking_blocked": 60,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 60,
+      "passing_cost_goals": 1200,
+      "plans": 480,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 0
+    }
+  },
+  "grid0-old1": {
+    "short": {
+      "queries": 4200,
+      "blocked": 0,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 4200,
+      "plans": 4200,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 0
+    },
+    "tip": {
+      "queries": 1650,
+      "blocked": 240,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 1410,
+      "plans": 1410,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 112
+    },
+    "wall": {
+      "queries": 1650,
+      "blocked": 450,
+      "blocked_looking_legal": 0,
+      "legal_looking_blocked": 0,
+      "tip_mismatches_to_assigned": 0,
+      "planned_blocked": 0,
+      "passing_cost_goals": 1200,
+      "plans": 480,
+      "hits_253": 0,
+      "hits_254": 0,
+      "beyond_wall": 0,
+      "reverse_start": 0,
+      "start_error_gt45": 0
+    }
+  }
+}

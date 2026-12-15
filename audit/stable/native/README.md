@@ -35,3 +35,12 @@
 原版首末连接可受[整格坐标与亚格选项](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L104-L135)和[八邻域回溯](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/grid_path.cpp#L46-L81)影响。位置目标即使放宽终向容差，研究基底 33db560 和正式 TEB 包装层仍按末段 10 cm 填入优化方向。原生 TEB 确实在末点[复用最终方向](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/teb_local_planner_ros.cpp#L794-L816)。整格组合有 30 条末弦逆着目标方向，最大误差 165.95°。同时关闭两项后末段不再逆向，但起步最大误差仍有 91.74°。起点 (0.05, 0.05)、方向 30°、长度 0.32 m，梯度回溯在空图失败。保留这个失败，不能用平均误差掩盖。
 
 另把取向弦长改为 40 cm 时，梯度组合可解的 499 条中，起步超 10° 有 29 条，末段有 4 条。短于取样间距的输入以最后一个不短于 2 cm 的弦为准。仅合成路径统计，不代表闭环通过。复跑命令在 R/stable/logs/offline-tools.json 的 phaseRun 和 [analyze_phase.py](analyze_phase.py)。
+
+## 挡板端点与索引
+
+[proximity.cpp](proximity.cpp) 仍直接用已安装的 GlobalPlanner，换成 10 × 10 m、10 cm 已知图。构造 10 cm 厚墙，左面 x=1.0 m，末端 y=0.5 m，或改为贯通整幅地图。以正式外扩后内切半径 0.155 m、8/m、4 格范围调用原生成本函数。横纵相位、目标和代价一同保存。路径中心线每 2 mm 采样含首尾连接，无局部控制、车体或 Guard。254 为障碍，253 为内切膨胀，均禁止进入。代价小于 253 只表示目标中心通过这一项检查。
+
+- 挡板端部 1,650 个请求，1,410 个目标在可用格。原版与仅关 use_grid_path 均返回 1,410 条，未见中心落入 253 或 254。另关 old_navfn_behavior 后漏掉 62 条，另给 32 个实际在 253 的目标出路，且 28 个目标点虽可用但路线途经 253。有整墙时三种配置均无穿墙路径，双关配置又向 60 个 253 目标给出路径。
+- [全局坐标转换](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L195-L211)中的非旧模式扣除半个栅格。[Dijkstra](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/dijkstra.cpp#L129)调用整数 toIndex 时舍弃小数。由此重算挡板端部 1,650 个请求，修改后的索引是否可用逐一吻合原生返回结果。恢复旧坐标，保留连续回溯，再做整车仿真。不能据此断定任何一个历史事故的原因。
+- 每种配置另测 4,200 个短程空图目标，全部返回路径。双关有 4 条按 15 cm 取向超过 90°。地图原点从 −10 m 改为 −5 m 后，上一节的短距失败未再出现。保留两组结果。
+- [两端组合](proximity.csv.gz)与[仅关整格提取](legacy.csv.gz)可直接运行 [near_stats.py](near_stats.py) 重算[摘要](near_summary.json)。原生再跑用 R/stable/logs/offline-tools.json 的 phaseTrial。legacyTrial 把 proximity.cpp 内的 {3,0} 换成 {1}，输出改名为 legacy.csv.part。

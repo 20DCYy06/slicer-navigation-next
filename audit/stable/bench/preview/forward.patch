@@ -1,0 +1,11 @@
+--- a/src/slicer_navigation/scripts/navigate_server.py
++++ b/src/slicer_navigation/scripts/navigate_server.py
+@@ -858,7 +858,7 @@
+                 self.begin_stop(task, Result.NO_PATH, reason)
+                 return False
+             delta = math.remainder(tangent - yaw_of(pose.pose.pose.orientation), math.tau)
+-            if abs(delta) <= self.start_heading_tolerance:
++            if abs(delta) <= math.pi / 4:
+                 task.start_heading_done = True
+                 return True
+             with self.dispatch_lock:

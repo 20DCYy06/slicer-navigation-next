@@ -1,0 +1,22 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -208,7 +208,8 @@
+         const auto dx = last.position.x - it->pose.position.x;
+         const auto dy = last.position.y - it->pose.position.y;
+-        if (std::hypot(dx, dy) < .10) continue;
++        const auto span = std::hypot(dx, dy);
++        if (span < .02) continue;
+         last.orientation = tf2::toMsg(tf2::Quaternion(tf2::Vector3(0., 0., 1.), std::atan2(dy, dx)));
+-        break;
++        if (span >= .40) break;
+       }
+     }
+--- a/src/slicer_navigation/src/slicer_navigation/relative_motion.py
++++ b/src/slicer_navigation/src/slicer_navigation/relative_motion.py
+@@ -29,5 +29,5 @@
+         if distance >= .02:
+             yaw = math.atan2(dy, dx)
+-        if distance >= .15:
++        if distance >= .40:
+             break
+     return yaw
