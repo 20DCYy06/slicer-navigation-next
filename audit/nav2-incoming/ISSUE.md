@@ -4,7 +4,7 @@ Local draft for review. No external submission.
 
 ## Reproduction
 
-I built `nav2_smac_planner` from [f91333a](https://github.com/ros-navigation/navigation2/tree/f91333a0bea88ee2f01e9a42e82c2323b3ec7952/nav2_smac_planner) on Linux arm64 with ROS 2 Rolling. The example uses the package's 5 cm differential-drive primitives with a 0.5 m turning radius. There is no sensor, TF, inflation or controller dependency in the reproducer.
+I reproduced this on [main at 5845a96](https://github.com/ros-navigation/navigation2/tree/5845a96a5773a0aeccde69944ee31e2ba5149e3a/nav2_smac_planner) on Linux arm64 with ROS 2 Rolling. I rebuilt the planner package and used the installed Rolling dependencies. The regression also failed on [f91333a](https://github.com/ros-navigation/navigation2/tree/f91333a0bea88ee2f01e9a42e82c2323b3ec7952/nav2_smac_planner). The example uses the package's 5 cm differential-drive primitives with a 0.5 m turning radius. There is no sensor, TF, inflation or controller dependency in the reproducer.
 
 Apply [test.patch](test.patch) alone from the repository root. With the Nav2 dependencies available, build the test in a fresh overlay and run it.
 
@@ -32,7 +32,7 @@ I reproduced a path-level effect with `AStarAlgorithm<NodeLattice>` on a 100 × 
 
 ## Proposed change and scope
 
-[fix.patch](fix.patch) drops the early return for lattice nodes. Each call checks the candidate and computes its own cost. It keeps the existing public API and layout. With the change the three assertions are corrected, and the graph-only example returns a different path with zero sampled centers in the lethal cell.
+[fix.patch](fix.patch) drops the early return for lattice nodes. Each call checks the candidate and computes its own cost. It keeps the existing public API and layout. The same test executable failed three assertions against the original library and passed all 10 lattice tests with the patch. The additional collision checker, NodeBasic, lattice plugin and A* tests passed (25 tests). With the patch, the graph-only example returns a different path with zero sampled centers in the lethal cell.
 
 The segment from (19.5, 23.5) to (20.5, 24.0) in that second path still cuts the corner of the cell. The patch leaves sampling unchanged. Continuous swept collision checking is a separate concern discussed in [#5329](https://github.com/ros-navigation/navigation2/issues/5329). This reproduces with the changes in [#6664](https://github.com/ros-navigation/navigation2/pull/6664) and [#6777](https://github.com/ros-navigation/navigation2/pull/6777) already present. The two incoming motions have the exact same endpoint, so continuous pose checks alone cannot distinguish them. I have not tested the same hypothesis on Hybrid A* [#5996](https://github.com/ros-navigation/navigation2/issues/5996).
 

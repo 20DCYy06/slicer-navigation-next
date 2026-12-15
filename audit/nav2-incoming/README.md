@@ -4,6 +4,12 @@
 
 核对 [main 样本](https://github.com/ros-navigation/navigation2/tree/f91333a0bea88ee2f01e9a42e82c2323b3ec7952/nav2_smac_planner)，[随后一次主线变化](https://github.com/ros-navigation/navigation2/compare/f91333a0bea88ee2f01e9a42e82c2323b3ec7952...cbf55a9b09bd40144cd9f0149a4fe8d29abfae6c) 仅涉及 nav2_route。未声称覆盖此后的提交。参考 [#5329](https://github.com/ros-navigation/navigation2/issues/5329) 的扫掠讨论、[#5996](https://github.com/ros-navigation/navigation2/issues/5996) 的 Hybrid 问题、[#6777](https://github.com/ros-navigation/navigation2/pull/6777) 的连续位置检查和 [#6664](https://github.com/ros-navigation/navigation2/pull/6664) 的最大通行代价。后两者已在被测源码中，均未消除本例。入边的问题能在相同连续终点、相同朝向、不动地图下复现。提议范围仅限 NodeLattice，保留类布局和原检查顺序。未对 Hybrid 作验证。
 
+## 12 月 15 日主线复核
+
+[当日获取的 5845a96](https://github.com/ros-navigation/navigation2/tree/5845a96a5773a0aeccde69944ee31e2ba5149e3a/nav2_smac_planner) 在 f91333a 之后 3 个提交只改了 Smac 的 utils.hpp。对照 GitHub 文件内容与对象散列后，单独重建 Smac 包。复用 Rolling 已装依赖及同提交的 nav2_util 几何头文件，没有宣称重建整个工作区。主线会前进，结论限于记录的提交。
+
+[源码版本、二进制指纹、测试和寻路摘要](main-5845a96.json) 与初次结果相同。R/upstream/r1215 保留未改包 clean、测试和修正后的 src、原始库 red-tree、构建产物及 ldd 日志。red-all.xml 复现三处断言错误，validation-*.xml 的 35 项均通过。两种解析长度下的路径反例与限制也同样复现。四组关键词查重未见同终点不同入边的明确重复条目，仍需维护者判断。只保留本地草稿。
+
 ## 证据
 
 研究目录 R 的 upstream/work 保留源码副本、日志、CTest 构建、XML、ldd 结果和对照动态库。对照树只加入新测试，修正树再应用 fix.patch。两次 test_lattice_node 二进制 SHA256 均以 59291f13 开头，实载 common 库从 13240225 变为 9bb0d1f8。使用隔离的 ARM64 Rolling，GCC 15、Release、C++20。测试实际使用的 diff 原语文件与样本源码逐字节一致。

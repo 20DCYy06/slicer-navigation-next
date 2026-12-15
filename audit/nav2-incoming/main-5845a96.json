@@ -1,0 +1,186 @@
+{
+  "revision": "5845a96a5773a0aeccde69944ee31e2ba5149e3a",
+  "compare_to": "f91333a0bea88ee2f01e9a42e82c2323b3ec7952",
+  "modified_smac_files": [
+    "nav2_smac_planner/include/nav2_smac_planner/utils.hpp"
+  ],
+  "sha256": {
+    "test_binary": "59291f135386651fea88dd048dd95921f754e2e860dec9a5dd5c421225797537",
+    "common_before": "13240225376b08c1aa3eeaab16433c5a27e637bcc7b8465ce04662fe79c7f57c",
+    "common_after": "9bb0d1f894adcef4b700b639d7e0e79ec52252739448ccc6667df2b1de8cc774"
+  },
+  "test": {
+    "red-all": {
+      "tests": 10,
+      "failures": 1,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 3
+    },
+    "validation-test_a_star": {
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 0
+    },
+    "validation-test_collision_checker": {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 0
+    },
+    "validation-test_lattice_node": {
+      "tests": 10,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 0
+    },
+    "validation-test_nodebasic": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 0
+    },
+    "validation-test_smac_lattice": {
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "disabled": 0,
+      "failed_expectations": 0
+    }
+  },
+  "probe": {
+    "probe-first-green-0": {
+      "goal": {
+        "success": true,
+        "expansions": 475,
+        "points": 11,
+        "sampled_lethal": 0
+      },
+      "short": {
+        "success": true,
+        "expansions": 10,
+        "points": 4,
+        "sampled_lethal": 0
+      },
+      "free": {
+        "success": true,
+        "expansions": 229,
+        "points": 90,
+        "sampled_lethal": 0
+      },
+      "island": {
+        "success": true,
+        "expansions": 44,
+        "points": 94,
+        "sampled_lethal": 0
+      },
+      "detour": {
+        "success": false,
+        "expansions": 20000,
+        "points": 0,
+        "sampled_lethal": 0
+      }
+    },
+    "probe-first-green-60": {
+      "goal": {
+        "success": true,
+        "expansions": 5,
+        "points": 57,
+        "sampled_lethal": 0
+      },
+      "short": {
+        "success": true,
+        "expansions": 1,
+        "points": 3,
+        "sampled_lethal": 0
+      },
+      "free": {
+        "success": true,
+        "expansions": 26,
+        "points": 76,
+        "sampled_lethal": 0
+      },
+      "island": {
+        "success": true,
+        "expansions": 29,
+        "points": 81,
+        "sampled_lethal": 0
+      },
+      "detour": {
+        "success": true,
+        "expansions": 189,
+        "points": 62,
+        "sampled_lethal": 0
+      }
+    },
+    "probe-first-red-0": {
+      "goal": {
+        "success": true,
+        "expansions": 12,
+        "points": 8,
+        "sampled_lethal": 1
+      },
+      "short": {
+        "success": true,
+        "expansions": 10,
+        "points": 4,
+        "sampled_lethal": 0
+      },
+      "free": {
+        "success": true,
+        "expansions": 229,
+        "points": 90,
+        "sampled_lethal": 0
+      },
+      "island": {
+        "success": true,
+        "expansions": 44,
+        "points": 94,
+        "sampled_lethal": 0
+      },
+      "detour": {
+        "success": false,
+        "expansions": 20000,
+        "points": 0,
+        "sampled_lethal": 0
+      }
+    },
+    "probe-first-red-60": {
+      "goal": {
+        "success": true,
+        "expansions": 5,
+        "points": 57,
+        "sampled_lethal": 0
+      },
+      "short": {
+        "success": true,
+        "expansions": 1,
+        "points": 3,
+        "sampled_lethal": 0
+      },
+      "free": {
+        "success": true,
+        "expansions": 26,
+        "points": 76,
+        "sampled_lethal": 0
+      },
+      "island": {
+        "success": true,
+        "expansions": 29,
+        "points": 81,
+        "sampled_lethal": 0
+      },
+      "detour": {
+        "success": true,
+        "expansions": 189,
+        "points": 62,
+        "sampled_lethal": 0
+      }
+    }
+  }
+}
