@@ -184,6 +184,11 @@ def _footprint_blockage(pose, footprint, grid, threshold, unknown, outside_is_bl
     y0, y1 = math.floor(min(p[1] for p in polygon)), math.floor(max(p[1] for p in polygon))
     if outside_is_blocked and (x0 < 0 or y0 < 0 or x1 >= grid['width'] or y1 >= grid['height']):
         return "out_of_bounds"
+    # Skip only a completely clear bounding box. Any unknown or high cost
+    # still takes the exact signed cell / polygon test below.
+    if unknown and threshold <= 128 and outside_is_blocked and 'unsigned' in grid:
+        if int(grid['unsigned'][y0:y1 + 1, x0:x1 + 1].max()) < threshold:
+            return ""
     for iy in range(max(y0, 0), min(y1 + 1, grid['height'])):
         for ix in range(max(x0, 0), min(x1 + 1, grid['width'])):
             value = grid['data'][iy * grid['width'] + ix]

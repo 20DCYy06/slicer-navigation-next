@@ -71,9 +71,11 @@ class Guard:
                 return
         except ValueError:
             return
-        # Keep int8 signed (unknown = -1) and avoid NumPy scalar conversion in the sweep.
+        # Two views of the same ROS buffer. Signed cells retain the cause of a
+        # stop. In the unsigned view unknown (-1) sorts above all known costs.
         grid = dict(origin=origin, width=info.width, height=info.height,
-                    resolution=info.resolution, data=memoryview(message.data))
+                    resolution=info.resolution, data=memoryview(message.data),
+                    unsigned=message.data.view('u1').reshape(info.height, info.width))
         with self.lock:
             received, now = self.sample_clock()
             if (age_valid(received, message.header.stamp, received, now, 1.5)

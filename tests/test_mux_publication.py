@@ -11,12 +11,14 @@ from nav_msgs.msg import OccupancyGrid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src/slicer_base/scripts"), str(ROOT / "src/slicer_base/src")]
 from velocity_mux import Guard, GuardDebug, MuxNode
+from slicer_base.motion_guard import footprint_clear
 from slicer_base.velocity_mux import VelocityMux, ZERO
 
 
 class MuxPublicationTest(unittest.TestCase):
     def test_guard_receives_signed_grid_without_expanding_cells_to_python_objects(self):
-        with patch("velocity_mux.tf2_ros"), patch.object(rospy, "get_param", return_value="/test"),                 patch.object(rospy, "Subscriber") as subscribe:
+        with patch("velocity_mux.tf2_ros"), patch.object(rospy, "get_param", return_value="/test"), \
+                patch.object(rospy, "Subscriber") as subscribe:
             guard = Guard(Mock())
         grid_type = subscribe.call_args_list[0].args[1]
         self.assertEqual(grid_type._md5sum, OccupancyGrid._md5sum)
@@ -33,6 +35,15 @@ class MuxPublicationTest(unittest.TestCase):
         cells = guard.grid[-1]["data"]
         self.assertTrue(memoryview(cells).readonly)
         self.assertEqual(list(cells), grid.data)
+        decoded = guard.grid[-1]
+        self.assertEqual(decoded["unsigned"].tolist(), [[255, 0, 99, 100]])
+        square = [(-.01, -.01), (.01, -.01), (.01, .01), (-.01, .01)]
+        for i, value in enumerate(grid.data):
+            pose = (.025 + .05 * i, .025, 0.)
+            self.assertEqual(footprint_clear(pose, square, decoded), 0 <= value < 100)
+            self.assertEqual(footprint_clear(pose, square, decoded, threshold=99), 0 <= value < 99)
+            self.assertEqual(footprint_clear(pose, square, decoded, unknown=False), value < 100)
+
     def test_same_goal_refresh_during_guard_does_not_zero_output(self):
         self.assertEqual(self.tick("refresh"), (.57, 0.))
 
