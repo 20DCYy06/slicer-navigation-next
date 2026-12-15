@@ -21,7 +21,7 @@ ACTION_TOPICS = tuple(
 TOPICS = ACTION_TOPICS + (
     "/ugv/status",
     "/ugv/internal/base_status", "/ugv/internal/navigation_status",
-    "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom",
+    "/ugv/internal/geographic_status", "/ugv/internal/wheel_odom", "/ugv/internal/measured_twist",
     "/odom", "/odometry/global", "/Odometry", "/lio/odom", "/tf", "/tf_static",
     "/gnss/fix", "/gnss/fix_quality", "/gnss/nmea", "/gnss/heading", "/gnss/diagnostics",
     "/ugv/localization/gnss_xy", "/ugv/localization/gnss_yaw",

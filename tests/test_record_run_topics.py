@@ -23,7 +23,8 @@ class RecordRunTopicsTest(unittest.TestCase):
         for action in ("/ugv/base/go", "/ugv/base/turn", "/ugv/navigate_direct"):
             for channel in ("goal", "cancel", "feedback", "result"):
                 self.assertIn(f"{action}/{channel}", recorder.TOPICS)
-        for topic in ("/gnss/heading", "/lio/base_attitude", "/ugv/localization/gnss_xy",
+        for topic in ("/Odometry", "/lio/odom", "/lio/global_motion", "/ugv/internal/measured_twist",
+                      "/gnss/heading", "/lio/base_attitude", "/ugv/localization/gnss_xy",
                       "/ugv/localization/gnss_yaw", "/ugv/internal/geographic_reference"):
             self.assertIn(topic, recorder.TOPICS)
 

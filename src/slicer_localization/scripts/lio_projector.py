@@ -45,6 +45,10 @@ class LioProjector:
             self.origin = np.linalg.inv(world_to_origin)
 
         stamp = msg.header.stamp
+        # Keep the original session origin, but don't replay stale motion into
+        # either EKF after a backlog. Use the same LIO age as the motion guard.
+        if (rospy.Time.now() - stamp).to_sec() > .5:
+            return
         origin_to_base = self.origin @ world_to_base
         yaw = euler_from_matrix(origin_to_base)[2]
         x, y = map(float, origin_to_base[:2, 3])
