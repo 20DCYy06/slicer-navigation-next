@@ -8,7 +8,9 @@ max_angular_rps: 1.0
 linear_acceleration_mps2: 0.45
 normal_decel_mps2: 0.70
 angular_acceleration_rps2: 1.0
-linear_braking_mps2: 0.45
+# Guard stopping estimate. Measured coasting from 0.52 m/s took up to 0.45 m.
+# Keep the ordinary output ramp independent of this braking assumption.
+linear_braking_mps2: 0.30
 guard_reaction_sec: 0.25
 # Shared with the local velocity planner.
 min_navigation_linear_mps: 0.0175

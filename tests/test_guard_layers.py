@@ -31,7 +31,8 @@ class GuardLayersTest(unittest.TestCase):
         profile = ROOT / "src/slicer_bringup/config/motion_c30d_v110_field.yaml"
         self.field_settings = yaml.safe_load(profile.read_text())
         # The braking and sensor fixtures exercise the original 0.8 m/s cruise.
-        self.settings = {**self.field_settings, "max_linear_mps": CRUISE[0], "wheel_speed_limit_mps": 0.}
+        self.settings = {**self.field_settings, "max_linear_mps": CRUISE[0],
+                         "linear_braking_mps2": .45, "wheel_speed_limit_mps": 0.}
 
     @property
     def guard(self):
@@ -90,6 +91,16 @@ class GuardLayersTest(unittest.TestCase):
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)
+
+    def test_field_sweep_includes_measured_coast_and_command_delay(self):
+        # The old sweep at 0.456 m/s left less than a millimetre beyond
+        # the recorded 0.368 m coast. Test a wall beyond that short sweep.
+        guard = motion_guard.MotionGuard(motion_guard.MotionLimits(self.field_settings))
+        def cruise(x):
+            return guard.command((.45, 0.), (.45, 0.), .05, POSE, (.456, 0., 0.),
+                                 grid_with_obstacle(x), 1)
+        self.assertEqual(cruise(.54)[0], ZERO)
+        self.assertEqual(cruise(.76), ((.45, 0.), ""))
 
     def test_field_cruise_limit_matches_teb_wheel_limit(self):
         nav = ROOT / "src/slicer_navigation/config/planner.yaml"
