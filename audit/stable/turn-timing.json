@@ -1,0 +1,146 @@
+{
+  "fit-sample": {
+    "cases": 176,
+    "outside": 53,
+    "small_outside": 44,
+    "min_median_max": [
+      2.946,
+      8.297,
+      16.328
+    ],
+    "abs_p95": 13.605,
+    "time_to_zero_mean": 1.911
+  },
+  "fit-age": {
+    "cases": 176,
+    "outside": 3,
+    "small_outside": 3,
+    "min_median_max": [
+      1.854,
+      2.946,
+      11.023
+    ],
+    "abs_p95": 9.76,
+    "time_to_zero_mean": 1.8
+  },
+  "fit-triangle": {
+    "cases": 176,
+    "outside": 0,
+    "small_outside": 0,
+    "min_median_max": [
+      1.854,
+      2.881,
+      7.864
+    ],
+    "abs_p95": 6.122,
+    "time_to_zero_mean": 1.8
+  },
+  "fit-bound": {
+    "cases": 176,
+    "outside": 14,
+    "small_outside": 5,
+    "min_median_max": [
+      2.946,
+      7.16,
+      11.659
+    ],
+    "abs_p95": 10.653,
+    "time_to_zero_mean": 1.911
+  },
+  "late-sample": {
+    "cases": 176,
+    "outside": 118,
+    "small_outside": 67,
+    "min_median_max": [
+      5.94,
+      11.096,
+      18.94
+    ],
+    "abs_p95": 15.94,
+    "time_to_zero_mean": 2.043
+  },
+  "late-age": {
+    "cases": 176,
+    "outside": 51,
+    "small_outside": 51,
+    "min_median_max": [
+      4.847,
+      6.253,
+      13.783
+    ],
+    "abs_p95": 12.145,
+    "time_to_zero_mean": 1.93
+  },
+  "late-triangle": {
+    "cases": 176,
+    "outside": 4,
+    "small_outside": 4,
+    "min_median_max": [
+      4.305,
+      5.948,
+      10.466
+    ],
+    "abs_p95": 8.774,
+    "time_to_zero_mean": 1.93
+  },
+  "late-bound": {
+    "cases": 176,
+    "outside": 78,
+    "small_outside": 27,
+    "min_median_max": [
+      4.305,
+      9.695,
+      14.381
+    ],
+    "abs_p95": 13.128,
+    "time_to_zero_mean": 2.043
+  },
+  "short-sample": {
+    "cases": 176,
+    "outside": 36,
+    "small_outside": 34,
+    "min_median_max": [
+      2.502,
+      7.506,
+      14.221
+    ],
+    "abs_p95": 12.145,
+    "time_to_zero_mean": 1.936
+  },
+  "short-age": {
+    "cases": 176,
+    "outside": 0,
+    "small_outside": 0,
+    "min_median_max": [
+      1.41,
+      2.815,
+      9.064
+    ],
+    "abs_p95": 8.626,
+    "time_to_zero_mean": 1.826
+  },
+  "short-triangle": {
+    "cases": 176,
+    "outside": 0,
+    "small_outside": 0,
+    "min_median_max": [
+      1.41,
+      2.51,
+      7.081
+    ],
+    "abs_p95": 5.521,
+    "time_to_zero_mean": 1.826
+  },
+  "short-bound": {
+    "cases": 176,
+    "outside": 4,
+    "small_outside": 2,
+    "min_median_max": [
+      1.887,
+      6.255,
+      10.638
+    ],
+    "abs_p95": 9.462,
+    "time_to_zero_mean": 1.936
+  }
+}

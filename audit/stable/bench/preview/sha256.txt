@@ -1,3 +1,4 @@
+f10117e8c81f1a3f52980e00b67209382bef286fde5117a7b56e64078381db56  preview/compact.yaml
 e41a4b4e03699e63fddec2abb616ece9e3ffaf7fab110dbe003c1b073800697c  preview/decel.yaml
 7d02d60aa0e92134066f4246dca50d86f0da2957ab76f2b655eb3ab001b09f01  preview/fine-memory.yaml
 b04e8956dc8b7587b8931b510074ee7b35eca6442531e709cf56d91f80c06dd6  preview/fine-nofoot.yaml

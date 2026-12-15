@@ -1,0 +1,415 @@
+{
+  "20261208T152751.225203Z": [
+    {
+      "after": [
+        0.068,
+        -0.035
+      ],
+      "at": 14.2551,
+      "before": [
+        0.201,
+        -0.358
+      ],
+      "delay": 0.2456,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.080 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    }
+  ],
+  "20261213T063611.462729Z": [
+    {
+      "after": [
+        0.164,
+        0.021
+      ],
+      "at": 94.283,
+      "before": [
+        0.317,
+        -0.381
+      ],
+      "delay": 0.3434,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.151 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.107,
+        0.456
+      ],
+      "at": 131.9377,
+      "before": [
+        0.329,
+        1.113
+      ],
+      "delay": 0.2441,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.217 m cap=0.000 m/s (CLOSE_OBSTACLE output braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.165,
+        -0.002
+      ],
+      "at": 420.3368,
+      "before": [
+        0.48,
+        0.066
+      ],
+      "delay": 1.0012,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.191 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.256,
+        0.015
+      ],
+      "at": 424.6748,
+      "before": [
+        0.25,
+        0.026
+      ],
+      "delay": 0.0469,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.0,
+        0.002
+      ],
+      "at": 475.4796,
+      "before": [
+        0.24,
+        0.08
+      ],
+      "delay": 0.7479,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.087 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": false
+    },
+    {
+      "after": [
+        0.286,
+        0.02
+      ],
+      "at": 503.4858,
+      "before": [
+        0.338,
+        -0.044
+      ],
+      "delay": 0.3396,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.126 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.071,
+        0.0
+      ],
+      "at": 504.535,
+      "before": [
+        0.167,
+        -0.044
+      ],
+      "delay": 0.1498,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.052 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.441,
+        0.0
+      ],
+      "at": 555.8984,
+      "before": [
+        0.504,
+        0.014
+      ],
+      "delay": 0.2977,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.144 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.225,
+        0.014
+      ],
+      "at": 557.9127,
+      "before": [
+        0.296,
+        0.037
+      ],
+      "delay": 0.3985,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.114 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.354,
+        0.015
+      ],
+      "at": 573.4892,
+      "before": [
+        0.425,
+        -0.058
+      ],
+      "delay": 0.3053,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.109 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.307,
+        0.021
+      ],
+      "at": 573.8392,
+      "before": [
+        0.339,
+        0.017
+      ],
+      "delay": 0.0569,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.109 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.205,
+        0.011
+      ],
+      "at": 575.1055,
+      "before": [
+        0.29,
+        -0.049
+      ],
+      "delay": 0.3981,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.148 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.128,
+        0.015
+      ],
+      "at": 667.3118,
+      "before": [
+        0.335,
+        -0.468
+      ],
+      "delay": 0.5906,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.076 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.179,
+        -0.739
+      ],
+      "at": 671.0341,
+      "before": [
+        0.265,
+        1.181
+      ],
+      "delay": 0.2974,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.397 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.058,
+        -0.297
+      ],
+      "at": 674.5488,
+      "before": [
+        0.065,
+        -0.353
+      ],
+      "delay": 0.0492,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.129 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.0,
+        0.002
+      ],
+      "at": 676.461,
+      "before": [
+        0.051,
+        0.505
+      ],
+      "delay": 21.4083,
+      "quiet": true,
+      "reason": "HARD_STOP d_free=0.026 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": false
+    },
+    {
+      "after": [
+        0.062,
+        0.008
+      ],
+      "at": 725.8982,
+      "before": [
+        0.492,
+        0.045
+      ],
+      "delay": 1.4018,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.280 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.161,
+        0.012
+      ],
+      "at": 739.1356,
+      "before": [
+        0.285,
+        0.008
+      ],
+      "delay": 0.4471,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.140 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    }
+  ],
+  "20261213T072043.476727Z": [],
+  "20261213T074021.476069Z": [],
+  "20261213T080011.278717Z": [
+    {
+      "after": [
+        0.0,
+        0.001
+      ],
+      "at": 108.3555,
+      "before": [
+        0.0,
+        0.657
+      ],
+      "delay": 2.6811,
+      "quiet": true,
+      "reason": "HARD_STOP d_free=0.000 m cap=0.000 m/s (CLOSE_OBSTACLE output braking sweep)",
+      "still_moving": false
+    },
+    {
+      "after": [
+        0.0,
+        0.001
+      ],
+      "at": 313.6134,
+      "before": [
+        0.0,
+        0.621
+      ],
+      "delay": 2.5042,
+      "quiet": true,
+      "reason": "HARD_STOP d_free=0.011 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": false
+    },
+    {
+      "after": [
+        0.343,
+        0.011
+      ],
+      "at": 326.7724,
+      "before": [
+        0.507,
+        0.012
+      ],
+      "delay": 0.4454,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.124 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.247,
+        0.129
+      ],
+      "at": 340.6294,
+      "before": [
+        0.244,
+        -0.047
+      ],
+      "delay": 0.1583,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.108 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.0,
+        0.111
+      ],
+      "at": 340.8374,
+      "before": [
+        0.235,
+        -0.039
+      ],
+      "delay": 0.613,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.209 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.038,
+        0.513
+      ],
+      "at": 342.2519,
+      "before": [
+        0.108,
+        0.205
+      ],
+      "delay": 0.5513,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.653 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.028,
+        0.014
+      ],
+      "at": 342.9492,
+      "before": [
+        0.019,
+        0.142
+      ],
+      "delay": 0.0504,
+      "quiet": false,
+      "reason": "HARD_STOP d_free=0.074 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": true
+    },
+    {
+      "after": [
+        0.0,
+        0.003
+      ],
+      "at": 361.9725,
+      "before": [
+        0.0,
+        0.632
+      ],
+      "delay": 2.4719,
+      "quiet": true,
+      "reason": "HARD_STOP d_free=0.032 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+      "still_moving": false
+    }
+  ]
+}

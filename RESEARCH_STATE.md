@@ -10,12 +10,6 @@
 - 只读快照 R/stable/baseline/passive-0914.log。每次提交后用 bash "$R/show_local.sh" 快进主仓库本地同名分支供 VS Code 查看，不推远端。
 - A2 复例见 [离线审计](audit/README.md)。R/trace 下的离线消融和 R/loops/consistency0 的 26 场均完成。逐点候选改善同图验路，两组闭环均 7/13 抵达，未部署。下次从转角拒绝和可执行运动继续，避免重跑这组。R/trace/recheck_cases.py 为重命名后的回放入口。
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
-- CR 在 stable-1214 工作树，research/stable-navigation-1214。394c859 全量基线和 d66e364 NumPy 候选均已独立编译。R/stable/baseline 存正式参数和逐文件核对依据，R/stable/observed 保存实车提取。R/stable/bench/array1-* 为首轮滑行模型对比。高速度停车余量待复核，禁止从模拟推断提速已通过。
-- 上游 ARM64 Rolling 已完成入边复现、独立测试、补丁和[英文草稿与证据](audit/nav2-incoming/README.md)，未发布。R/upstream/work 保存原、修动态库与全部输出。35 项相关回归通过，仍存在格角穿越，保留原安全反例。
-- [稳定线对照与复跑](audit/stable/README.md)。array2、repeat、fresh、finite、split 已归档。动态横板存在到达却发生几何接触的反例。候选 583bd5d 已干净构建，turn、reserve 已完成。继续比较观测分层与制动预留，勿把更新频率、上限或模型中毫米级净距单独当作实车改善。只在隔离内试配置。
-- 上游 5845a96 在 R/upstream/r1215 完成主线复核，原始与修正结果已归档。ISSUE.md 为本地草稿。
-- R/stable/observed 和 fixtures 的缓存已补齐。先读 audit/stable/README.md 末节。稳定线 2b168d5 导航起转改用连续 LIO，保留 583bd5d 隔离安装在 R/stable/installed。续跑 bench/imu-* 后对照转角、板前短促给速与制动余量。当前未决定采纳参数变更。
-- 11:04 续点。起转与安装已复核，见 audit/stable/README.md。切勿上车，先处理 bench/full1-candidate-trace 中能重复通过静墙的安全反例。R/stable/native 下已有 24 组扫描输入及原生图层回放。分清 footprint 清除、无有效回波清除与刹停滞后。geo 旧单天线测试应显式覆盖 baseline=0.40。
-- 11:28 稳定线到 7c06be0 干净构建。419b251 静墙修正与 7c06be0 扫掠提速保留在候选。R/stable/native 的 5 cm 与 fine 有完整输入输出，勿复跑。bench/fastBox-* 有全局定位失观错误报到，禁止切车。先读 audit/stable/README.md 末段。R/stable/observed/*/ekf.npz 为单独提取的轮速与全局数据。wheelIdeal 的模拟转速没有实车轮胎滑移，不可直接用于实车配置。
-- 11:45 稳定线构建 d3d0654，仅 Jetson 离线。R/stable/localization/gaps.json 和 [回放说明](audit/stable/localization/README.md)已有 recorded、recent、within、long 各三段。不要重跑。下一步核实超出最长历史的补发和图跳变，确定处理策略，再回到动态墙前点动及整体时间。正式版本未动。
-- 11:51 稳定线 7a7565e 已编译，R/stable/installed/7a7565e 保存完整安装。补发与合成超长延迟已核实，见[投影复核](audit/stable/localization/README.md)。R/stable/bench/rollDown* 是迟一周期且不受益于非零点动制动的压力对照。先核对已完成标志和时序。不改现场。
+- 稳定线使用主仓库独立工作树 build/worktrees/stable-1214，分支 research/stable-navigation-1214。正式 Noetic 394c859 与 R/stable/baseline 为对照。代码和原始数据分离。R/stable/installed 下按版本保留安装。详见[稳定线审计](audit/stable/README.md)末尾、[真实扫描](audit/stable/native/README.md)及[延迟回放](audit/stable/localization/README.md)。
+- 上游 5845a96 在 R/upstream/r1215 完成 ARM64 Rolling 入边复现。独立测试、补丁和[英文草稿](audit/nav2-incoming/README.md)只供本地审查。35 项相关回归通过，仍有格角穿越等反例，不集成于正式线。
+- 12:05 最新稳定研究提交 33db560，7a7565e 保留为制动与起转对照。定位补发、旧墙清除、延迟起转记录已归档，不需重跑。R/stable/bench/smoothA-* 正在做正式版与 compact、track 配置的公平对照，按 finished 跳过已完成项。后续检查接口、速度与实车条件。安装目录默认配置仍未选定，不能上车。

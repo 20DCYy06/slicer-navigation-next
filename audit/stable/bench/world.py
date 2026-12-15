@@ -26,6 +26,7 @@ SCENES={
  'right':((0.,-1.6),[]),
  'behind':((-2.2,-.6),[]),
  'short':((.68,.07),[]),
+ 'shallow':((2.,.52),[]),
  'across':((4.,0.),[(1.65,-.60,1.74,.45)]),
  'aisle':((3.8,0.),[wall(-.46),wall(.46)]),
  'offset':((3.8,.16),[wall(-.30),wall(.62)]),
@@ -131,6 +132,18 @@ class World(Plant):
    center=np.array(msg.ranges[347:374])
    self.returns.append((t,rospy.Time.now().to_sec(),x,y,a,np.isfinite(center).sum(),np.min(center)))
 
+def process_snapshot():
+ # PID namespace of this particular test. Sum of RSS double counts shared pages.
+ import psutil
+ data={}
+ for proc in psutil.process_iter(['pid','name','cpu_times','memory_info','cmdline']):
+  info=proc.info
+  if info['pid']==os.getpid() or not info['cpu_times'] or not info['memory_info']:continue
+  label=next((s.split(':=')[1] for s in (info['cmdline'] or []) if s.startswith('__name:=')),info['name'])
+  c=info['cpu_times']
+  data[proc.pid]=(label,c.user+c.system,info['memory_info'].rss/1048576.)
+ return data
+
 def main(name):
  assert os.environ['ROS_MASTER_URI']=='http://127.0.0.1:12130'
  assert not Path('/dev/c30d').exists() and not Path('/dev/input').exists()
@@ -199,6 +212,7 @@ def main(name):
   target=SCENES[name][0]; req=goal(*target[:2]);req.timeout=rospy.Duration(34)
   if len(target)==3:
    req.has_yaw=True;req.local_target.pose.orientation.w=math.cos(target[2]/2);req.local_target.pose.orientation.z=math.sin(target[2]/2);req.yaw_tolerance_rad=.2
+  at_start=process_snapshot()
   p.start=rospy.Time.now().to_sec()
   h=c.send_goal(req)
   def done():
@@ -206,6 +220,9 @@ def main(name):
    return h.get_result()
   wait_for(done,43)
   end=rospy.Time.now().to_sec()
+  costs=[(name,round((cpu-at_start[pid][1])/(end-p.start),3),round(rss,2))
+         for pid,(name,cpu,rss) in process_snapshot().items() if pid in at_start]
+  (out/'cpu.json').write_text(json.dumps(sorted(costs,key=lambda x:-x[1]),indent=2))
   result=h.get_result();time.sleep(.9)
   summary=dict(scene=name,cut_s=p.cut if p.outage else None,drop_s=p.outage,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
   print(json.dumps(summary,ensure_ascii=False),flush=True)

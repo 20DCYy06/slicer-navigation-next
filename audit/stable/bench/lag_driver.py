@@ -11,13 +11,21 @@ class CoastDriver(BaseDriver):
     then=None
     previous=(0.,0.)
     one_tick=os.getenv('TEST_YAW_TICK')=='1'
+    extra_tick=os.getenv('TEST_EXTRA_TICK')=='1'
+    roll_down=os.getenv('TEST_ROLL_DOWN')=='1'
+    queued=(0.,0.)
     def output(self,now,online):
         u=super().output(now,online)
         dt=min(.12,max(.0,now-self.then)) if self.then is not None else .05
+        before=self.v
         self.v,self.w=update(self.v,self.w,*self.previous,dt)
+        # Stress only. Never credit an extra burst of deceleration when
+        # a small nonzero setpoint interrupts forward coasting.
+        if self.roll_down and before>0 and self.previous[0]>=0:
+            self.v=max(self.v,before-dt*(.24+.25*before))
         if self.one_tick:
             self.w=self.previous[1]
-        self.previous=u
+        self.previous,self.queued=(self.queued if self.extra_tick else u),u
         self.then=now
         return self.v,self.w
 
