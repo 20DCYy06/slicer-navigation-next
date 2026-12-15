@@ -13,8 +13,10 @@ def score():
         n=int(d.name.split('-')[-1])
         t,u,gap=gaps[n]
         r=json.loads(path.read_text())
+        t,u=r.get('window',(t,u))
+        gap=r['delivery_gap']
         saved=np.load(d/'tracks.npz')
-        for key in ['stock','candidate']:
+        for key in saved.files:
             # Examine the stream as published, including any backwards timestamp jumps.
             tr=saved[key]
             sub=tr[(tr[:,1]>=t+gap-1.) & (tr[:,1]<=u+.5)]

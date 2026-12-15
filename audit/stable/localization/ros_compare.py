@@ -23,11 +23,23 @@ def run(i, dst):
     assert rospy.get_param('/use_sim_time')
     w,b,l,g=compare.inputs(Path('../observed/20261213T080011.278717Z'))
     t0, t1, gap = list(compare.gaps(l))[i]
+    gap_override=float(os.environ.get("EXTRA_GAP","0"))
+    local=bool(os.environ.get("COMPARE_LOCAL"))
+    projected=bool(os.environ.get('USE_PROJECT'))
+    if gap_override:
+        # Stress only, preserving measurement content and sequence. Hold delivery,
+        # then catch up at up to ~33 Hz, never earlier than the recorded receipt.
+        k=np.searchsorted(l[:,0],t0,side="right")
+        held=l[k-1,1]+gap_override
+        l[k:,1]=np.maximum(l[k:,1],held+.03*np.arange(len(l)-k))
+        t0,t1,gap=list(compare.gaps(l))[i]
     begin, end = t0-6., t1+3.
     def stamp(t):
         return rospy.Time.from_sec(5000.+float(t))
     clock=rospy.Publisher('/clock',Clock,queue_size=10)
     outs={'stock':[], 'candidate':[]}
+    if local:
+        outs.update(local_stock=[],local_candidate=[])
     def receive(msg,name):
         p,q,m=msg.pose.pose.position,msg.pose.pose.orientation,msg.twist.twist
         outs[name].append([msg.header.stamp.to_sec()-5000,rospy.Time.now().to_sec()-5000,
@@ -40,7 +52,19 @@ def run(i, dst):
     driver.measured_pub=rospy.Publisher('/ugv/internal/measured_twist',TwistWithCovarianceStamped,queue_size=50)
     lio=LioProjector.__new__(LioProjector)
     lio.global_motion=rospy.Publisher('/lio/global_motion',TwistWithCovarianceStamped,queue_size=50)
-    links=[(driver.odom_pub,2),(driver.measured_pub,1),(lio.global_motion,2)]+[(s,1) for s in subscriptions]
+    links=[(driver.odom_pub,len(outs)),(driver.measured_pub,len(outs)//2),(lio.global_motion,2)]+[(s,1) for s in subscriptions]
+    if local:
+        local_odom=rospy.Publisher('/lio/odom',Odometry,queue_size=50)
+        links.append((local_odom,2))
+        if projected:
+            # Already projected original poses. Keep identity mounts and origin.
+            lio.origin=lio.imu_to_base=np.eye(4)
+            lio.variances=[.0025]*3
+            lio.last_stamp,lio.last_planar_pose=rospy.Time(),None
+            lio.local=local_odom
+            class Sink:
+                def publish(self,_):pass
+            lio.map_reference=lio.base_attitude=Sink()
     for _ in range(160):
         clock.publish(stamp(begin))
         time.sleep(.05)
@@ -68,6 +92,23 @@ def run(i, dst):
             t,_,v,a=b[j,:4]
             driver.update_velocity(rx,stamp(t),v,a,(0,)*4)
         else:
+            if local:
+                msg=Odometry()
+                msg.header.stamp=stamp(l[j,0])
+                msg.header.frame_id='odom'
+                msg.child_frame_id='base_link'
+                msg.pose.pose.position.x,msg.pose.pose.position.y=l[j,2:4]
+                msg.pose.pose.orientation.z=math.sin(l[j,4]/2)
+                msg.pose.pose.orientation.w=math.cos(l[j,4]/2)
+                for index in (0,7,35):msg.pose.covariance[index]=.0025
+                for index in (14,21,28):msg.pose.covariance[index]=1.e6
+                if projected:
+                    msg.header.frame_id='camera_init'
+                    msg.child_frame_id='body'
+                    lio.project(msg)
+                    counts[key]+=1
+                    continue
+                local_odom.publish(msg)
             dt=l[j,0]-l[j-1,0]
             if not (.02<=dt<=.25):continue
             if rx-(l[j-1,0]+dt/2)>max_age:continue
@@ -79,7 +120,7 @@ def run(i, dst):
     out={k:np.array(v) for k,v in outs.items()}
     np.savez_compressed(dst/'tracks.npz',**out)
     print('sent',counts,'received', {k:len(a) for k,a in out.items()})
-    result={'input_max_age':max_age if np.isfinite(max_age) else None,'delivery_gap':gap,'sent':counts,'schedule_lag_ms':compare.numbers(np.percentile(lateness,[50,95,100])*1000),
+    result={'projected':projected,'window':[float(t0),float(t1)],'synthetic':bool(gap_override),'input_max_age':max_age if np.isfinite(max_age) else None,'delivery_gap':gap,'sent':counts,'schedule_lag_ms':compare.numbers(np.percentile(lateness,[50,95,100])*1000),
             'measurement':{},'trajectory':{}}
     t,u=t0-.1,t1+.5
     ref=compare.change(l,t,u)

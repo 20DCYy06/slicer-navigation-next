@@ -6,3 +6,17 @@
 2. [成对 ROS 重放](matched.launch)每次从长延迟前 6 s 启动两个真实 EKF。按录包接收时间发送轮速、首次出现的 MCU tick 和 LIO 运动增量，使用安装后的 driver_node、lio_projector 消息构造，保留消息时间戳和原有 LIO 差分中点。仅用已抵达的数据。输出采用平移与航向相对变化消除起始坐标差，不接 GNSS、控制器或底盘。结果见 [gaps.json](gaps.json)。measurement 为自身相对位移长度、相对航向、相对 LIO 的平移差模长及带符号航向差，用 m 与 °。窗口从上次 LIO 采样前 0.1 s 至恢复新鲜接收后 0.5 s。catch_up 按接收顺序记录补发期相邻输出最大间隔、最大消息年龄、最大平移跳变和角度跳变。LIO 是事后参照，实际轨迹没有独立真值。
 3. 组名 recorded 使用原始接收顺序与 2.5 s 历史。stock 为 394c859，candidate 为 d3d0654。字段 recorded 是历史原车 map。recent 和 within 仅在回放入口将超龄的全局速度增量分别排除在 0.5 和 2.0 s 之外，原始轨迹保留。long 只把两套历史改到 15 s。所有组除这两项因素外共用输入。原始补发延迟可达 12.3 s。按[上游处理](https://github.com/cra-ros-pkg/robot_localization/blob/2.7.7/src/ros_filter.cpp#L2944-L2985)，回滚历史不足时滤波器会退至当前最旧的状态，仍然会融合超出历史的旧观测。第二和第三段复现该告警。第一段补发时轮速已为零，补发后候选相邻 map 估计跳动 43 cm。
 4. 复跑用 R/stable/localization，R/stable/logs/offline-tools.json 中 ekfBuild 后运行 LD_LIBRARY_PATH=/opt/ros/noetic/lib python3 compare.py；在私有网络、无真实设备的命名空间内使用 causalRun 分组执行 ros_compare.py，每个原生窗口单独启动主节点。可绑定 base-long.yaml 与 candidate-long.yaml。已有 result.json 则跳过。最后 python3 delivery.py 汇总。禁在车载 ROS Master 重放。这里均为旧数据输入，无车载 FAST-LIO 在线负载。
+
+## 12 月 15 日 11:50 的保留项
+
+dual-raw 和 dual-fresh 同时运行四个滤波实例，复用了实际 project 回调。用录下的 /lio/odom 还原已投影的平面样本，安装与原点转换设为恒等，单独检验增量和绝对位姿发布。dual-raw 以 d3d0654 的投影实现喂两组滤波器，dual-fresh 把投影实现替换为 7a7565e 的源码，其余输入不变。此时 stock 只表示 EKF 配置，组合基线应读 dual-raw 的 stock，组合候选读 dual-fresh 的 candidate。按 ros_compare.py 的 projected 模式复跑时，需绑定对应版本的 lio_projector.py。sent.L 是投影回调调用数。
+
+| 断流 | 原版全局位移差 / 转角差 | 仅新增反馈 | 反馈及新鲜投影 | 局部最大单步跳动，新增反馈后再加新鲜投影 |
+| --- | --- | --- | --- | --- |
+| 7.80 s | 46.5 cm / 2.46° | 46.3 cm / 0.37° | 5.6 cm / 0.42° | 48.3 → 2.6 cm |
+| 12.21 s | 72.1 cm / 29.00° | 49.2 cm / 0.17° | 6.6 cm / 0.72° | 50.7 → 6.2 cm |
+| 9.87 s | 34.6 cm / 22.58° | 40.0 cm / 3.47° | 2.0 cm / 2.77° | 53.6 → 4.1 cm |
+
+附加压力测试把第二段 LIO 接收延后到 18 s 再以最高约 33 Hz 补发，保留原数据、不提前任何一帧。属于合成延迟。overflow-long 的 15 s 历史仍多出约 42 cm，overflow-within 仅限全局输入有局部跳动 52 cm。overflow-fresh 全局差 4.4 cm / 0.24°，局部跳动约 4 cm。只做新鲜投影而缺少 MCU 时转角差 77°，两项应组合考察。未处理两路同时失效后的位姿可信度，未据此放松停车。
+
+保留原始 FAST-LIO 和 /Odometry，投影沿用同一会话原点。迟到超过已有 Guard 的 0.5 s 要求的投影不送两套 EKF，地理配准也不会拿到这些晚到姿态。首个新鲜姿态与旧姿态跨长间断时不作速度差分。正常输入的既有 2.5 s EKF 历史可继续支持 GNSS。拒绝只扩大历史长度。完整录包加入新反馈来源。位置误差绝对真值、实车在线负载、对齐过程和动态障碍仍须单独验证。

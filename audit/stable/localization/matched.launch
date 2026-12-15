@@ -1,5 +1,5 @@
 <launch>
-  <!-- Only the two installed Noetic EKFs on a private master. No driver or command channel. -->
+  <!-- Only the installed Noetic EKFs on a private master. No driver or command channel. -->
   <param name="/use_sim_time" value="true"/>
   <arg name="base"/>
   <arg name="candidate"/>
@@ -17,4 +17,19 @@
     <remap from="odometry/filtered" to="/compare/candidate"/>
     <remap from="set_pose" to="/compare/candidate_reset"/>
   </node>
+  <arg name="local" default="false"/>
+  <group if="$(arg local)">
+    <node pkg="robot_localization" type="ekf_localization_node" name="local_stock" output="screen">
+      <rosparam command="load" file="$(arg base)/local_ekf.yaml"/>
+      <param name="publish_tf" value="false"/>
+      <remap from="odometry/filtered" to="/compare/local_stock"/>
+      <remap from="set_pose" to="/compare/local_stock_reset"/>
+    </node>
+    <node pkg="robot_localization" type="ekf_localization_node" name="local_candidate" output="screen">
+      <rosparam command="load" file="$(arg candidate)/local_ekf.yaml"/>
+      <param name="publish_tf" value="false"/>
+      <remap from="odometry/filtered" to="/compare/local_candidate"/>
+      <remap from="set_pose" to="/compare/local_candidate_reset"/>
+    </node>
+  </group>
 </launch>

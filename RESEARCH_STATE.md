@@ -18,3 +18,4 @@
 - 11:04 续点。起转与安装已复核，见 audit/stable/README.md。切勿上车，先处理 bench/full1-candidate-trace 中能重复通过静墙的安全反例。R/stable/native 下已有 24 组扫描输入及原生图层回放。分清 footprint 清除、无有效回波清除与刹停滞后。geo 旧单天线测试应显式覆盖 baseline=0.40。
 - 11:28 稳定线到 7c06be0 干净构建。419b251 静墙修正与 7c06be0 扫掠提速保留在候选。R/stable/native 的 5 cm 与 fine 有完整输入输出，勿复跑。bench/fastBox-* 有全局定位失观错误报到，禁止切车。先读 audit/stable/README.md 末段。R/stable/observed/*/ekf.npz 为单独提取的轮速与全局数据。wheelIdeal 的模拟转速没有实车轮胎滑移，不可直接用于实车配置。
 - 11:45 稳定线构建 d3d0654，仅 Jetson 离线。R/stable/localization/gaps.json 和 [回放说明](audit/stable/localization/README.md)已有 recorded、recent、within、long 各三段。不要重跑。下一步核实超出最长历史的补发和图跳变，确定处理策略，再回到动态墙前点动及整体时间。正式版本未动。
+- 11:51 稳定线 7a7565e 已编译，R/stable/installed/7a7565e 保存完整安装。补发与合成超长延迟已核实，见[投影复核](audit/stable/localization/README.md)。R/stable/bench/rollDown* 是迟一周期且不受益于非零点动制动的压力对照。先核对已完成标志和时序。不改现场。
