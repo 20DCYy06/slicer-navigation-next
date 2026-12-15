@@ -13,3 +13,5 @@
 - 稳定线使用主仓库独立工作树 build/worktrees/stable-1214，分支 research/stable-navigation-1214。正式 Noetic 394c859 与 R/stable/baseline 为对照。代码和原始数据分离。R/stable/installed 下按版本保留安装。详见[稳定线审计](audit/stable/README.md)末尾、[真实扫描](audit/stable/native/README.md)及[延迟回放](audit/stable/localization/README.md)。
 - 上游 5845a96 在 R/upstream/r1215 完成 ARM64 Rolling 入边复现。独立测试、补丁和[英文草稿](audit/nav2-incoming/README.md)只供本地审查。35 项相关回归通过，仍有格角穿越等反例，不集成于正式线。
 - 12:43 稳定研究分支源码 2ddafaf，安装仍为 33db560，均不适合部署。实验用隔离只读绑定，参数需另查审计。R/stable/bench 下 trip 为同会话多目标对照。首批已封存。下一批 look1、yaw1、same1 分别绑 sequence、bearing.patch、原样，另有 speedAgain 与 speedAgain2。检查 finished 与各 leg 的 score.json。后续复核位置目标末段、速度、接口与独立场景。
+
+**12 月 15 日 12:47 关机暂停**。R/STOP 已建。下次上电预计恢复平时网络和供电，仍需只读核实，绝不自动恢复运动。look1 和 yaw1 已归档。same1-candidate-lap 未完整结束，保留现场，下一轮用新标签重做完整会话。speedAgain 与 speedAgain2 未开始。先核对同条件重复与终向泛化，再看延迟和速度。稳定源码 2ddafaf，安装 33db560，未部署。
