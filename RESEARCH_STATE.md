@@ -12,5 +12,6 @@
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
 - CR 在 stable-1214 工作树，research/stable-navigation-1214。394c859 全量基线和 d66e364 NumPy 候选均已独立编译。R/stable/baseline 存正式参数和逐文件核对依据，R/stable/observed 保存实车提取。R/stable/bench/array1-* 为首轮滑行模型对比。高速度停车余量待复核，禁止从模拟推断提速已通过。
 - 上游 ARM64 Rolling 已完成入边复现、独立测试、补丁和[英文草稿与证据](audit/nav2-incoming/README.md)，未发布。R/upstream/work 保存原、修动态库与全部输出。35 项相关回归通过，仍存在格角穿越，保留原安全反例。
-- [稳定线对照与复跑](audit/stable/README.md)。array2、repeat、fresh、finite、split 已归档。动态横板存在到达却发生几何接触的反例。候选 583bd5d 已干净构建，先续跑 turn 左右后方目标。随后比较观测分层与制动预留，勿把更新频率、上限或模型中毫米级净距单独当作实车改善。只在隔离内试配置。
-- R/upstream/r1215 保留 5845a96 的 Smac 模块与仅套测试的源码，继续原生 Rolling 红绿验证，保留早期 work 证据。
+- [稳定线对照与复跑](audit/stable/README.md)。array2、repeat、fresh、finite、split 已归档。动态横板存在到达却发生几何接触的反例。候选 583bd5d 已干净构建，turn、reserve 已完成。继续比较观测分层与制动预留，勿把更新频率、上限或模型中毫米级净距单独当作实车改善。只在隔离内试配置。
+- R/upstream/r1215 保留 5845a96 的 Smac 模块与原生 Rolling 红绿验证，保留早期 work 证据。
+- R/stable/observed、fixtures 的缓存已补齐。先读 audit/stable/README.md 末节。后续验证导航转角来源、控制滞后与板面清障。上游 R/upstream/r1215 的 src 已套用补丁，red-tree 已保存，续跑 green-all 和相邻测试。继续把两条线严格分开。

@@ -1,0 +1,341 @@
+{
+  "01-empty": {
+    "source": "data/slicer-p2-static-20261209/01-empty.bag",
+    "duration": 11.700126647949219,
+    "gyro_deg": 31.20924162232198,
+    "lio_deg": 0.03383414150864656,
+    "max_gap_s": {
+      "lio": 0.10442876815795898,
+      "gyro": 0.008648157119750977
+    },
+    "gyro_minus_lio_dps": 2.664535899385133,
+    "quiet_seconds": 11,
+    "quiet_median_dps": {
+      "lio": 0.009004314050340658,
+      "gyro": 2.6489560218727624
+    }
+  },
+  "02-front-board": {
+    "source": "data/slicer-p2-static-20261209/02-front-board.bag",
+    "duration": 119.69397020339966,
+    "gyro_deg": 314.6119732813352,
+    "lio_deg": 0.04571071554053701,
+    "max_gap_s": {
+      "lio": 0.11415624618530273,
+      "gyro": 0.017229318618774414
+    },
+    "gyro_minus_lio_dps": 2.6280877978334454,
+    "quiet_seconds": 117,
+    "quiet_median_dps": {
+      "lio": 0.0031731155058654236,
+      "gyro": 2.625116142281202
+    }
+  },
+  "03-left-board": {
+    "source": "data/slicer-p2-static-20261209/03-left-board.bag",
+    "duration": 93.6015625,
+    "gyro_deg": 245.43707494974728,
+    "lio_deg": 0.030851151284003748,
+    "max_gap_s": {
+      "lio": 0.10616827011108398,
+      "gyro": 0.014388561248779297
+    },
+    "gyro_minus_lio_dps": 2.6218175983810452,
+    "quiet_seconds": 85,
+    "quiet_median_dps": {
+      "lio": 0.004457685775796531,
+      "gyro": 2.6190331674632548
+    }
+  },
+  "04-rear-board": {
+    "source": "data/slicer-p2-static-20261209/04-rear-board.bag",
+    "duration": 78.18771290779114,
+    "gyro_deg": 203.18087225818462,
+    "lio_deg": 0.021541166191193537,
+    "max_gap_s": {
+      "lio": 0.10976481437683105,
+      "gyro": 0.016188621520996094
+    },
+    "gyro_minus_lio_dps": 2.5983536739536643,
+    "quiet_seconds": 69,
+    "quiet_median_dps": {
+      "lio": 0.0008737246620736915,
+      "gyro": 2.6002624183921355
+    }
+  },
+  "05-board-removal": {
+    "source": "data/slicer-p2-static-20261209/05-board-removal.bag",
+    "duration": 108.49738502502441,
+    "gyro_deg": 282.29891528941215,
+    "lio_deg": 0.033278195762207335,
+    "max_gap_s": {
+      "lio": 0.10523700714111328,
+      "gyro": 0.023539066314697266
+    },
+    "gyro_minus_lio_dps": 2.6015893104570833,
+    "quiet_seconds": 106,
+    "quiet_median_dps": {
+      "lio": 0.0004029867894548166,
+      "gyro": 2.5956386655727615
+    }
+  },
+  "06-aisle": {
+    "source": "data/slicer-p2-static-20261209/06-aisle.bag",
+    "duration": 11.699992418289185,
+    "gyro_deg": 31.690272207448164,
+    "lio_deg": -0.0024660714654024347,
+    "max_gap_s": {
+      "lio": 0.1107168197631836,
+      "gyro": 0.013593435287475586
+    },
+    "gyro_minus_lio_dps": 2.7087828047967055,
+    "quiet_seconds": 6,
+    "quiet_median_dps": {
+      "lio": 0.003948842126970501,
+      "gyro": 2.6855943196129326
+    }
+  },
+  "aisle-legacy.xM4wT7v9": {
+    "source": "slicer-aisle-replay-20261209/aisle-legacy.xM4wT7v9/course.bag",
+    "duration": 18.259661197662354,
+    "gyro_deg": 116.09214014233203,
+    "lio_deg": 54.230743227261314,
+    "max_gap_s": {
+      "lio": 0.10415267944335938,
+      "relative": 0.040580034255981445,
+      "gyro": 0.012916326522827148,
+      "body": 0.05795097351074219
+    },
+    "gyro_minus_lio_dps": 3.387872110299087,
+    "relative_deg": 116.08386235667459,
+    "relative_minus_lio_dps": 3.3874187729908076,
+    "quiet_seconds": 7,
+    "quiet_median_dps": {
+      "lio": -0.010028208580758879,
+      "gyro": 3.3882767497046746,
+      "relative": 3.3837861503489437
+    }
+  },
+  "aisle-raw.BdQBVQVw": {
+    "source": "slicer-aisle-replay-20261209/aisle-raw.BdQBVQVw/course.bag",
+    "duration": 54.747329235076904,
+    "gyro_deg": 200.88451297325747,
+    "lio_deg": 13.262770551311608,
+    "max_gap_s": {
+      "lio": 0.11065673828125,
+      "relative": 0.050211429595947266,
+      "gyro": 0.022295475006103516,
+      "body": 0.06953597068786621
+    },
+    "gyro_minus_lio_dps": 3.427048315294541,
+    "relative_deg": 200.84074822163478,
+    "relative_minus_lio_dps": 3.426248920105147,
+    "quiet_seconds": 26,
+    "quiet_median_dps": {
+      "lio": 0.0033150637894556155,
+      "gyro": 3.447409663650112,
+      "relative": 3.4413306011700437
+    }
+  },
+  "aisle-raw.F16q7rPe": {
+    "source": "slicer-aisle-replay-20261209/aisle-raw.F16q7rPe/course.bag",
+    "duration": 81.7221531867981,
+    "gyro_deg": 265.9592275633364,
+    "lio_deg": -13.566206691192615,
+    "max_gap_s": {
+      "lio": 0.11328577995300293,
+      "relative": 0.05000567436218262,
+      "gyro": 0.031226396560668945,
+      "body": 0.08456563949584961
+    },
+    "gyro_minus_lio_dps": 3.4204364833070176,
+    "relative_deg": 265.89246223819356,
+    "relative_minus_lio_dps": 3.419619503791191,
+    "quiet_seconds": 44,
+    "quiet_median_dps": {
+      "lio": -6.781554468712059e-05,
+      "gyro": 3.4279859613112613,
+      "relative": 3.428329733766215
+    }
+  },
+  "board": {
+    "source": "data/mid360-right-rear-board.6_nkjfs2/board.bag",
+    "duration": 29.698925256729126,
+    "gyro_deg": 69.8656398736174,
+    "lio_deg": -0.021468543725837085,
+    "max_gap_s": {
+      "lio": 0.10756039619445801,
+      "gyro": 0.02227044105529785
+    },
+    "gyro_minus_lio_dps": 2.3531864474290476,
+    "quiet_seconds": 28,
+    "quiet_median_dps": {
+      "lio": -0.002076161671553749,
+      "gyro": 2.348283312330386
+    }
+  },
+  "empty": {
+    "source": "data/mid360-right-rear-empty.gk0cwyex/empty.bag",
+    "duration": 29.78277277946472,
+    "gyro_deg": 69.74215854365924,
+    "lio_deg": -0.010891003585374022,
+    "max_gap_s": {
+      "lio": 0.10630130767822266,
+      "gyro": 0.02101755142211914
+    },
+    "gyro_minus_lio_dps": 2.342060293168522,
+    "quiet_seconds": 29,
+    "quiet_median_dps": {
+      "lio": 0.0027691195344251764,
+      "gyro": 2.3441380534965046
+    }
+  },
+  "indoor-dynamic": {
+    "source": "data/slicer-competition-p2-p3-20261209/indoor-dynamic.bag",
+    "duration": 115.88337230682373,
+    "gyro_deg": 385.0881810335014,
+    "lio_deg": -0.01344606339677451,
+    "max_gap_s": {
+      "lio": 0.11163115501403809,
+      "relative": 0.04265332221984863,
+      "gyro": 0.016736745834350586,
+      "body": 0.0589900016784668
+    },
+    "gyro_minus_lio_dps": 3.3231827779162906,
+    "relative_deg": 385.07654528072135,
+    "relative_minus_lio_dps": 3.323082368750174,
+    "quiet_seconds": 63,
+    "quiet_median_dps": {
+      "lio": -0.007035604246122305,
+      "gyro": 3.3234328139937928,
+      "relative": 3.322185391851167
+    }
+  },
+  "indoor-followup": {
+    "source": "data/slicer-competition-p2-p3-20261209/indoor-followup.bag",
+    "duration": 418.6172704696655,
+    "gyro_deg": 1611.4979853616278,
+    "lio_deg": 184.035086738509,
+    "max_gap_s": {
+      "lio": 0.10910367965698242,
+      "relative": 0.05007648468017578,
+      "gyro": 0.02567005157470703,
+      "body": 0.05864882469177246
+    },
+    "gyro_minus_lio_dps": 3.40994746112979,
+    "relative_deg": 1611.338227177272,
+    "relative_minus_lio_dps": 3.4095658280830303,
+    "quiet_seconds": 186,
+    "quiet_median_dps": {
+      "lio": -7.494123077047922e-06,
+      "gyro": 3.4094069925995942,
+      "relative": 3.408854087771301
+    }
+  },
+  "left-distance-edge": {
+    "source": "slicer-perception-hardening-20261209/board-distance-field.fGOMK7xT/left-distance-edge.bag",
+    "duration": 107.3997449874878,
+    "gyro_deg": 320.80926554196384,
+    "lio_deg": -0.11134151382245393,
+    "max_gap_s": {
+      "lio": 0.10544061660766602,
+      "gyro": 0.02021002769470215
+    },
+    "gyro_minus_lio_dps": 2.988094683960134,
+    "quiet_seconds": 105,
+    "quiet_median_dps": {
+      "lio": -0.0014469010484111943,
+      "gyro": 2.9815048581574124
+    }
+  },
+  "open-legacy.KMEsUe1M": {
+    "source": "slicer-aisle-replay-20261209/open-legacy.KMEsUe1M/course.bag",
+    "duration": 38.317864179611206,
+    "gyro_deg": 307.03680591463444,
+    "lio_deg": 178.96456143842775,
+    "max_gap_s": {
+      "lio": 0.10670208930969238,
+      "relative": 0.04583144187927246,
+      "gyro": 0.015865087509155273,
+      "body": 0.10318899154663086
+    },
+    "gyro_minus_lio_dps": 3.34236386130189,
+    "relative_deg": 306.9556514008796,
+    "relative_minus_lio_dps": 3.340245932354326,
+    "quiet_seconds": 9,
+    "quiet_median_dps": {
+      "lio": -0.04256438397873194,
+      "gyro": 3.3603760827027642,
+      "relative": 3.3695959830351754
+    }
+  },
+  "open-raw.z3avJRcB": {
+    "source": "slicer-aisle-replay-20261209/open-raw.z3avJRcB/course.bag",
+    "duration": 40.38822054862976,
+    "gyro_deg": -44.607447353188164,
+    "lio_deg": -177.66431588553147,
+    "max_gap_s": {
+      "lio": 0.10576462745666504,
+      "relative": 0.04961419105529785,
+      "gyro": 0.02049112319946289,
+      "body": 0.06816601753234863
+    },
+    "gyro_minus_lio_dps": 3.2944474087967084,
+    "relative_deg": -44.55551078537838,
+    "relative_minus_lio_dps": 3.2957333423462507,
+    "quiet_seconds": 9,
+    "quiet_median_dps": {
+      "lio": -0.0053297219743638075,
+      "gyro": 3.3551560518570525,
+      "relative": 3.3505966427023286
+    }
+  },
+  "reassembly-static": {
+    "source": "data/slicer-p2-static-20261209/reassembly-static.bag",
+    "duration": 673.5997424125671,
+    "gyro_deg": 1804.8820114215089,
+    "lio_deg": -177.80709061116687,
+    "max_gap_s": {
+      "lio": 134.4033489227295,
+      "gyro": 134.27955412864685
+    },
+    "gyro_minus_lio_dps": 2.9434231891649327,
+    "quiet_seconds": 391,
+    "quiet_median_dps": {
+      "lio": 0.0009437551789838629,
+      "gyro": 2.6152242626523168
+    }
+  },
+  "removed": {
+    "source": "data/mid360-right-rear-module-removed.EDdMhXdf/removed.bag",
+    "duration": 29.772963285446167,
+    "gyro_deg": 72.75100036470265,
+    "lio_deg": 0.016000152059860395,
+    "max_gap_s": {
+      "lio": 0.10533833503723145,
+      "gyro": 0.021184682846069336
+    },
+    "gyro_minus_lio_dps": 2.442988274808293,
+    "quiet_seconds": 29,
+    "quiet_median_dps": {
+      "lio": 0.000635952714714742,
+      "gyro": 2.4447364100498916
+    }
+  },
+  "unplugged": {
+    "source": "data/mid360-right-rear-unplugged.0ev_zicm/unplugged.bag",
+    "duration": 29.756067514419556,
+    "gyro_deg": 70.39736877960812,
+    "lio_deg": 0.009821093974008507,
+    "max_gap_s": {
+      "lio": 0.10654544830322266,
+      "gyro": 0.018384456634521484
+    },
+    "gyro_minus_lio_dps": 2.365485548502834,
+    "quiet_seconds": 29,
+    "quiet_median_dps": {
+      "lio": -0.00023775534287884622,
+      "gyro": 2.3655693801090734
+    }
+  }
+}
