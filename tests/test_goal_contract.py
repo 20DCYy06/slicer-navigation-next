@@ -75,6 +75,36 @@ class VerifiedArrivalContract(unittest.TestCase):
         self.assertEqual(self.server.tolerances(task)[0], 0.50)
         self.assertEqual(yaw, 3.15)
 
+    def test_initial_turn_and_measured_stop_do_not_consume_the_planner_rpc_timeout(self):
+        task = self.task(mode=NavigateToPointGoal.LOCAL_POSE, verify=False)
+        task.start_turn = Mock()
+        task.start_turn.command.return_value = 0.
+        task.start_turn.aligned.return_value = True
+        task.start_turn_deadline = 8.
+        task.start_turn_stop_stamp = rospy.Time(4)
+        task.motion_stamp = rospy.Time(5)
+        base = UgvStatus(nav_goal_id=task.authority_id, velocity_valid=True,
+                         stop_valid=True, stopped=True)
+        base.velocity.header.stamp = task.motion_stamp
+        server = self.server
+        server.base, server.admitted_goal = base, task.owner
+        server.stop_freshness, server.startup_timeout = .5, 3.
+        server.dispatch_lock = Lock()
+        server.claim_motion = Mock(return_value=True)
+        server.relative_inputs_fresh = Mock(return_value=True)
+        server.publish_motion_velocity, server.begin_stop = Mock(), Mock()
+        server.last_config, server.move_base, server.planning_services = None, Mock(), Mock()
+        server.planning_services.submit.return_value.done = False
+
+        with patch("navigate_server.rospy.Time.now", return_value=rospy.Time(5)):
+            server.drive(task, 5., base)
+        server.planning_services.submit.assert_called_once()
+        server.begin_stop.assert_not_called()
+        self.assertEqual(task.deadline, 10.)
+        server.drive(task, 8.1, base)
+        server.begin_stop.assert_called_once_with(
+            task, NavigateToPointResult.NO_PATH, "Planner configuration timed out")
+
     def test_a_pending_previous_planner_rpc_does_not_block_until_the_goal_deadline(self):
         task = self.task()
         task.start_heading_done = True

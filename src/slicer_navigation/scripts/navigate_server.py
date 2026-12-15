@@ -911,6 +911,8 @@ class NavigationServer:
                         if task.start_turn.aligned():
                             task.start_heading_done = True
                             task.start_turn = None
+                            # The planner RPC can only start after the measured stop.
+                            task.replan_started = now
                             task.phase, task.reason = Feedback.PLANNING, ""
                             return True
                         issue = Result.NO_PATH, "Stopped outside initial heading tolerance"
