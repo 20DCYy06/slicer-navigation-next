@@ -26,6 +26,9 @@ SCENES={
  'right':((0.,-1.6),[]),
  'behind':((-2.2,-.6),[]),
  'short':((.68,.07),[]),
+ 'slant':((2.35,1.85),[]),
+ 'slant_r':((2.27,-1.96),[]),
+ 'turn_in':((2.4,1.94),[(.72,-1.22,.82,.26)]),
  'shallow':((2.,.52),[]),
  'across':((4.,0.),[(1.65,-.60,1.74,.45)]),
  'aisle':((3.8,0.),[wall(-.46),wall(.46)]),
@@ -41,6 +44,17 @@ SCENES={
  'wallend':((2.20,.03),[(2.25,-1.,2.34,1.2)]),
  'heading':((1.35,.55,1.25),[]),
 }
+# Held-out sequences use consecutive public actions in one unchanged ROS session.
+TOURS={
+ 'lap':[(3.72,.71),(3.49,3.21),(-.91,2.78),(0.,0.)],
+ 'outback':[(4.77,.13),(0.,0.)],
+ 'weave':[(5.59,-.57),(2.92,.97),(-.23,1.15)],
+}
+SCENES.update({
+ 'lap':(TOURS['lap'][0],[(1.05,1.31,2.72,2.12)]),
+ 'outback':(TOURS['outback'][0],[(1.,-.39,3.64,-.32),(1.,.53,3.64,.60)]),
+ 'weave':(TOURS['weave'][0],[(1.79,-3.5,1.86,.55),(3.87,-1.45,3.94,3.85)]),
+})
 ROOM=[(-6,-5,-5.9,5),(8,-5,8.1,5),(-6,4.95,8,5),(-6,-5,8,-4.95)]
 def scene(name,elapsed,appear=None):
  boxes=SCENES[name][1]
@@ -193,7 +207,7 @@ def main(name):
   rospy.Subscriber('/ugv/internal/body_velocity',TwistStamped,read(body)),
   rospy.Subscriber('/ugv/internal/move_base/TebLocalPlannerROS/command',PlannerVelocity,read(planner)),
   rospy.Subscriber('/ugv/internal/guard_debug',DiagnosticArray,g)]
- if p.outage:
+ if p.outage or name in TOURS:
   subs.extend([rospy.Subscriber('/odometry/global',Odometry,estimate(estimated),queue_size=5),
                rospy.Subscriber('/odom',Odometry,estimate(continuous),queue_size=5)])
  if name in ('appear','late','board'):
@@ -209,28 +223,44 @@ def main(name):
    (out/(key.split('/')[-1]+'-ready.yaml')).write_bytes(check_output(['rosparam','get','/ugv/'+key]))
   assert rospy.ServiceProxy('/ugv/control/release',Control)().accepted
   wait_for(lambda: not status[-1].hold);assert p.motion_count==0
-  target=SCENES[name][0]; req=goal(*target[:2]);req.timeout=rospy.Duration(34)
-  if len(target)==3:
-   req.has_yaw=True;req.local_target.pose.orientation.w=math.cos(target[2]/2);req.local_target.pose.orientation.z=math.sin(target[2]/2);req.yaw_tolerance_rad=.2
-  at_start=process_snapshot()
-  p.start=rospy.Time.now().to_sec()
-  h=c.send_goal(req)
-  def done():
-   if Path(os.environ['A'],'STOP').exists():h.cancel();raise InterruptedError('study paused')
-   return h.get_result()
-  wait_for(done,43)
-  end=rospy.Time.now().to_sec()
-  costs=[(name,round((cpu-at_start[pid][1])/(end-p.start),3),round(rss,2))
-         for pid,(name,cpu,rss) in process_snapshot().items() if pid in at_start]
-  (out/'cpu.json').write_text(json.dumps(sorted(costs,key=lambda x:-x[1]),indent=2))
-  result=h.get_result();time.sleep(.9)
-  summary=dict(scene=name,cut_s=p.cut if p.outage else None,drop_s=p.outage,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
-  print(json.dumps(summary,ensure_ascii=False),flush=True)
-  summary.update(profile={k:v for k,v in os.environ.items() if k.startswith('TEST_')})
-  (out/'trial.json').write_text(json.dumps(summary,indent=2))
+  if name in TOURS:
+   from score import stats
+  for index,target in enumerate(TOURS.get(name,[SCENES[name][0]]),1):
+   if Path(os.environ['A'],'STOP').exists(): raise InterruptedError('study paused')
+   dest=out if name not in TOURS else out/f"leg-{index}"
+   dest.mkdir(exist_ok=True)
+   since=0. if index==1 else rospy.Time.now().to_sec()
+   origin=[p.x,p.y,p.yaw]
+   req=goal(*target[:2]);req.timeout=rospy.Duration(34)
+   if len(target)==3:
+    req.has_yaw=True;req.local_target.pose.orientation.w=math.cos(target[2]/2);req.local_target.pose.orientation.z=math.sin(target[2]/2);req.yaw_tolerance_rad=.2
+   at_start=process_snapshot()
+   p.start=rospy.Time.now().to_sec()
+   h=c.send_goal(req)
+   def done():
+    if Path(os.environ['A'],'STOP').exists():h.cancel();raise InterruptedError('study paused')
+    return h.get_result()
+   try:
+    wait_for(done,43)
+    end=rospy.Time.now().to_sec()
+    costs=[(name,round((cpu-at_start[pid][1])/(end-p.start),3),round(rss,2))
+           for pid,(name,cpu,rss) in process_snapshot().items() if pid in at_start]
+    (dest/'cpu.json').write_text(json.dumps(sorted(costs,key=lambda x:-x[1]),indent=2))
+    result=h.get_result();time.sleep(.9)
+    summary=dict(scene=name,origin=origin,cut_s=p.cut if p.outage else None,drop_s=p.outage,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
+    print(json.dumps(summary,ensure_ascii=False),flush=True)
+    summary.update(profile={k:v for k,v in os.environ.items() if k.startswith('TEST_')})
+   finally:
+    (dest/'plans.json').write_text(json.dumps([r for r in plans if r[0]>=since]))
+    for key,rows in [('estimated',estimated),('continuous',continuous),('nav',nav),('lio_yaw',lio),('relative_yaw',relative),('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
+     with (dest/(key+'.csv')).open('w') as f:csv.writer(f).writerows([r for r in rows if r[0]>=since])
+   (dest/'trial.json').write_text(json.dumps(summary,indent=2))
+   if name in TOURS:
+    evaluation=stats(dest)
+    (dest/'score.json').write_text(json.dumps(evaluation,indent=2))
+    (dest/'revision').write_text((out/'revision').read_text())
+    (dest/'finished').touch()
+    if not evaluation["success"]: break
  finally:
   p.stop()
-  (out/'plans.json').write_text(json.dumps(plans))
-  for key,rows in [('estimated',estimated),('continuous',continuous),('nav',nav),('lio_yaw',lio),('relative_yaw',relative),('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
-   with (out/(key+'.csv')).open('w') as f:csv.writer(f).writerows(rows)
 if __name__=='__main__':main(sys.argv[1])
