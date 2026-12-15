@@ -79,7 +79,9 @@ local_costmap:
     observation_sources: scan
     combination_method: 1
     track_unknown_space: true
-    footprint_clearing_enabled: true
+    # This grid also feeds the braking check. The padded planner polygon
+    # can cover the first external obstacle cell even while stopped.
+    footprint_clearing_enabled: false
     scan:
       topic: /scan
       data_type: LaserScan

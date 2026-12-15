@@ -19,7 +19,7 @@ from slicer_interfaces.msg import (BaseGoAction, BaseGoGoal, BaseTurnAction, Bas
                                    NavigateDirectAction, NavigateDirectActionGoal, NavigateDirectGoal,
                                    NavigateToPointAction, NavigateToPointGoal, UgvStatus)
 from slicer_interfaces.srv import Control, NavigationAuthority
-from slicer_navigation.observed_space import grid_occupancy
+from slicer_navigation.observed_space import grid_cell, grid_occupancy
 
 from check_local_ros import Plant, goal as planned_goal, wait_for
 
@@ -100,6 +100,16 @@ def active_motion(plant, handle):
     assert handle.get_result() is None, handle.get_result()
 
 
+def wall_present(plant, grid):
+    # The 11.9 m background also creates lethal cells. Check the forward
+    # centerline of the simulated vehicle on this odom-aligned local map.
+    m = grid[-1]
+    x, y, _ = point(plant)
+    first, last = grid_cell(m, x, y), grid_cell(m, x + .8, y)
+    assert first is not None and last is not None
+    return 100 in m.data[first:last + 1]
+
+
 def verify_actions(plant, clients, status, grid):
     go, turn, direct, planned, calibration = clients
     for distance in (.30, -.30):
@@ -136,13 +146,16 @@ def verify_actions(plant, clients, status, grid):
 
     with plant.lock:
         plant.wall_x = plant.x + .42
-    wait_for(lambda: grid and max(grid[-1].data) == 100)
+    wait_for(lambda: wall_present(plant, grid))
     terminal(direct.send_goal(direct_goal(plant.x + .8)), "BLOCKED", stopped=True)
+    assert wall_present(plant, grid), "Stationary wall lost between consecutive guarded actions"
     terminal(go.send_goal(go_goal(.8)), "BLOCKED", stopped=True)
+    footprint = rospy.get_param("/ugv/motion/footprint")
     with plant.lock:
-        assert plant.x < plant.wall_x
+        assert all(plant.x + x * math.cos(plant.yaw) - y * math.sin(plant.yaw) < plant.wall_x
+                   for x, y in footprint), "The body reached the simulated wall"
         plant.wall_x = None
-    wait_for(lambda: grid and max(grid[-1].data) < 100)
+    wait_for(lambda: not wall_present(plant, grid))
 
     feedback = deque(maxlen=20)
     retry = direct.send_goal(direct_goal(plant.x + .8),
@@ -273,6 +286,13 @@ def main():
         wait_for(lambda: status and status[-1].pose_valid and status[-1].base_online and status[-1].stopped, 12.)
         rospy.wait_for_message("/ugv/internal/relative_odom", Odometry, timeout=8.)
         wait_for(observed_corridors, 12.)
+        # A valid return beyond the body can still fall inside planner padding.
+        with plant.lock:
+            plant.wall_x = plant.x + max(x for x, _ in footprint) + .02
+        wait_for(lambda: wall_present(plant, grid))
+        with plant.lock:
+            plant.wall_x = None
+        wait_for(observed_corridors)
         assert plant.motion_count == 0
         assert rospy.ServiceProxy("/ugv/control/release", Control)().accepted
         wait_for(lambda: not status[-1].hold)
