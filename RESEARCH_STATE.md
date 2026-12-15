@@ -12,4 +12,4 @@
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
 - 稳定线使用主仓库独立工作树 build/worktrees/stable-1214，分支 research/stable-navigation-1214。正式 Noetic 394c859 与 R/stable/baseline 为对照。代码和原始数据分离。R/stable/installed 下按版本保留安装。详见[稳定线审计](audit/stable/README.md)末尾、[真实扫描](audit/stable/native/README.md)及[延迟回放](audit/stable/localization/README.md)。
 - 上游 5845a96 在 R/upstream/r1215 完成 ARM64 Rolling 入边复现。独立测试、补丁和[英文草稿](audit/nav2-incoming/README.md)只供本地审查。35 项相关回归通过，仍有格角穿越等反例，不集成于正式线。
-- 12:05 最新稳定研究提交 33db560，7a7565e 保留为制动与起转对照。定位补发、旧墙清除、延迟起转记录已归档，不需重跑。R/stable/bench/smoothA-* 正在做正式版与 compact、track 配置的公平对照，按 finished 跳过已完成项。后续检查接口、速度与实车条件。安装目录默认配置仍未选定，不能上车。
+- 12:18 最新稳定研究提交 33db560，7a7565e 保留为制动与起转对照。定位补发、旧墙清除、延迟起转记录已归档，不需重跑。R/stable/bench 下 smoothA、B 已完成。C 试 40 cm 起终取向，D 试前向交给 TEB。仅研究绑定，后续检查短距离回溯，按 finished 跳过已完成项。后续检查接口、速度与实车条件。安装目录默认配置仍未选定，不能上车。

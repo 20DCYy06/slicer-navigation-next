@@ -1,0 +1,970 @@
+{
+  "grid1-old1": {
+    "requests": 500,
+    "paths": 500,
+    "start": {
+      "count": 500,
+      "p50": 0.0,
+      "p95": 30.0,
+      "maximum": 30.0,
+      "over10": 231,
+      "backwards": 0
+    },
+    "start40": {
+      "count": 500,
+      "p50": 3.43495,
+      "p95": 30.0,
+      "maximum": 30.0,
+      "over10": 161,
+      "backwards": 0
+    },
+    "last10": {
+      "count": 500,
+      "p50": 17.13908,
+      "p95": 106.71503,
+      "maximum": 165.95026,
+      "over10": 326,
+      "backwards": 30
+    },
+    "last40": {
+      "count": 500,
+      "p50": 7.66429,
+      "p95": 30.19788,
+      "maximum": 37.3036,
+      "over10": 217,
+      "backwards": 0
+    },
+    "max_offset": {
+      "count": 500,
+      "p50": 0.075,
+      "p95": 0.94326,
+      "maximum": 1.00883
+    },
+    "ratio": {
+      "count": 500,
+      "p50": 1.18685,
+      "p95": 1.72454,
+      "maximum": 2.08097
+    },
+    "by_length": {
+      "0.32": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 48,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 4.73493,
+          "p95": 16.84626,
+          "maximum": 24.41257,
+          "over10": 31,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 16.73171,
+          "p95": 90.03905,
+          "maximum": 136.88332,
+          "over10": 83,
+          "backwards": 7
+        },
+        "last40": {
+          "count": 125,
+          "p50": 5.29837,
+          "p95": 17.2702,
+          "maximum": 24.41257,
+          "over10": 34,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.0648,
+          "p95": 0.12415,
+          "maximum": 0.14829
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.54993,
+          "p95": 1.87652,
+          "maximum": 2.08097
+        }
+      },
+      "0.62": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 59,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 15.96376,
+          "maximum": 15.96376,
+          "over10": 30,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 14.5263,
+          "p95": 90.03905,
+          "maximum": 136.88332,
+          "over10": 75,
+          "backwards": 7
+        },
+        "last40": {
+          "count": 125,
+          "p50": 8.69152,
+          "p95": 18.97696,
+          "maximum": 23.79639,
+          "over10": 55,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.075,
+          "p95": 0.1686,
+          "maximum": 0.19355
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.29517,
+          "p95": 1.47007,
+          "maximum": 1.52437
+        }
+      },
+      "1.2": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 62,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 50,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 18.73156,
+          "p95": 114.08034,
+          "maximum": 165.95026,
+          "over10": 85,
+          "backwards": 8
+        },
+        "last40": {
+          "count": 125,
+          "p50": 10.00798,
+          "p95": 31.65192,
+          "maximum": 36.28182,
+          "over10": 63,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.075,
+          "p95": 0.28322,
+          "maximum": 0.29902
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.16658,
+          "p95": 1.27148,
+          "maximum": 1.33092
+        }
+      },
+      "5.0": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 62,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 50,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 19.03613,
+          "p95": 114.08034,
+          "maximum": 165.95026,
+          "over10": 83,
+          "backwards": 8
+        },
+        "last40": {
+          "count": 125,
+          "p50": 10.19947,
+          "p95": 34.75588,
+          "maximum": 37.3036,
+          "over10": 65,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.075,
+          "p95": 0.98655,
+          "maximum": 1.00883
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.04521,
+          "p95": 1.12324,
+          "maximum": 1.13623
+        }
+      }
+    }
+  },
+  "grid1-old0": {
+    "requests": 500,
+    "paths": 408,
+    "start": {
+      "count": 408,
+      "p50": 0.0,
+      "p95": 30.0,
+      "maximum": 30.0,
+      "over10": 171,
+      "backwards": 0
+    },
+    "start40": {
+      "count": 408,
+      "p50": 2.69842,
+      "p95": 30.0,
+      "maximum": 30.0,
+      "over10": 116,
+      "backwards": 0
+    },
+    "last10": {
+      "count": 408,
+      "p50": 11.76829,
+      "p95": 33.03114,
+      "maximum": 46.67263,
+      "over10": 226,
+      "backwards": 0
+    },
+    "last40": {
+      "count": 408,
+      "p50": 5.91171,
+      "p95": 30.11956,
+      "maximum": 37.29657,
+      "over10": 115,
+      "backwards": 0
+    },
+    "max_offset": {
+      "count": 408,
+      "p50": 0.0501,
+      "p95": 0.92066,
+      "maximum": 0.95426
+    },
+    "ratio": {
+      "count": 408,
+      "p50": 1.11479,
+      "p95": 1.49107,
+      "maximum": 1.71355
+    },
+    "by_length": {
+      "0.32": {
+        "requests": 125,
+        "paths": 102,
+        "start": {
+          "count": 102,
+          "p50": 2.99674,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 36,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 102,
+          "p50": 4.62817,
+          "p95": 11.55482,
+          "maximum": 14.26451,
+          "over10": 13,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 102,
+          "p50": 11.76829,
+          "p95": 29.70284,
+          "maximum": 35.62244,
+          "over10": 59,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 102,
+          "p50": 4.62817,
+          "p95": 11.55482,
+          "maximum": 14.26451,
+          "over10": 13,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 102,
+          "p50": 0.0499,
+          "p95": 0.09368,
+          "maximum": 0.10915
+        },
+        "ratio": {
+          "count": 102,
+          "p50": 1.33921,
+          "p95": 1.56933,
+          "maximum": 1.71355
+        }
+      },
+      "0.62": {
+        "requests": 125,
+        "paths": 102,
+        "start": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 45,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 15.0,
+          "maximum": 15.96376,
+          "over10": 21,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 102,
+          "p50": 11.18082,
+          "p95": 32.16366,
+          "maximum": 41.26103,
+          "over10": 57,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 102,
+          "p50": 6.05912,
+          "p95": 16.09613,
+          "maximum": 17.04182,
+          "over10": 27,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 102,
+          "p50": 0.0501,
+          "p95": 0.14064,
+          "maximum": 0.14709
+        },
+        "ratio": {
+          "count": 102,
+          "p50": 1.17671,
+          "p95": 1.31391,
+          "maximum": 1.39732
+        }
+      },
+      "1.2": {
+        "requests": 125,
+        "paths": 102,
+        "start": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 45,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 41,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 102,
+          "p50": 11.30993,
+          "p95": 36.19754,
+          "maximum": 40.84612,
+          "over10": 54,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 102,
+          "p50": 6.35277,
+          "p95": 32.23237,
+          "maximum": 34.41205,
+          "over10": 36,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 102,
+          "p50": 0.0501,
+          "p95": 0.25494,
+          "maximum": 0.26841
+        },
+        "ratio": {
+          "count": 102,
+          "p50": 1.10292,
+          "p95": 1.20643,
+          "maximum": 1.23728
+        }
+      },
+      "5.0": {
+        "requests": 125,
+        "paths": 102,
+        "start": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 45,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 102,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 41,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 102,
+          "p50": 12.43908,
+          "p95": 33.66688,
+          "maximum": 46.67263,
+          "over10": 56,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 102,
+          "p50": 6.35277,
+          "p95": 31.42886,
+          "maximum": 37.29657,
+          "over10": 39,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 102,
+          "p50": 0.0501,
+          "p95": 0.94312,
+          "maximum": 0.95426
+        },
+        "ratio": {
+          "count": 102,
+          "p50": 1.02826,
+          "p95": 1.10269,
+          "maximum": 1.11312
+        }
+      }
+    }
+  },
+  "grid0-old1": {
+    "requests": 500,
+    "paths": 500,
+    "start": {
+      "count": 500,
+      "p50": 0.42535,
+      "p95": 22.94032,
+      "maximum": 30.0,
+      "over10": 195,
+      "backwards": 0
+    },
+    "start40": {
+      "count": 500,
+      "p50": 2.85189,
+      "p95": 15.3339,
+      "maximum": 24.41257,
+      "over10": 87,
+      "backwards": 0
+    },
+    "last10": {
+      "count": 500,
+      "p50": 17.29104,
+      "p95": 106.71503,
+      "maximum": 165.95026,
+      "over10": 328,
+      "backwards": 30
+    },
+    "last40": {
+      "count": 500,
+      "p50": 6.77758,
+      "p95": 21.10993,
+      "maximum": 36.06028,
+      "over10": 182,
+      "backwards": 0
+    },
+    "max_offset": {
+      "count": 500,
+      "p50": 0.06278,
+      "p95": 0.17351,
+      "maximum": 0.36536
+    },
+    "ratio": {
+      "count": 500,
+      "p50": 1.1771,
+      "p95": 1.7106,
+      "maximum": 2.08097
+    },
+    "by_length": {
+      "0.32": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.0,
+          "p95": 30.0,
+          "maximum": 30.0,
+          "over10": 48,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 4.73493,
+          "p95": 16.84626,
+          "maximum": 24.41257,
+          "over10": 31,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 16.73171,
+          "p95": 90.03905,
+          "maximum": 136.88332,
+          "over10": 83,
+          "backwards": 7
+        },
+        "last40": {
+          "count": 125,
+          "p50": 5.29837,
+          "p95": 17.2702,
+          "maximum": 24.41257,
+          "over10": 35,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.05727,
+          "p95": 0.12289,
+          "maximum": 0.14829
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.54095,
+          "p95": 1.87327,
+          "maximum": 2.08097
+        }
+      },
+      "0.62": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 5.42042,
+          "p95": 19.52096,
+          "maximum": 19.52096,
+          "over10": 47,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 1.96679,
+          "p95": 15.0,
+          "maximum": 15.0,
+          "over10": 10,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 14.5263,
+          "p95": 90.03905,
+          "maximum": 136.88332,
+          "over10": 75,
+          "backwards": 7
+        },
+        "last40": {
+          "count": 125,
+          "p50": 6.41084,
+          "p95": 16.77143,
+          "maximum": 21.38151,
+          "over10": 40,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.05303,
+          "p95": 0.14198,
+          "maximum": 0.16637
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.27454,
+          "p95": 1.45385,
+          "maximum": 1.5212
+        }
+      },
+      "1.2": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.01466,
+          "p95": 22.94032,
+          "maximum": 22.94032,
+          "over10": 50,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 0.00881,
+          "p95": 15.3339,
+          "maximum": 15.3339,
+          "over10": 33,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 18.73156,
+          "p95": 114.08034,
+          "maximum": 165.95026,
+          "over10": 85,
+          "backwards": 8
+        },
+        "last40": {
+          "count": 125,
+          "p50": 7.12502,
+          "p95": 26.57866,
+          "maximum": 31.41272,
+          "over10": 54,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.06829,
+          "p95": 0.19032,
+          "maximum": 0.22173
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.15023,
+          "p95": 1.2382,
+          "maximum": 1.27143
+        }
+      },
+      "5.0": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 0.42535,
+          "p95": 25.58361,
+          "maximum": 25.58361,
+          "over10": 50,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 0.25682,
+          "p95": 15.33738,
+          "maximum": 15.34326,
+          "over10": 13,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 19.93562,
+          "p95": 114.08034,
+          "maximum": 165.95026,
+          "over10": 85,
+          "backwards": 8
+        },
+        "last40": {
+          "count": 125,
+          "p50": 7.12502,
+          "p95": 21.89496,
+          "maximum": 36.06028,
+          "over10": 53,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.07057,
+          "p95": 0.33945,
+          "maximum": 0.36536
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.03606,
+          "p95": 1.06354,
+          "maximum": 1.07849
+        }
+      }
+    }
+  },
+  "grid0-old0": {
+    "requests": 500,
+    "paths": 499,
+    "start": {
+      "count": 499,
+      "p50": 5.84796,
+      "p95": 23.33702,
+      "maximum": 91.73578,
+      "over10": 140,
+      "backwards": 1
+    },
+    "start40": {
+      "count": 499,
+      "p50": 0.96032,
+      "p95": 10.42213,
+      "maximum": 18.11513,
+      "over10": 29,
+      "backwards": 0
+    },
+    "last10": {
+      "count": 499,
+      "p50": 2.16232,
+      "p95": 13.84137,
+      "maximum": 34.15294,
+      "over10": 50,
+      "backwards": 0
+    },
+    "last40": {
+      "count": 499,
+      "p50": 0.45796,
+      "p95": 6.66752,
+      "maximum": 12.92961,
+      "over10": 4,
+      "backwards": 0
+    },
+    "max_offset": {
+      "count": 499,
+      "p50": 0.02427,
+      "p95": 0.11889,
+      "maximum": 0.27133
+    },
+    "ratio": {
+      "count": 499,
+      "p50": 1.00359,
+      "p95": 1.0662,
+      "maximum": 1.45311
+    },
+    "by_length": {
+      "0.32": {
+        "requests": 125,
+        "paths": 124,
+        "start": {
+          "count": 124,
+          "p50": 3.89952,
+          "p95": 11.57103,
+          "maximum": 28.03331,
+          "over10": 9,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 124,
+          "p50": 0.0,
+          "p95": 1e-05,
+          "maximum": 1e-05,
+          "over10": 0,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 124,
+          "p50": 4.44266,
+          "p95": 17.36618,
+          "maximum": 27.80575,
+          "over10": 19,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 124,
+          "p50": 0.0,
+          "p95": 1e-05,
+          "maximum": 1e-05,
+          "over10": 0,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 124,
+          "p50": 0.015,
+          "p95": 0.06236,
+          "maximum": 0.10806
+        },
+        "ratio": {
+          "count": 124,
+          "p50": 1.00555,
+          "p95": 1.11659,
+          "maximum": 1.45311
+        }
+      },
+      "0.62": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 5.88342,
+          "p95": 16.79234,
+          "maximum": 40.16782,
+          "over10": 29,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 1.3427,
+          "p95": 4.80208,
+          "maximum": 7.19616,
+          "over10": 0,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 2.81525,
+          "p95": 13.85694,
+          "maximum": 27.41607,
+          "over10": 14,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 125,
+          "p50": 2.2232,
+          "p95": 6.93139,
+          "maximum": 12.92961,
+          "over10": 3,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.02469,
+          "p95": 0.08807,
+          "maximum": 0.12709
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.00669,
+          "p95": 1.06857,
+          "maximum": 1.32564
+        }
+      },
+      "1.2": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 8.10587,
+          "p95": 24.41479,
+          "maximum": 39.54809,
+          "over10": 49,
+          "backwards": 0
+        },
+        "start40": {
+          "count": 125,
+          "p50": 2.75511,
+          "p95": 12.5901,
+          "maximum": 16.30322,
+          "over10": 14,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 1.80871,
+          "p95": 10.86802,
+          "maximum": 34.15294,
+          "over10": 12,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 125,
+          "p50": 1.47457,
+          "p95": 7.67069,
+          "maximum": 11.29559,
+          "over10": 1,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.02772,
+          "p95": 0.10998,
+          "maximum": 0.12646
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.00493,
+          "p95": 1.04279,
+          "maximum": 1.18493
+        }
+      },
+      "5.0": {
+        "requests": 125,
+        "paths": 125,
+        "start": {
+          "count": 125,
+          "p50": 7.1219,
+          "p95": 29.67427,
+          "maximum": 91.73578,
+          "over10": 53,
+          "backwards": 1
+        },
+        "start40": {
+          "count": 125,
+          "p50": 3.30578,
+          "p95": 14.33428,
+          "maximum": 18.11513,
+          "over10": 15,
+          "backwards": 0
+        },
+        "last10": {
+          "count": 125,
+          "p50": 0.66504,
+          "p95": 9.06027,
+          "maximum": 13.08086,
+          "over10": 5,
+          "backwards": 0
+        },
+        "last40": {
+          "count": 125,
+          "p50": 0.64773,
+          "p95": 5.76924,
+          "maximum": 9.57074,
+          "over10": 0,
+          "backwards": 0
+        },
+        "max_offset": {
+          "count": 125,
+          "p50": 0.03177,
+          "p95": 0.14697,
+          "maximum": 0.27133
+        },
+        "ratio": {
+          "count": 125,
+          "p50": 1.00133,
+          "p95": 1.01261,
+          "maximum": 1.0513
+        }
+      }
+    }
+  }
+}

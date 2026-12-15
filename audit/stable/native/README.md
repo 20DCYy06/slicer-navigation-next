@@ -20,3 +20,18 @@
 ## 复跑
 
 使用 R/stable/native 对应文件。prepare.py 从相邻 fixtures 和 observed 生成逐包 .in，跳过已完成项。仅在独立设备、网络及进程命名空间且自有 ROS Master 为 127.0.0.1:12130 时，按 R/stable/logs/offline-tools.json 中 mapbuild、replayMaps 与 fineReplay 的命令在 Noetic 编译并运行。fixed.py 首次生成 wall-phase.in，有输出后重跑给出表格。fine 目录只链接同名输入并设置 cell_size_m。map_overlap.py 在各自目录生成 JSON。C++ 只在一个包完整通过后将 .tmp 重命名为 .dat，修改设置应使用新目录。
+
+## 12 月 15 日 · 开阔区域的全局路径
+
+直接加载车上 Noetic 的 global_planner 1.17.3，调用 makePlan。[探针](phase.cpp)和[逐次记录](phase.csv)在同一个 20 m 方形已知全空地图中保持 10 cm 栅格。起点 x、y 各取 −0.1 mm、+0.1 mm、2.5、5、7.5 cm，角度取 0°、15°、30°、45°、−90°，直线长度 5、1.2、0.62、0.32 m。与实车相同的 Dijkstra、二次代价、方向模式与代价系数。下表为[按长度与组合汇总](phase.json)。以首末两端到沿程首个间距至少 15 / 10 cm 的点所成弦对目标方向的误差评估。横偏为路径点到直线的垂距，非车辆净距。
+
+| use_grid_path | old_navfn_behavior | 有路 | 起步误差超过 10° | 位置目标末段误差超过 10° | 横偏 P95 | 路长比中位数 |
+|---|---|---:|---:|---:|---:|---:|
+| true | true | 500 | 231 | 326 | 94.3 cm | 1.187 |
+| true | false | 408 | 171 | 226 | 92.1 cm | 1.115 |
+| false | true | 500 | 195 | 328 | 17.4 cm | 1.177 |
+| false | false | 499 | 140 | 50 | 11.9 cm | 1.004 |
+
+原版首末连接可受[整格坐标与亚格选项](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L104-L135)和[八邻域回溯](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/grid_path.cpp#L46-L81)影响。位置目标即使放宽终向容差，研究基底 33db560 和正式 TEB 包装层仍按末段 10 cm 填入优化方向。原生 TEB 确实在末点[复用最终方向](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/teb_local_planner_ros.cpp#L794-L816)。整格组合有 30 条末弦逆着目标方向，最大误差 165.95°。同时关闭两项后末段不再逆向，但起步最大误差仍有 91.74°。起点 (0.05, 0.05)、方向 30°、长度 0.32 m，梯度回溯在空图失败。保留这个失败，不能用平均误差掩盖。
+
+另把取向弦长改为 40 cm 时，梯度组合可解的 499 条中，起步超 10° 有 29 条，末段有 4 条。短于取样间距的输入以最后一个不短于 2 cm 的弦为准。仅合成路径统计，不代表闭环通过。复跑命令在 R/stable/logs/offline-tools.json 的 phaseRun 和 [analyze_phase.py](analyze_phase.py)。
