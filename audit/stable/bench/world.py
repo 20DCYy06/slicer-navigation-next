@@ -4,10 +4,10 @@ from pathlib import Path
 import numpy as np
 import actionlib,rospy
 from sensor_msgs.msg import LaserScan
-from nav_msgs.msg import Path as RosPath, OccupancyGrid
+from nav_msgs.msg import Path as RosPath, OccupancyGrid, Odometry
 from rospy.numpy_msg import numpy_msg
 from diagnostic_msgs.msg import DiagnosticArray
-from slicer_interfaces.msg import NavigateToPointAction, UgvStatus
+from slicer_interfaces.msg import NavigateToPointAction, UgvStatus, NavigationVelocity
 from slicer_interfaces.srv import Control
 from slicer_navigation.msg import PlannerVelocity
 from check_local_ros import Plant, goal, wait_for
@@ -80,6 +80,22 @@ class World(Plant):
   super().__init__(publish_gyro=True)
   self.publish_scan=False
   self.scan.unregister()
+  bias=math.radians(float(os.getenv('TEST_GYRO_DPS','0')))
+  if bias:
+   gyro=self.gyro_pub.publish
+   def biased(m):
+    w=m.angular_velocity
+    w.x,w.y,w.z=np.array([w.x,w.y,w.z])+bias*self.base_to_imu[2,:3]
+    gyro(m)
+   self.gyro_pub.publish=biased
+  if os.getenv('TEST_LIO_10HZ')=='1':
+   send=self.lio.publish
+   self.pending=None
+   def lower_rate(m):
+    # Record at 10 Hz, deliver one 50 ms tick later.
+    if self.pending is None:self.pending=m
+    else:send(self.pending);self.pending=None
+   self.lio.publish=lower_rate
   if self.delayed:self.sensed=rospy.Subscriber('/ugv/internal/driver_status',UgvStatus,self.measured,queue_size=1,tcp_nodelay=True)
  def tick(self,event):
   super().tick(event)
@@ -126,7 +142,16 @@ def main(name):
  def read(dst):
   def add(m):dst.append((m.header.stamp.to_sec(),m.twist.linear.x,m.twist.angular.z))
   return add
+ nav=[];lio=[];relative=[]
+ def yaw(dst):
+  def add(m):
+   q=m.pose.pose.orientation
+   dst.append((m.header.stamp.to_sec(),rospy.Time.now().to_sec(),math.atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.z**2+q.y**2))))
+  return add
  subs=[rospy.Subscriber('/ugv/internal/move_base/GlobalPlanner/plan',RosPath,plan,queue_size=1),
+  rospy.Subscriber('/ugv/internal/nav_velocity',NavigationVelocity,read(nav)),
+  rospy.Subscriber('/lio/odom',Odometry,yaw(lio)),
+  rospy.Subscriber('/ugv/internal/relative_odom',Odometry,yaw(relative)),
   rospy.Subscriber('/ugv/status',UgvStatus,status.append),rospy.Subscriber('/ugv/internal/base_status',UgvStatus,base.append),
   rospy.Subscriber('/ugv/internal/body_velocity',TwistStamped,read(body)),
   rospy.Subscriber('/ugv/internal/move_base/TebLocalPlannerROS/command',PlannerVelocity,read(planner)),
@@ -157,10 +182,11 @@ def main(name):
   result=h.get_result();time.sleep(.9)
   summary=dict(scene=name,appear=p.appear,coast=p.delayed,start=p.start,elapsed=end-p.start,code=result.code,reason=result.reason,stopped=result.stop_valid and result.stopped,resid=result.position_error_m if result.position_error_valid else None,truth=[p.x,p.y,p.yaw],target=target)
   print(json.dumps(summary,ensure_ascii=False),flush=True)
+  summary.update(profile={k:v for k,v in os.environ.items() if k.startswith('TEST_')})
   (out/'trial.json').write_text(json.dumps(summary,indent=2))
  finally:
   p.stop()
   (out/'plans.json').write_text(json.dumps(plans))
-  for key,rows in [('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
+  for key,rows in [('nav',nav),('lio_yaw',lio),('relative_yaw',relative),('panel',maps),('returns',p.returns),('pose',p.poses),('body',body),('guard',guard),('planner',planner),('base',[(m.header.stamp.to_sec(),m.active_velocity_source,m.stop_valid,m.stopped,m.reason)for m in base]),('status',[(m.header.stamp.to_sec(),m.phase,m.navigation_reason,m.pose_valid,m.stopped)for m in status])]:
    with (out/(key+'.csv')).open('w') as f:csv.writer(f).writerows(rows)
 if __name__=='__main__':main(sys.argv[1])

@@ -15,3 +15,4 @@
 - [稳定线对照与复跑](audit/stable/README.md)。array2、repeat、fresh、finite、split 已归档。动态横板存在到达却发生几何接触的反例。候选 583bd5d 已干净构建，turn、reserve 已完成。继续比较观测分层与制动预留，勿把更新频率、上限或模型中毫米级净距单独当作实车改善。只在隔离内试配置。
 - 上游 5845a96 在 R/upstream/r1215 完成主线复核，原始与修正结果已归档。ISSUE.md 为本地草稿。
 - R/stable/observed 和 fixtures 的缓存已补齐。先读 audit/stable/README.md 末节。稳定线 2b168d5 导航起转改用连续 LIO，保留 583bd5d 隔离安装在 R/stable/installed。续跑 bench/imu-* 后对照转角、板前短促给速与制动余量。当前未决定采纳参数变更。
+- 11:04 续点。起转与安装已复核，见 audit/stable/README.md。切勿上车，先处理 bench/full1-candidate-trace 中能重复通过静墙的安全反例。R/stable/native 下已有 24 组扫描输入及原生图层回放。分清 footprint 清除、无有效回波清除与刹停滞后。geo 旧单天线测试应显式覆盖 baseline=0.40。

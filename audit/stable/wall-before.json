@@ -1,0 +1,477 @@
+{
+  "full0-base-trace": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "wall_x": 0.9768,
+    "min_gap_m": -0.72164,
+    "commands": [
+      [
+        22.068,
+        0.3035,
+        true
+      ],
+      [
+        23.168,
+        0.1159,
+        false
+      ],
+      [
+        25.33,
+        0.1159,
+        true
+      ],
+      [
+        25.689,
+        0.0852,
+        false
+      ],
+      [
+        27.866,
+        0.0841,
+        true
+      ],
+      [
+        28.126,
+        0.0675,
+        false
+      ],
+      [
+        30.332,
+        0.0675,
+        true
+      ],
+      [
+        30.532,
+        0.0564,
+        false
+      ],
+      [
+        31.752,
+        0.0564,
+        true
+      ],
+      [
+        35.822,
+        -0.7216,
+        false
+      ]
+    ],
+    "first_contact_s": 32.21219086647034,
+    "visibility_changes": [],
+    "actions": null
+  },
+  "full0-candidate-trace": {
+    "revision": "2b168d5e42ea3f5adb3d00e20006d0ca8f7585aa",
+    "wall_x": 0.98618,
+    "min_gap_m": 0.06361,
+    "commands": [
+      [
+        21.973,
+        0.3025,
+        true
+      ],
+      [
+        23.024,
+        0.1357,
+        false
+      ],
+      [
+        25.201,
+        0.1357,
+        true
+      ],
+      [
+        25.541,
+        0.1053,
+        false
+      ],
+      [
+        27.721,
+        0.1053,
+        true
+      ],
+      [
+        28.021,
+        0.0817,
+        false
+      ],
+      [
+        30.201,
+        0.0817,
+        true
+      ],
+      [
+        30.401,
+        0.0701,
+        false
+      ],
+      [
+        31.575,
+        0.0687,
+        true
+      ],
+      [
+        31.701,
+        0.0636,
+        false
+      ]
+    ],
+    "first_contact_s": null,
+    "visibility_changes": [
+      {
+        "grid_stamp": 21.9545,
+        "received": 21.9709,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 21.8138
+      },
+      {
+        "grid_stamp": 31.9549,
+        "received": 31.9747,
+        "center": false,
+        "lethal": 1,
+        "near_x": 0.1793,
+        "measured_m": 0.1793,
+        "scan_stamp": 31.8139
+      }
+    ],
+    "actions": null
+  },
+  "full1-base-trace": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "wall_x": 0.95742,
+    "min_gap_m": 0.03823,
+    "commands": [
+      [
+        22.028,
+        0.3036,
+        true
+      ],
+      [
+        23.028,
+        0.1452,
+        false
+      ],
+      [
+        25.208,
+        0.1452,
+        true
+      ],
+      [
+        25.608,
+        0.1063,
+        false
+      ],
+      [
+        27.768,
+        0.1063,
+        true
+      ],
+      [
+        28.248,
+        0.0602,
+        false
+      ],
+      [
+        30.408,
+        0.0602,
+        true
+      ],
+      [
+        30.608,
+        0.0491,
+        false
+      ],
+      [
+        31.808,
+        0.0491,
+        true
+      ],
+      [
+        32.016,
+        0.0382,
+        false
+      ]
+    ],
+    "first_contact_s": null,
+    "visibility_changes": [
+      {
+        "grid_stamp": 21.9668,
+        "received": 21.9887,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 21.8628
+      }
+    ],
+    "actions": null
+  },
+  "full1-candidate-trace": {
+    "revision": "2b168d5e42ea3f5adb3d00e20006d0ca8f7585aa",
+    "wall_x": 0.97616,
+    "min_gap_m": -0.72707,
+    "commands": [
+      [
+        22.081,
+        0.3039,
+        true
+      ],
+      [
+        23.241,
+        0.1154,
+        false
+      ],
+      [
+        25.401,
+        0.1154,
+        true
+      ],
+      [
+        25.761,
+        0.0852,
+        false
+      ],
+      [
+        27.901,
+        0.0852,
+        true
+      ],
+      [
+        28.161,
+        0.0643,
+        false
+      ],
+      [
+        30.321,
+        0.0643,
+        true
+      ],
+      [
+        30.541,
+        0.0534,
+        false
+      ],
+      [
+        31.681,
+        0.0534,
+        true
+      ],
+      [
+        35.781,
+        -0.7271,
+        false
+      ]
+    ],
+    "first_contact_s": 32.16054630279541,
+    "visibility_changes": [
+      {
+        "grid_stamp": 22.3681,
+        "received": 22.3802,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.3971,
+        "measured_m": 0.3971,
+        "scan_stamp": 22.2543
+      },
+      {
+        "grid_stamp": 30.768,
+        "received": 30.788,
+        "center": false,
+        "lethal": 1,
+        "near_x": 0.1692,
+        "measured_m": 0.1692,
+        "scan_stamp": 30.6545
+      }
+    ],
+    "actions": null
+  },
+  "bt0-base-wall": {
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "wall_x": 0.42,
+    "min_gap_m": 0.05198,
+    "commands": [
+      [
+        1.581,
+        0.305,
+        true
+      ],
+      [
+        2.481,
+        0.1665,
+        false
+      ],
+      [
+        4.641,
+        0.1665,
+        true
+      ],
+      [
+        5.161,
+        0.1027,
+        false
+      ],
+      [
+        7.342,
+        0.1015,
+        true
+      ],
+      [
+        7.641,
+        0.0796,
+        false
+      ],
+      [
+        9.821,
+        0.0796,
+        true
+      ],
+      [
+        10.101,
+        0.063,
+        false
+      ],
+      [
+        11.281,
+        0.063,
+        true
+      ],
+      [
+        11.506,
+        0.052,
+        false
+      ]
+    ],
+    "first_contact_s": null,
+    "visibility_changes": [
+      {
+        "grid_stamp": 0.697,
+        "received": 0.7032,
+        "center": false,
+        "lethal": 0,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 0.5955
+      },
+      {
+        "grid_stamp": 1.0955,
+        "received": 1.1008,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 0.9951
+      }
+    ],
+    "actions": [
+      [
+        "direct",
+        1.406965970993042,
+        11.20659327507019,
+        15,
+        "HARD_STOP d_free=0.045 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+        true,
+        0.24200970741783712
+      ],
+      [
+        "go",
+        11.207110404968262,
+        12.569540023803711,
+        15,
+        "HARD_STOP d_free=0.034 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+        true,
+        0.2530165765342397
+      ]
+    ]
+  },
+  "bt0-candidate-wall": {
+    "revision": "2b168d5e42ea3f5adb3d00e20006d0ca8f7585aa",
+    "wall_x": 0.42,
+    "min_gap_m": 0.05327,
+    "commands": [
+      [
+        1.441,
+        0.305,
+        true
+      ],
+      [
+        2.342,
+        0.1665,
+        false
+      ],
+      [
+        4.521,
+        0.1665,
+        true
+      ],
+      [
+        5.021,
+        0.1078,
+        false
+      ],
+      [
+        7.181,
+        0.1078,
+        true
+      ],
+      [
+        7.481,
+        0.0851,
+        false
+      ],
+      [
+        9.641,
+        0.0851,
+        true
+      ],
+      [
+        9.903,
+        0.0686,
+        false
+      ],
+      [
+        11.061,
+        0.0674,
+        true
+      ],
+      [
+        11.261,
+        0.0533,
+        false
+      ]
+    ],
+    "first_contact_s": null,
+    "visibility_changes": [
+      {
+        "grid_stamp": 1.0509,
+        "received": 1.0558,
+        "center": true,
+        "lethal": 11,
+        "near_x": 0.42,
+        "measured_m": 0.42,
+        "scan_stamp": 0.9506
+      }
+    ],
+    "actions": [
+      [
+        "direct",
+        1.3618698120117188,
+        10.947108507156372,
+        15,
+        "HARD_STOP d_free=0.050 m cap=0.000 m/s (CLOSE_OBSTACLE output braking sweep)",
+        true,
+        0.23643687495207097
+      ],
+      [
+        "go",
+        10.949138641357422,
+        12.338127613067627,
+        15,
+        "HARD_STOP d_free=0.039 m cap=0.000 m/s (CLOSE_OBSTACLE output braking sweep)",
+        true,
+        0.2517346507899313
+      ]
+    ]
+  }
+}

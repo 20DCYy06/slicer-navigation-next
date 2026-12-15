@@ -9,6 +9,7 @@ name=$2
 shift 2
 out="$ST/bench/$name"
 mkdir -p "$out" "$ROS_HOME"
+cp "$install/.slicer-candidate-revision" "$out/revision"
 source "$install/setup.bash"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH="$CR/tests:$PYTHONPATH" ST_RESULT="$out"
 cd "$CR"
