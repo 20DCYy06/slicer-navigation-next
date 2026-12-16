@@ -230,6 +230,24 @@ def _sweep_steps(horizon, edge_speed, resolution, max_step=.1):
     return max(1, math.ceil(horizon / step))
 
 
+def _sweep_box_clear(samples, extent, grid):
+    """A clear bounding box proves clearance. Any doubt uses the full sweep."""
+    ox, oy, yaw = grid['origin']
+    if yaw or 'unsigned' not in grid:
+        return False
+    # An integration step moves the centre by at most half a cell.
+    # Include one cell to cover interpolation and rounding at boundaries.
+    r = grid['resolution']
+    margin = extent + r
+    xs, ys, _ = zip(*(pose for pose, _ in samples))
+    x0, x1 = math.floor((min(xs) - ox - margin) / r), math.floor((max(xs) - ox + margin) / r)
+    y0, y1 = math.floor((min(ys) - oy - margin) / r), math.floor((max(ys) - oy + margin) / r)
+    if x0 < 0 or y0 < 0 or x1 >= grid['width'] or y1 >= grid['height']:
+        return False
+    # This is a view of the signed map. Unknown (-1) is 255.
+    return int(grid['unsigned'][y0:y1 + 1, x0:x1 + 1].max()) < 100
+
+
 def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     linear, lateral, angular = twist
     speed = math.hypot(linear, lateral)
@@ -282,7 +300,10 @@ def _stopping_sweep(pose, entry, twist, limits, grid, dt):
     def pose_at(t):
         return sample_at(t)[0]
 
-    collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps)
+    if _sweep_box_clear(samples, extent, grid):
+        collision, cause, end = None, "", horizon
+    else:
+        collision, cause, end = _first_collision(pose_at, limits.footprint, grid, horizon, steps)
     distance = math.inf if collision is None else sample_at(collision)[1]
     budget = samples[-1][1]
     turns = angular or entry[2]

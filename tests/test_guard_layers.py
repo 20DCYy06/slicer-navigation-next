@@ -1,7 +1,9 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
+import numpy as np
 import yaml
 
 
@@ -91,6 +93,23 @@ class GuardLayersTest(unittest.TestCase):
     def test_v110_braking_distance_includes_reaction(self):
         limits = motion_guard.MotionLimits(self.settings)
         self.assertAlmostEqual(limits.braking_distance(.8), .9111111)
+
+    def test_only_a_fully_observed_empty_sweep_can_skip_polygon_checks(self):
+        grid = grid_with_obstacle()
+        cells = np.zeros((grid['height'], grid['width']), dtype='i1')
+        grid.update(data=memoryview(cells.ravel()), unsigned=cells.view('u1'))
+        with patch.object(motion_guard, '_footprint_blockage',
+                          wraps=motion_guard._footprint_blockage) as narrow:
+            self.assertEqual(self.command(grid), (CRUISE, ""))
+            narrow.assert_not_called()
+            # Beyond the initial pose, inside the braking sweep.
+            for value in (-1, 100):
+                cells[50, 71] = value
+                self.assertEqual(self.command(grid)[0], ZERO)
+            # The enclosing disk reaches farther sideways than the body.
+            cells[50, 71], cells[55, 71] = 0, 100
+            self.assertEqual(self.command(grid), (CRUISE, ""))
+            narrow.assert_called()
 
     def test_field_sweep_includes_measured_coast_and_command_delay(self):
         # The old sweep at 0.456 m/s left less than a millimetre beyond
