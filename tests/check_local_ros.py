@@ -36,7 +36,7 @@ class Plant:
         self.lock = Lock()
         self.x = self.y = self.yaw = 0.0
         self.last_command = None
-        self.last_tick = time.monotonic()
+        self.last_tick = rospy.Time.now().to_sec()
         self.motion_count = 0
         self.publish_scan = True
         base_laser = rospy.get_param("/slicer_lio_projector/base_to_laser")
@@ -62,21 +62,36 @@ class Plant:
 
     def on_velocity(self, msg):
         with self.lock:
+            self.advance(msg.header.stamp.to_sec())
             self.last_command = msg
             if abs(msg.twist.linear.x) + abs(msg.twist.angular.z) > 1e-5:
                 self.motion_count += 1
 
+    def advance(self, now):
+        # Integrate each sample until its replacement or expiry. A delayed
+        # sensor timer must not truncate the motion or apply a new speed early.
+        start = self.last_tick
+        self.last_tick = max(start, now)
+        cmd = self.last_command
+        if cmd is None:
+            return
+        received = cmd.header.stamp.to_sec()
+        dt = min(now, received + .25) - max(start, received)
+        if dt <= 0.:
+            return
+        angle = cmd.twist.angular.z * dt
+        distance = cmd.twist.linear.x * dt
+        if angle:
+            distance *= math.sin(.5 * angle) / (.5 * angle)
+        self.x += math.cos(self.yaw + .5 * angle) * distance
+        self.y += math.sin(self.yaw + .5 * angle) * distance
+        self.yaw += angle
+
     def tick(self, _event):
-        stamp = rospy.Time.now()
-        now = time.monotonic()
         with self.lock:
-            interval = min(0.10, now - self.last_tick)
-            self.last_tick = now
+            stamp = rospy.Time.now()
+            self.advance(stamp.to_sec())
             cmd = self.last_command
-            if cmd is not None and 0.0 <= (stamp - cmd.header.stamp).to_sec() < 0.25:
-                self.x += math.cos(self.yaw) * cmd.twist.linear.x * interval
-                self.y += math.sin(self.yaw) * cmd.twist.linear.x * interval
-                self.yaw += cmd.twist.angular.z * interval
             transform = quaternion_matrix(quaternion_from_euler(0, 0, self.yaw))
             transform[:3, 3] = [self.x, self.y, 0.0]
             publish_scan = self.publish_scan
