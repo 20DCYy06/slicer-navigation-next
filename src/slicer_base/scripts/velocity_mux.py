@@ -143,8 +143,10 @@ class MuxNode:
         self.policy = VelocityMux(self.timeout)
         marker = rospy.get_param("~estop_marker", "")
         self.estop_marker = Path(marker) if marker else None
-        if self.estop_marker is not None and self.estop_marker.exists():
-            # A past e-stop requires an explicit Release after restart.
+        # Enter Hold before subscribing, including when a supervised trial
+        # starts without a previous e-stop. Only an explicit Release clears it.
+        if (rospy.get_param("~start_held", False)
+                or (self.estop_marker is not None and self.estop_marker.exists())):
             self.policy.hold(time.monotonic(), rospy.Time.now().to_sec())
         self.limits = MotionLimits(motion)
         self.unguarded_authority = None
