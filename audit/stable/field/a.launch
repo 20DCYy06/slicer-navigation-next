@@ -1,0 +1,24 @@
+<launch>
+  <arg name="physical" default="false"/>
+  <arg name="rtk" default="false"/>
+  <arg name="marker"/>
+  <arg name="gamepad" default=""/>
+  <arg name="gnss_device" default="/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"/>
+  <param name="/slicer_velocity_mux/start_held" value="true" type="bool"/>
+  <param name="/research/version" value="$(env SLICER_TRIAL_REV)" type="str"/>
+  <param name="/research/session" value="$(env SLICER_TRIAL_DIR)" type="str"/>
+  <include file="$(find slicer_bringup)/launch/field_base.launch">
+    <arg name="driver_mock" value="$(eval not arg('physical'))"/>
+    <arg name="gamepad_device" value="$(arg gamepad)"/>
+    <arg name="estop_marker" value="$(arg marker)"/>
+  </include>
+  <include if="$(arg physical)" file="$(find slicer_bringup)/launch/field_localization.launch">
+    <arg name="outdoor" value="$(arg rtk)"/>
+    <arg name="start_gnss" value="$(arg rtk)"/>
+    <arg name="gnss_serial_device" value="$(arg gnss_device)"/>
+  </include>
+  <include unless="$(arg physical)" file="$(find slicer_localization)/launch/localization.launch">
+    <arg name="start_lio" value="false"/>
+  </include>
+  <include file="$(find slicer_navigation)/launch/navigation.launch"/>
+</launch>

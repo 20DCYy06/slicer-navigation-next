@@ -1,0 +1,23 @@
+#!/bin/bash
+# A clean ROS overlay, including when invoked from an AMCL terminal or systemd.
+set -eo pipefail
+root=$(cd "$(dirname "$0")" && pwd -P)
+exec env -i HOME="$HOME" USER="$(id -un)" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID/bus" \
+  PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  /bin/bash -ec '
+    root=$1
+    shift
+    source "$root/release/install/setup.bash"
+    export ROS_MASTER_URI=http://127.0.0.1:12177 ROS_IP=127.0.0.1
+    export SLICER_TRIAL_REV=$(cat "$root/release/install/.slicer-candidate-revision")
+    link=$XDG_RUNTIME_DIR/slicer-trial-1217
+    if [[ -L "$link" ]]; then
+        export SLICER_TRIAL_DIR=$(readlink -e "$link")
+        export ROS_HOME="$SLICER_TRIAL_DIR/ros"
+    else
+        export ROS_HOME=$HOME/workspace/data/field-1217/prep
+    fi
+    cd "$root"
+    exec "$@"
+  ' -- "$root" "$@"

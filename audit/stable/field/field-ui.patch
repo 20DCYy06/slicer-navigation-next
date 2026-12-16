@@ -1,0 +1,27 @@
+--- a/release/install/lib/slicer_operator_ui/operator_ui.py
++++ b/release/install/lib/slicer_operator_ui/operator_ui.py
+@@ -19,0 +20 @@
++from std_msgs.msg import Bool
+@@ -400 +401 @@
+-        self.setWindowTitle("Slicer 现场操作")
++        self.setWindowTitle("Slicer 研究 A · 独立控制")
+@@ -415,0 +417,6 @@
++        self.emergency_pub = None
++        stop = QtWidgets.QPushButton("研究 A   ·   急停", objectName="TrialStop")
++        stop.setMinimumHeight(54)
++        stop.setStyleSheet("background:#b32028;color:white;font-weight:bold;font-size:22px;")
++        stop.pressed.connect(self.emergency_stop)
++        side.addWidget(stop)
+@@ -459,0 +467,2 @@
++        for inactive in (*self.service_buttons.values(), air_ground_button, self.record_button):
++            inactive.hide()
+@@ -599,0 +609,7 @@
++    def emergency_stop(self):
++        if self.emergency_pub is None:
++            caption(self.notice, "急停接口未连接，请立即人工停机", "stop")
++            return
++        self.emergency_pub.publish(Bool(data=True))
++        caption(self.notice, "已发急停请求，请确认车辆停稳", "stop")
++
+@@ -603,0 +620 @@
++            self.emergency_pub = rospy.Publisher("/cup_nav/emergency_stop", Bool, queue_size=1, latch=True)
