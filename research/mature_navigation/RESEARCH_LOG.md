@@ -761,3 +761,12 @@
 - 首次 1024×600 无窗口管理器 Xvfb 无法最大化 1280×720 应用，截图侧栏不全。真实桌面只读核实为 1280×720，工作区宽 1208。两版在 Qt 离线布局 1208×650、1024×560 及 1280×720 上急停键均在窗口内，按钮实际高 35 px。现场以屏幕可见、实际可操作为准。
 - gesture-a1 用 1280×720 虚拟桌面在假底盘按键、按下、拖动、释放，使用原发布 Qt 中嵌入的 RViz。一次 2D Nav Goal 对应一个 map 位置目标 (2.0, -0.0125) m，无终向，6.80 s 成功停稳，回报误差 9.88 cm。峰值 0.45 m/s，无中途停顿。随后 Hold 并两次 restore，服务交接由替身执行。公开接口无实车发点。
 - 现场参考 ~/workspace/data/field-1217/README.md。当地标记在本机 RTK.txt，六点通过采集哈希检查，并对照原小屏右侧经度上、纬度下的实际输入函数，未发往 ROS。旧 check 脚本固定连接 11311，勿把它用于研究 12177。另测 A 带 RTK 时，在命令 ./run a --rtk 完成并核对会话后，使用 R/stable/field17/field-rtk-read.sh 的旁路检查。未实车验证 RTK。本页只保存点号语义和结果，坐标不入库。
+
+### 12 月 17 日场地准备续 · 超窗和单任务封路
+
+- [缩窗对照](../../audit/stable/field-b/rolling.csv)。只把全局地图两边从 140 m 各改为 8 m，终点 (8.9, 0.1) m 在两道错位墙后。A 第 15.18 s 的全局路径已接原目标，24.32 s 到达，B 自选两处后第 27.36 s 接原目标，35.87 s 到达。各 1 场，模拟全程无接触。实车地图未改。
+- [两轮封路](../../audit/stable/field-b/closure.csv)。在无硬件私有 ROS1 假底盘上对 bench/world.py 依次打 rooms.patch、closure.patch。设置 LARGE_ROOM=1，COAST=1，TEST_LIO_10HZ=1，TEST_YAW_TICK=1，TEST_GYRO_DPS=3.4。首次 x 经过 1.50 m 后整个出口永久关闭，导航只收到随车更新的仿真扫描和一次公开目标。两版均在 x=0.70 m 的通道入口外侧有场地可绕。最小间隙用仿真真值、前后两版模型并集，计入关闭时刻。
+- g1 先 A 后 B，用封存安装的导航，未接实体设备。A 掉头后在入口外侧停住，78 s 超时。B 前进更深，初次规划失败后在入口外选 (0.75, 1.75) m，再回到原目标，用时 57.85 s。g2 颠倒顺序，在两套插件上加入 [只读诊断](../../audit/stable/field-b/observer.patch)，两版均超时。四次都离开通道、零接触、无 Guard 硬停，结束时确认停稳。
+- g2A 417/610 次到达 TEB 返回有效解后被包装层拒绝，g2B 193/399 次。以上 610 个被拒候选的前向速度全部低于 −0.01 m/s，其中 462 次为 −0.1 m/s 附近。g2B 另有一次截短参考点在容差内，未请求 TEB。不能把第 2 轮内部数据直接归到没有诊断的第 1 轮。两轮时间调度和姿态不同，无法推断成功率。
+- 实际 Noetic TEB 0.9.1。上游 [差速运动学代价](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/include/teb_local_planner/g2o_types/edge_kinematics.h#L57-L99) 对后退是软惩罚，[轨迹初始化](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/optimal_planner.cpp#L214-L240) 与每轮优化有区别。前进执行策略不接受实质倒车。仅在离线副本将前进权重从 10 改到 1000，与非完整约束权重一致，保留执行层和 Guard。fwA、fwB 首轮分别 34.50、57.88 s 到达，两次均无负向拒绝。仍待独立反例，禁止据此更换已封存的体验版。
+- 原始试验在 R/stable/bench/{g1,g2,fw}{A,B}-candidate-closure 和 roll{A,B0}-candidate-outside。R/stable/field17/b/gate 中有独立源码、诊断动态库和绘图脚本，图在 ~/workspace/data/field-1217/comparison/closure.png。现场只安排静态场景，不让人员临时阻挡。

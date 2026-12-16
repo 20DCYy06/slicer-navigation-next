@@ -1,0 +1,16 @@
+--- a/world.py
++++ b/world.py
+@@ -81,0 +82,4 @@
++# Block a previously observed passage only after the vehicle entered.
++# The navigation stack receives the original public goal and laser scans only.
++SCENES['closure']=((6.6,0.08),[(.70,-1.23,4.57,-1.13),(.70,1.0,4.57,1.10)])
++
+@@ -85 +89,4 @@
+- if appear is not None and appear<=elapsed<appear+3.5:
++ if name=='closure':
++  if appear is not None and elapsed>=appear:
++   boxes=boxes+[(4.46,-1.23,4.57,1.1)]
++ elif appear is not None and appear<=elapsed<appear+3.5:
+@@ -157 +164 @@
+-  if self.scene in ('appear','late') and self.appear is None and e>=0 and pose[0]>=1.50:
++  if self.scene in ('appear','late','closure') and self.appear is None and e>=0 and pose[0]>=1.50:

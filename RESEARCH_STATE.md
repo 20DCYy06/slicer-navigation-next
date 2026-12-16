@@ -7,6 +7,8 @@
 - 赛后按[取证说明](audit/stable/FIELD_REVIEW.md)离线生成每个公开目标的地图、轨迹、指令和反馈，未封口段在副本上修复。假底盘跨分段、急停及中断场景均已验证。
 - 快速操作卡在 ~/workspace/data/field-1217/README.md，现场资料不进 Git。A 原始激光与 IMU 旧包只读回放正常起图，有时延峰值。另在 1280×720 虚拟桌面实际拖动成功。先确认右上红键、定位、地图与独立停机手段，再由现场操作者发点。若测 RTK，研究会话使用 R/stable/field17/field-rtk-read.sh，旧检查指向 11311。
 
+- 驶入后封路的假底盘实验另存 R/stable/field17/b/gate。g1A 与 g1B 都掉头离开，A 超时、B 到达。第二轮两版都卡在外侧转角，TEB 反复给出执行层不接受的负向指令。场地 A/B 未动，局部试验仅在离线挂载。
+
 ## 本轮进度
 
 - 稳定线在主仓库 build/worktrees/stable-1214，research/stable-navigation-1214，独立安装 333c978 已保存。正式速度上限 0.55 m/s，候选 TEB 巡航 0.45 m/s，0.55 压力模拟有接触反例。无真实验收。详见[稳定线记录](audit/stable/README.md)末尾。

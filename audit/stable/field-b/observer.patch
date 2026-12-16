@@ -1,0 +1,45 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -1,3 +1,4 @@
++#include <fstream>
+ #include <slicer_navigation/PlannerVelocity.h>
+ #include <slicer_navigation/planner_window.h>
+ #include <slicer_navigation/wheel_speed_limit.h>
+@@ -72,6 +73,12 @@
+     if (!teb_params_.getParamCached("xy_goal_tolerance", tolerance)) tolerance = .20;
+     const double margin = costmap_->getCostmap()->getResolution();
+     auto prefix = trackingPrefix(plan, std::max(lookahead_, tolerance + 2. * margin));
++    if (std::getenv("ST_RESULT")) {
++      static std::ofstream f(std::string(std::getenv("ST_RESULT"))+"/prefix.csv");
++      f << ros::Time::now().toNSec() << "," << prefix.size()
++        << "," << plan.front().pose.position.x << "," << plan.front().pose.position.y << ","
++        << tracking_goal_.pose.position.x << "," << tracking_goal_.pose.position.y << std::endl;
++    }
+     tracking_ = prefix.size() >= 2 && teb_->setPlan(prefix);
+     // A provisional global path may have no observed prefix yet. Let
+     // move_base wait and replan while holding still.
+@@ -91,9 +98,11 @@
+     }
+     computed_ = false;
+     bool valid = !matchesPlan(goal);
++    int check = valid ? 0 : (tracking_ ? 2 : 1);
+     if (!valid && tracking_ && (tracksRealGoal(goal) || provisionalTargetAhead())) {
+       refreshWindow();
+       valid = teb_->computeVelocityCommands(candidate);
++      check = valid ? 4 : 3;
+       // TEB needs a positive reverse bound internally. Field navigation is
+       // forward only. Preserve in-place turns with sub-stop solver residuals.
+       valid = valid && std::isfinite(candidate.linear.x) && std::isfinite(candidate.angular.z) &&
+@@ -101,6 +110,12 @@
+       if (valid && candidate.linear.x < 0.) candidate.linear.x = 0.;
+       computed_ = valid;
+     }
++    if (std::getenv("ST_RESULT")) {
++      static std::ofstream f(std::string(std::getenv("ST_RESULT"))+"/solver.csv");
++      f << stamped.header.stamp.toNSec() << "," << check << "," << valid << ","
++        << candidate.linear.x << "," << candidate.angular.z << ","
++        << tracking_goal_.pose.position.x << "," << tracking_goal_.pose.position.y << std::endl;
++    }
+     if (valid) {
+       if (wheel_speed_limit_ > 0.) {
+         // Keep curvature when trading cruise speed for yaw authority.

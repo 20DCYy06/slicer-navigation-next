@@ -1,0 +1,5 @@
+kit,record,closure_s,max_ingress_m,exited_s,picks,success,code,stopped,contact,distance,elapsed,turn,clearance,truth_error,pauses,hard
+A,g1A-candidate-closure,4.4,2.261,32.876,0,False,11,True,False,4.93247,78.08295,6.75399,0.23658,6.42837,2,0
+B,g1B-candidate-closure,4.33,3.803,31.671,1,True,0,True,False,14.92835,57.84884,10.55452,0.19965,0.04327,4,0
+A,g2A-candidate-closure,4.381,2.249,33.098,0,False,11,True,False,5.64499,78.14199,11.51123,0.23785,6.27417,4,0
+B,g2B-candidate-closure,4.378,3.822,31.838,1,False,11,True,False,8.27344,80.05289,8.5068,0.21055,6.49586,6,0
