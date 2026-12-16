@@ -44,3 +44,13 @@
 - [全局坐标转换](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L195-L211)中的非旧模式扣除半个栅格。[Dijkstra](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/dijkstra.cpp#L129)调用整数 toIndex 时舍弃小数。由此重算挡板端部 1,650 个请求，修改后的索引是否可用逐一吻合原生返回结果。恢复旧坐标，保留连续回溯，再做整车仿真。不能据此断定任何一个历史事故的原因。
 - 每种配置另测 4,200 个短程空图目标，全部返回路径。双关有 4 条按 15 cm 取向超过 90°。地图原点从 −10 m 改为 −5 m 后，上一节的短距失败未再出现。保留两组结果。
 - [两端组合](proximity.csv.gz)与[仅关整格提取](legacy.csv.gz)可直接运行 [near_stats.py](near_stats.py) 重算[摘要](near_summary.json)。原生再跑用 R/stable/logs/offline-tools.json 的 phaseTrial。legacyTrial 把 proximity.cpp 内的 {3,0} 换成 {1}，输出改名为 legacy.csv.part。
+
+## 位置终向的相同输入复算
+
+使用 Noetic [TEB 0.9.1 的初始化](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/timed_elastic_band.cpp#L376-L438)。初始优化中，开启 global_plan_overwrite_orientation 会逐段对下一点取 atan2，包括坐标相同的相邻点。[旧坐标模式](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L375-L390)在回溯终点后追加真目标，[调用处](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L300-L318)再追加一次。关闭覆盖时使用[全局规划器的原生方向](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/orientation_filter.cpp#L107-L120)，窗口沿用 2。只改变初始化。包装器对无终向请求的末向选择是另一个变量。
+
+[输入](terminal.in.gz)来自 trip、same2、look1、yaw1、yaw2、ref2 各段。用 [terminal_inputs.py](terminal_inputs.py) 选出收到计划时已收到的位姿和速度，原点偏差不超过 20 cm，整段长度小于 2.39 m，距目标超过 20 cm，去掉同一段中位姿速度四舍五入到 0.01 后相同的记录。237 行并非独立任务。每组全都用[同一份参数](terminal.yaml)与本机 TebOptimalPlanner，全程不使用未来反馈。未重建障碍、历史优化、TF 插值和裁剪。仅检验冷启动中末向与路径点的影响。未做限幅，vx 不是车轮指令。原始行顺序为案例、相对秒、x、y、偏航、v、w、点数、坐标对。
+
+- [terminal_variants.py](terminal_variants.py) 生成四种轨迹。[terminal.cpp](terminal.cpp) 比较原有 10 cm 取向 last、首尾方向 prefix 和车体到目标方向 robot。R/stable/native 中保留构建产物。在无设备隔离目录加载 terminal.yaml 到 /TebLocalPlannerROS 后运行，输入为工作目录内的 terminal.in，输出 terminal.csv.part。命令存于 offline-tools.json 的 terminalCmd、terminalVariants 和 terminalInherit。
+- [开启覆盖](terminal.csv.gz) 和 [沿用方向](terminal-inherit.csv.gz) 各 2844 次。每组 237 行，均成功求出解。开启覆盖、原始路径下 last、prefix、robot 依次 19、20、20 个 vx < −0.01 m/s，分别有 41 行 vx < 0.0175 m/s，不能把求解成功当作新运动。41 行全部来自两个失败的绕楼第三段。关闭覆盖用 last 仍有 21 个 vx < −0.01，尚无脱困证据。
+- 按 last 统计的转角中位数，原始 3.718、仅去重 2.969、原始路径沿用全局方向 1.082 rad。原始与沿用方向的规划弧长比中位数 1.146 与 1.032，优化出的时长中位数 6.435 与 3.835 s，均不代表真实耗时。exact、outer 删掉拐点，可能穿过原障碍，不上车。另以同机真实插件闭环核对。
