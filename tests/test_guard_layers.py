@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -67,7 +68,10 @@ class GuardLayersTest(unittest.TestCase):
         self.assertEqual(teb["max_global_plan_lookahead_dist"], 2.4)
         global_radius = global_map["inflation_layer"]["inflation_radius"]
         local_radius = local_map["inflation_layer"]["inflation_radius"]
-        self.assertEqual(global_radius, .32)
+        # Noetic rounds up. 0.32 m on this map charged a fourth 10 cm ring.
+        self.assertEqual(global_map["resolution"], .10)
+        self.assertEqual(math.ceil(global_radius / global_map["resolution"]), 3)
+        self.assertEqual(global_radius, .30)
         self.assertEqual(local_radius, .28)
         self.assertEqual(global_map["inflation_layer"]["cost_scaling_factor"], 8.)
         self.assertEqual(local_map["inflation_layer"]["cost_scaling_factor"], 8.)

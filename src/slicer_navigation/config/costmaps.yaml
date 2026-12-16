@@ -57,7 +57,8 @@ global_costmap:
       expected_update_rate: 0.0
   inflation_layer:
     enabled: true
-    inflation_radius: 0.32
+    # Three global cells. Noetic rounds 0.32 m up to four on the 10 cm grid.
+    inflation_radius: 0.30
     cost_scaling_factor: 8.0
 local_costmap:
   global_frame: odom
