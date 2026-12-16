@@ -37,3 +37,13 @@ target_link_libraries(astar_probe ${library_name} ament_index_cpp::ament_index_c
 ```
 
 本机实际复用 test_a_star 的 flags.make 与 link.txt 构建一个探针二进制，切换 LD_LIBRARY_PATH 后核对 ldd。用 `./astar-probe 0 1`、`./astar-probe 60 1` 获取两套路径。标准输出依次为样本名、成功、扩展数、路径点数、硬格中心命中数与微秒，标准错误为正序路径点。
+
+## 12 月 16 日 · 实测矩形与两种入边
+
+通过 GitHub 获取 main 并比较，仍为 [5845a96](https://github.com/ros-navigation/navigation2/blob/5845a96a5773a0aeccde69944ee31e2ba5149e3a/nav2_smac_planner/src/node_lattice.cpp#L229-L305)。检索 NodeLattice collision、lattice cache primitive、Smac incoming collision 未发现相同最小复现，未联系上游。
+
+原点状样例的单格不适合直接套用到矩形。改用原语 3 直行与 13 右弯，节点 (21.5,24.5,0)、(16.5,21.5,2) 均到 (24.5,24.5,0)。障碍在 (16,26)，另测镜像左弯 97。使用正式车体 x=[−0.165,0.115] m 和旧研究偏置 [−0.175,0.105] m，宽度均 0.36 m。[独立几何核对](check-rectangle.py) 对二维整格和原语所列姿态做投影分离。[两端与直行](rect-sat.csv)可分，最小分离下界 26.4 mm。转弯的中间样本至少有一次相交。这里只核实该处的几何，未假定采样不会漏掉别处的碰撞。
+
+[原生探针](rect-probe.cpp)在同一进程内用 72 个方向和同一对象换序，测试空场、单格致命加全程多边形检测、单格致命加合成径向代价场。后者用于触发原生碰撞快速判断，没有启动 ROS 地图层。两父节点、终点逐一合法。8 组有障碍的独立检查均应只可直行。[原库](rect-red.csv)先直后弯均误放第二条，先弯后直均误拒第二条。[修正库](rect-green.csv)两个顺序均符合独立检查。另 4 个空场两库都接受两条边。CSV 最后两列是第二条边的结果。没有用这个实验推断连续转角安全，也没把上游补丁放入正式导航。
+
+可用 astar_probe 的 CMake 示例换成 rect-probe.cpp 编译运行，另用 python3 check-rectangle.py /path/to/nav2_smac_planner。R/upstream/r1215 的原库与修正库由 ldd 复核，[指纹](rect-sha256.txt)随档保留。
