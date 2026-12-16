@@ -1,5 +1,7 @@
 # V1.10 field cruise speed and Guard braking limits.
 max_linear_mps: 0.55
+# Cruise for planned navigation only. The wheel and manual limits stay at 0.55.
+navigation_cruise_mps: 0.45
 # Match planner.yaml. The nominal 0.16 m turn arm is expanded for turn reserve.
 wheel_speed_limit_mps: 0.55
 wheel_turn_arm_m: 0.16

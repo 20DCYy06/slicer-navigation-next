@@ -8,11 +8,12 @@ import rosgraph
 from rosgraph.names import get_ros_namespace, load_mappings, ns_join
 from roslib.packages import find_node
 
+from slicer_navigation.move_base_adapter import planner_speed
+
 
 def shared_limits(master):
     limits = master.getParam("/ugv/motion")
     names = {
-        "max_vel_x": "max_linear_mps",
         "max_vel_theta": "max_angular_rps",
         "acc_lim_x": "linear_acceleration_mps2",
         "acc_lim_theta": "angular_acceleration_rps2",
@@ -22,6 +23,7 @@ def shared_limits(master):
         if not math.isfinite(value) or value <= 0:
             raise ValueError("invalid shared motion limit {}: {}".format(names[key], value))
 
+    params["max_vel_x"] = planner_speed(limits)
     footprint = limits["footprint"]
     if (len(footprint) < 3 or any(len(point) != 2 for point in footprint)
             or not all(math.isfinite(value) for point in footprint for value in point)):

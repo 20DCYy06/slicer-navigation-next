@@ -20,6 +20,29 @@ from navigate_server import NavigationServer, Task, map_pose
 
 
 class PublicContract(unittest.TestCase):
+    def test_navigation_cruise_applies_at_startup_and_on_each_goal_only(self):
+        from run_move_base import shared_limits
+        from slicer_navigation.move_base_adapter import MoveBaseAdapter
+
+        motion = dict(max_linear_mps=.55, max_angular_rps=1., linear_acceleration_mps2=.45,
+                      angular_acceleration_rps2=1., footprint=[[-.165, -.18], [.115, -.18],
+                                                             [.115, .18], [-.165, .18]])
+        master = Mock()
+        master.getParam.return_value = motion
+        with patch("slicer_navigation.move_base_adapter.ActionClient"), \
+                patch("slicer_navigation.move_base_adapter.rospy.ServiceProxy"):
+            for setting, expected in ((.45, .45), (None, .55), (.60, .55)):
+                if setting is None:
+                    motion.pop("navigation_cruise_mps")
+                else:
+                    motion["navigation_cruise_mps"] = setting
+                self.assertEqual(shared_limits(master)[0]["max_vel_x"], expected)
+                self.assertEqual(MoveBaseAdapter(motion).max_linear, expected)
+            self.assertEqual(motion["max_linear_mps"], .55)
+            motion["navigation_cruise_mps"] = float("nan")
+            with self.assertRaises(ValueError):
+                shared_limits(master)
+
     def test_target_modes_and_distinct_results(self):
         self.assertNotEqual(NavigateToPointGoal.LOCAL_POSE, NavigateToPointGoal.WGS84)
         self.assertIsInstance(NavigateToPointGoal().local_target, PoseStamped)

@@ -226,7 +226,7 @@ class NavigationServer:
         self.start_heading_tolerance = math.radians(10.)
         self.start_turn_rate = positive(rospy.get_param("~start_turn_rate_rps", .60), "start_turn_rate_rps")
         self.geo = RosGeographicClient()
-        self.move_base = MoveBaseAdapter()
+        self.move_base = MoveBaseAdapter(motion)
         self.claim = rospy.ServiceProxy("/ugv/internal/nav_authority", NavigationAuthority)
         self.claim_relative = rospy.ServiceProxy("/ugv/internal/relative_motion_authority", NavigationAuthority)
         self.velocity = rospy.Publisher("/ugv/internal/nav_velocity", NavigationVelocity, queue_size=1)

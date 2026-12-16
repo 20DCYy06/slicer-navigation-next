@@ -10,8 +10,17 @@ from dynamic_reconfigure.srv import Reconfigure
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from nav_msgs.srv import GetPlan
 
+from .relative_motion import positive
+
 
 MOVE_BASE = "/ugv/internal/move_base"
+
+
+def planner_speed(motion):
+    """Keep the TEB cruise setting separate from direct and manual control."""
+    limit = positive(motion["max_linear_mps"], "max_linear_mps")
+    cruise = positive(motion.get("navigation_cruise_mps", limit), "navigation_cruise_mps")
+    return min(limit, cruise)
 
 
 class ServiceCall:
@@ -45,10 +54,10 @@ class SerialServiceCalls:
 
 
 class MoveBaseAdapter:
-    def __init__(self):
+    def __init__(self, motion):
         self.client = ActionClient(MOVE_BASE, MoveBaseAction)
-        self.max_linear = rospy.get_param("/ugv/motion/max_linear_mps")
-        self.max_angular = rospy.get_param("/ugv/motion/max_angular_rps")
+        self.max_linear = planner_speed(motion)
+        self.max_angular = motion["max_angular_rps"]
         self.active = None
         self.retiring = None
         self.sent_at = None
