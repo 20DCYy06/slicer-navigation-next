@@ -10,6 +10,7 @@ import rospy
 from diagnostic_msgs.msg import DiagnosticArray
 from slicer_interfaces.msg import UgvStatus
 from slicer_gnss.msg import Heading
+from slicer_localization.alignment import PlanarPose, interpolate_pose
 from slicer_localization.geographic_client import REFERENCE_TOPIC, RosGeographicClient
 from slicer_localization.msg import GeographicReference
 from slicer_localization.geographic_session import GeographicUnavailable
@@ -20,6 +21,30 @@ from survey_points import PRINTED, TARGETS, read_points
 
 def age(stamp):
     return (rospy.Time.now() - stamp).to_sec() if stamp.to_nsec() else math.inf
+
+
+def paired_positions(status, geo, ref):
+    """Compare base_link with base_link at the GNSS epoch, in one map version."""
+    b = status[-1]
+    if not b.wgs84_valid or not 0 <= age(b.wgs84_stamp) <= ref.max_fix_age.to_sec():
+        return None
+    poses = {}
+    for item in reversed(status):
+        if item.transform_version != b.transform_version:
+            break
+        pose = item.pose
+        if item.pose_valid and pose.header.frame_id == "map" and not pose.header.stamp.is_zero():
+            pos = pose.pose.position
+            t = pose.header.stamp.to_nsec()
+            poses[t] = PlanarPose(t, pos.x, pos.y, 0.)
+    try:
+        synced = interpolate_pose([poses[t] for t in sorted(poses)], b.wgs84_stamp.to_nsec(), 500_000_000)
+    except ValueError:
+        return None
+    projected = geo.project(b.wgs84_latitude_deg, b.wgs84_longitude_deg)
+    if projected.transform_version != b.transform_version:
+        return None
+    return synced.xy, (projected.x, projected.y)
 
 
 def check(points, seconds):
@@ -77,16 +102,25 @@ def check(points, seconds):
         return 2
     r = refs[-1]
     print(f"最近可供到点复核的数据龄期 {age(r.verification_stamp):.2f} s，方差 {r.verification_variance_m2:.4g} m²")
-    p = b.pose.pose.position
-    print("红字  黄字      map X/Y (m)       直距 (m)")
+    positions = paired_positions(status, geo, r)
+    if positions is None:
+        print("没有同一版本、同时刻的位置对照，无法核验距离。")
+        return 2
+    pose, fix = positions
+    diff = math.dist(pose, fix)
+    print(f"同期车体位置  EKF ({pose[0]:.2f},{pose[1]:.2f})  RTK ({fix[0]:.2f},{fix[1]:.2f})  相差 {diff:.2f} m")
+    if diff > .50:
+        print("注意，位置差已超出默认 WGS84 到点容差 0.50 m，请勿依赖地图发点。")
+    print("红字  黄字      map X/Y (m)       EKF直距   RTK直距 (m)")
     for k in TARGETS:
         g = points[k]
         t = geo.project(g["latitude_deg"],g["longitude_deg"])
         if t.transform_version != b.transform_version:
             raise RuntimeError("参考已变，请重新查看")
-        print(f" {k}     {PRINTED[k]}     {t.x:7.2f} {t.y:7.2f}      {math.hypot(t.x-p.x,t.y-p.y):5.2f}")
+        dest = t.x, t.y
+        print(f" {k}     {PRINTED[k]}     {t.x:7.2f} {t.y:7.2f}      {math.dist(dest,pose):6.2f}    {math.dist(dest,fix):6.2f}")
     print("仅显示坐标，不代表路径、控制权或停车余量已确认。")
-    return 0
+    return 3 if diff > .50 else 0
 
 
 if __name__ == "__main__":

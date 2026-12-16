@@ -16,3 +16,4 @@
 - speedAgain 压力模型 0.55 档出现模拟接触，否决。按 R/stable/bench/slowTwin1 和 slowTwin2 的 finished 接续 0.45 对照，再选整版，验证急弯、终向、感知更新和回滚。Rolling 独立研究下一步用矩形复算入边。
 - 12 月 15 日 23:41 现场换电暂停，boot 861741af，current 与运行时 394c859，参数同基线。现场另有人用 mission 操作。恢复后只读核对，未经新授权不切服务、不设参数、不启动录包或发点。优先看 [户外旁路](audit/stable/outdoor/README.md)。数据 ~/workspace/data/slicer-outdoor-20261215。先 ./check，别自动恢复运动。
 - slowTwin1 两场与 slowTwin2 late 已结束，slowTwin2 appear 上次断电未完成。等现场结束才接续负载实验。R/STOP 保留到下次核实。
+- 23:59 boot 2d21efca，已核对 394c859 和原运行参数，只解除研究 STOP。现场其他人操作。底盘曾离线，地理参考 49895 表面就绪但全局 EKF 与投影差 68.34 m。见 [旁路记录](audit/stable/outdoor/README.md)。先确认新鲜状态，保持只读，不启动测试、录包或更改配置。
