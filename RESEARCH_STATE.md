@@ -5,6 +5,7 @@
 - [B](audit/stable/field-b/README.md) 已封存，~/workspace/field-1217-b，B-47435d20e0a0，A 的执行与保护加已有 explore_lite / NavFn 观察点选择。两版互斥，换版先用原目录 ./run restore，未实车切换。只在明确交车后按指定版本到 Hold。先测 A 启停与遮挡，B 选图内看不到的空地或保留来路的回程。旧日志的 A 和 B 分别指 12 月 13 日两段历史录包，与这次体验版 A、B 无关。
 
 - 赛后按[取证说明](audit/stable/FIELD_REVIEW.md)离线生成每个公开目标的地图、轨迹、指令和反馈，未封口段在副本上修复。假底盘跨分段、急停及中断场景均已验证。
+- 快速操作卡在 ~/workspace/data/field-1217/README.md，现场资料不进 Git。A 原始激光与 IMU 旧包只读回放正常起图，有时延峰值。另在 1280×720 虚拟桌面实际拖动成功。先确认右上红键、定位、地图与独立停机手段，再由现场操作者发点。若测 RTK，研究会话使用 R/stable/field17/field-rtk-read.sh，旧检查指向 11311。
 
 ## 本轮进度
 
