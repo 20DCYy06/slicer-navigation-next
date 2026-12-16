@@ -199,18 +199,17 @@ class NativeTEBPlanner final : public nav_core::BaseLocalPlanner {
       from = to;
     }
     // Even with a free arrival heading TEB optimizes the final orientation.
-    // Follow the incoming tangent instead of bending back toward the start yaw.
+    // A position request gives TEB no terminal yaw. Use the bearing
+    // of the observed prefix. A last subcell correction can point backwards.
     lock.unlock();
     double yaw_tolerance;
     if (teb_params_.getParamCached("yaw_goal_tolerance", yaw_tolerance) && yaw_tolerance > M_PI) {
       auto& last = prefix.back().pose;
-      for (auto it = prefix.rbegin() + 1; it != prefix.rend(); ++it) {
-        const auto dx = last.position.x - it->pose.position.x;
-        const auto dy = last.position.y - it->pose.position.y;
-        if (std::hypot(dx, dy) < .10) continue;
+      const auto& first = prefix.front().pose.position;
+      const auto dx = last.position.x - first.x;
+      const auto dy = last.position.y - first.y;
+      if (std::hypot(dx, dy) > 1e-6)
         last.orientation = tf2::toMsg(tf2::Quaternion(tf2::Vector3(0., 0., 1.), std::atan2(dy, dx)));
-        break;
-      }
     }
     return prefix;
   }

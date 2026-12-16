@@ -52,7 +52,8 @@ TebLocalPlannerROS:
   dt_hysteresis: 0.10
   min_samples: 3
   max_samples: 500
-  global_plan_overwrite_orientation: true
+  # Preserve the global planner's smoothed directions on short cell corrections.
+  global_plan_overwrite_orientation: false
   allow_init_with_backwards_motion: false
   max_global_plan_lookahead_dist: 2.4
   global_plan_viapoint_sep: 0.40
