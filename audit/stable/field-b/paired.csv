@@ -1,0 +1,9 @@
+kit,record,picks,success,contact,elapsed,distance,turn,pauses,idle_interior,clearance,truth_error,hard
+A,hallA-candidate-rows,0,True,False,29.59133,11.58088,7.87456,0,0.0,0.22587,0.07453,0
+B,hallB0-candidate-rows,3,True,False,52.66486,13.22568,11.487,5,9.54451,0.24026,0.04603,0
+A,hallA-candidate-screen,0,True,False,23.33748,7.5875,5.26478,1,1.44893,0.23474,0.04476,0
+B,hallB0-candidate-screen,1,True,False,26.32455,7.68429,4.86389,2,3.10067,0.22832,0.05704,0
+A,hallA-candidate-visited_exit/leg-1,0,True,False,7.34168,2.1142,0.3656,0,0.0,0.73673,0.06712,0
+B,hall2B0-candidate-visited_exit/leg-1,1,True,False,22.14867,2.94747,5.08786,3,4.24988,0.43857,0.07015,0
+A,hallA-candidate-visited_exit/leg-2,0,True,False,28.70294,8.0236,8.71864,1,1.39984,0.23521,0.0324,0
+B,hall2B0-candidate-visited_exit/leg-2,1,True,False,37.09647,8.66306,8.74065,3,4.29838,0.27275,0.05274,0

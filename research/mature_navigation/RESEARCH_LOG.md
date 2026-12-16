@@ -746,3 +746,10 @@
 ### 12 月 17 日 · 测试后取证
 
 [离线图与数据](../../audit/stable/FIELD_REVIEW.md)用 R/stable/field17 下的 smoke-3、smoke-4、Bhand-3、handoff-2 跑通。A 假底盘任务 5.71 s 回报约 10 cm，急停任务结果 9，B 任务 17.25 s 中途停约 1.84 s，两个内部目标只得到一次公开成功。无任务不算成绩。interruption.LM2J 在 A 副本模拟两次未封口，改写索引头并截断，原生 reindex 输出至新目录，两份输入哈希未变。14 s 副本恢复目标开头 2.84 s，缺终态和误差值，19 s 副本及跨第 9、10 段重分包的时长、里程和结果与原件相同。还未录任何本次场地实车包。
+
+### 12 月 17 日 · 封存后的小样本对照
+
+[逐段速度、轨迹和净距](../../audit/stable/field-b/paired.csv) 由 paired.py 读 bench 的真值。图在 ~/workspace/data/field-1217/comparison/paired.png。两版各运行一次，几何、传感器及延时模型相同，闭环时间和观测各自生成，使用 C++ 原生规划器和模拟底盘。A 和 B 都完成三排建筑、长墙、进凹区、绕到凹区外四次公开任务，未见模拟接触。三排建筑 B 中途停五次，共 9.54 s，用时 52.66 s，A 无停顿用时 29.59 s。长墙分别用 26.32 s 和 23.34 s。优先 A 体验。
+
+- 凹区的两个目标分别发。原 B 进门首次规划器发布空路径，日志为 Failed to get a plan.，随后选择侧后方观察点 (-0.25, -0.55)，进入用了 22.15 s，A 直达 7.34 s。ROS1 global_planner 1.17.3 的 [planner_core.cpp](https://github.com/ros-planning/navigation/blob/1.17.3/global_planner/src/planner_core.cpp#L268-L286) 对应势场扩展失败。B 版本避免进入未观测全局连接，偶发空规划也会触发绕行。第二次任务两版均能脱离之前自己进入的凹区。
+- 旧场景未保存首次规划的原生代价图，不能反推具体致因。另以相同传感器配置静止重建，diagB01 确认起点到终点观测空间四连通，diagB02 在 16 个全局图序号期间对同一目标查询 115 次，均获得路径。假车运动计数为零。实验使用 bench 下 12130 隔离会话，未改发布。复跑时应用 rooms.patch 到数据区的 bench/world.py 副本，设置 LARGE_ROOM=1 并将副本目录和 CR/tests 加入 PYTHONPATH，执行 paired.py "$BS" "$D17/comparison"。
