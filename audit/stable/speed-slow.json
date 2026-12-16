@@ -1,0 +1,730 @@
+{
+  "slowTwin1-candidate-appear": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "slowTwin1-candidate-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.17899,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.11485,
+      "current_hull": 0.11485,
+      "old_hull": 0.12475,
+      "distance": 4.34525,
+      "turn": 2.40634,
+      "elapsed": 17.38974,
+      "mean_speed": 0.24987,
+      "idle_start": 0.45842,
+      "idle_interior": 1.949,
+      "dwell": 1.18164,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 1,
+      "cmd_ms95": 63.42933,
+      "cmd_gap_max": 0.25963,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 98.6856,
+      "guard_ms95": 28.75261,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "slowTwin1-candidate-appear",
+      "exposed": true,
+      "bumper_gap": 0.652,
+      "approach_v": 0.4404,
+      "zero": 0.5305,
+      "zero_gap": 0.424,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.2596,
+      "marked": 0.2351,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0341,
+      "lost": 1.2343,
+      "map_dt": 0.0676
+    },
+    "restarts": [
+      {
+        "at": 5.004,
+        "reason": "HARD_STOP d_free=0.455 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+        "before": [
+          0.4459,
+          0.1666
+        ],
+        "after": [
+          0.0,
+          0.0
+        ],
+        "quiet": true,
+        "delay": 3.2338,
+        "still_moving": false
+      }
+    ],
+    "headings": {
+      "target": 0.0,
+      "n_plans": 37,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.3237,
+      "rotation": 137.8731,
+      "elapsed": 17.3897,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.281,
+        73.57
+      ],
+      [
+        "slicer_velocity_mux",
+        0.197,
+        52.3
+      ],
+      [
+        "slicer_navigate",
+        0.125,
+        63.42
+      ],
+      [
+        "python3",
+        0.041,
+        43.26
+      ],
+      [
+        "slicer_global_ekf",
+        0.03,
+        14.62
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        47.79
+      ],
+      [
+        "slicer_status",
+        0.029,
+        42.65
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        13.65
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        11.73
+      ],
+      [
+        "python3",
+        0.026,
+        42.36
+      ],
+      [
+        "slicer_lio_projector",
+        0.024,
+        44.46
+      ],
+      [
+        "rosmaster",
+        0.006,
+        45.7
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.62
+      ],
+      [
+        "operator_map",
+        0.002,
+        10.0
+      ],
+      [
+        "rosout",
+        0.001,
+        10.26
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.84
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.97
+      ],
+      [
+        "timeout",
+        0.0,
+        0.58
+      ],
+      [
+        "bash",
+        0.0,
+        3.55
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 6
+  },
+  "slowTwin1-candidate-late": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "slowTwin1-candidate-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.16656,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.07896,
+      "current_hull": 0.07896,
+      "old_hull": 0.08891,
+      "distance": 4.34701,
+      "turn": 2.8905,
+      "elapsed": 17.83779,
+      "mean_speed": 0.2437,
+      "idle_start": 0.45096,
+      "idle_interior": 2.2058,
+      "dwell": 1.13649,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 1,
+      "cmd_ms95": 62.55436,
+      "cmd_gap_max": 0.24599,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 94.30232,
+      "guard_ms95": 26.17157,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "slowTwin1-candidate-late",
+      "exposed": true,
+      "bumper_gap": 0.533,
+      "approach_v": 0.4335,
+      "zero": 0.1699,
+      "zero_gap": 0.4479,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.246,
+      "marked": 0.1513,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0227,
+      "lost": 0.8227,
+      "map_dt": 0.0668
+    },
+    "restarts": [
+      {
+        "at": 4.6982,
+        "reason": "HARD_STOP d_free=0.421 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+        "before": [
+          0.4455,
+          0.3323
+        ],
+        "after": [
+          0.0,
+          0.0
+        ],
+        "quiet": true,
+        "delay": 3.6737,
+        "still_moving": false
+      }
+    ],
+    "headings": {
+      "target": 0.0,
+      "n_plans": 42,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.3346,
+      "rotation": 165.6134,
+      "elapsed": 17.8378,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.292,
+        73.19
+      ],
+      [
+        "slicer_velocity_mux",
+        0.205,
+        50.61
+      ],
+      [
+        "slicer_navigate",
+        0.124,
+        65.24
+      ],
+      [
+        "python3",
+        0.043,
+        41.46
+      ],
+      [
+        "slicer_global_ekf",
+        0.03,
+        12.63
+      ],
+      [
+        "slicer_status",
+        0.03,
+        41.27
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        46.31
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        11.77
+      ],
+      [
+        "python3",
+        0.026,
+        40.53
+      ],
+      [
+        "slicer_local_ekf",
+        0.025,
+        11.71
+      ],
+      [
+        "slicer_lio_projector",
+        0.024,
+        46.16
+      ],
+      [
+        "rosmaster",
+        0.006,
+        43.83
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.62
+      ],
+      [
+        "rosout",
+        0.001,
+        8.29
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        45.37
+      ],
+      [
+        "operator_map",
+        0.001,
+        12.07
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.96
+      ],
+      [
+        "timeout",
+        0.0,
+        0.55
+      ],
+      [
+        "bash",
+        0.0,
+        3.61
+      ],
+      [
+        "tee",
+        0.0,
+        0.44
+      ]
+    ],
+    "missed_update_warnings": 7
+  },
+  "slowTwin2-candidate-appear": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "slowTwin2-candidate-appear",
+      "scene": "appear",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.09969,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.15028,
+      "current_hull": 0.15028,
+      "old_hull": 0.16028,
+      "distance": 4.00112,
+      "turn": 1.22738,
+      "elapsed": 17.59659,
+      "mean_speed": 0.22738,
+      "idle_start": 1.28884,
+      "idle_interior": 2.04757,
+      "dwell": 1.15241,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 1,
+      "cmd_ms95": 85.94342,
+      "cmd_gap_max": 0.32952,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 130.16164,
+      "guard_ms95": 50.2838,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "slowTwin2-candidate-appear",
+      "exposed": true,
+      "bumper_gap": 0.685,
+      "approach_v": 0.4415,
+      "zero": 0.5842,
+      "zero_gap": 0.4252,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.3295,
+      "marked": 0.2388,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.1016,
+      "lost": 1.1905,
+      "map_dt": 0.0679
+    },
+    "restarts": [
+      {
+        "at": 6.3847,
+        "reason": "HARD_STOP d_free=0.436 m cap=0.000 m/s (CLOSE_OBSTACLE observed braking sweep)",
+        "before": [
+          0.412,
+          0.0
+        ],
+        "after": [
+          0.0,
+          0.0
+        ],
+        "quiet": true,
+        "delay": 3.2302,
+        "still_moving": false
+      }
+    ],
+    "headings": {
+      "target": 0.0,
+      "n_plans": 41,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.1942,
+      "rotation": 70.3236,
+      "elapsed": 17.5966,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.277,
+        71.49
+      ],
+      [
+        "slicer_velocity_mux",
+        0.189,
+        47.97
+      ],
+      [
+        "slicer_navigate",
+        0.125,
+        55.33
+      ],
+      [
+        "python3",
+        0.041,
+        41.36
+      ],
+      [
+        "slicer_global_ekf",
+        0.032,
+        12.64
+      ],
+      [
+        "slicer_status",
+        0.031,
+        41.02
+      ],
+      [
+        "slicer_geographic_localization",
+        0.028,
+        45.42
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        11.6
+      ],
+      [
+        "python3",
+        0.027,
+        40.46
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        11.75
+      ],
+      [
+        "slicer_lio_projector",
+        0.024,
+        43.82
+      ],
+      [
+        "rosmaster",
+        0.009,
+        43.36
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.47
+      ],
+      [
+        "rosout",
+        0.002,
+        8.32
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        44.14
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.1
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.47
+      ],
+      [
+        "bash",
+        0.0,
+        2.98
+      ],
+      [
+        "timeout",
+        0.0,
+        0.54
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 21
+  },
+  "slowTwin2-candidate-late": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "slowTwin2-candidate-late",
+      "scene": "late",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.03087,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.02043,
+      "current_hull": 0.02043,
+      "old_hull": 0.0304,
+      "distance": 4.09478,
+      "turn": 2.3873,
+      "elapsed": 17.63877,
+      "mean_speed": 0.23215,
+      "idle_start": 0.50432,
+      "idle_interior": 2.04973,
+      "dwell": 1.11916,
+      "pauses": 1,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 70.90828,
+      "cmd_gap_max": 0.34035,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 118.89791,
+      "guard_ms95": 49.06436,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "timing": {
+      "trial": "slowTwin2-candidate-late",
+      "exposed": true,
+      "bumper_gap": 0.5252,
+      "approach_v": 0.394,
+      "zero": 0.2779,
+      "zero_gap": 0.4038,
+      "resume": null,
+      "resume_gap": null,
+      "first_overlap": null,
+      "max_body_period": 0.3403,
+      "marked": 0.1659,
+      "missing": null,
+      "missing_gap": null,
+      "seen": 0.0199,
+      "lost": 0.6978,
+      "map_dt": 0.0675
+    },
+    "restarts": [],
+    "headings": {
+      "target": 0.0,
+      "n_plans": 44,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.1565,
+      "rotation": 136.7822,
+      "elapsed": 17.6388,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.284,
+        73.54
+      ],
+      [
+        "slicer_velocity_mux",
+        0.188,
+        47.93
+      ],
+      [
+        "slicer_navigate",
+        0.122,
+        55.04
+      ],
+      [
+        "python3",
+        0.043,
+        41.31
+      ],
+      [
+        "slicer_global_ekf",
+        0.031,
+        12.68
+      ],
+      [
+        "slicer_status",
+        0.029,
+        40.73
+      ],
+      [
+        "slicer_geographic_localization",
+        0.028,
+        46.17
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        11.94
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        11.65
+      ],
+      [
+        "python3",
+        0.026,
+        40.64
+      ],
+      [
+        "slicer_lio_projector",
+        0.023,
+        43.93
+      ],
+      [
+        "rosmaster",
+        0.006,
+        43.4
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.63
+      ],
+      [
+        "rosout",
+        0.002,
+        8.32
+      ],
+      [
+        "operator_map",
+        0.002,
+        10.11
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.53
+      ],
+      [
+        "bash",
+        0.0,
+        2.91
+      ],
+      [
+        "timeout",
+        0.0,
+        0.56
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        45.63
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 17
+  }
+}
