@@ -1,0 +1,50 @@
+pack333-candidate-bt_motion.rc 0
+Fresh measured stop confirmed.
+ROS motion, per-goal Guard, stale IMU and scan, measured stop, Hold, mission and owner isolation passed
+pack333-candidate-dual_antenna_nav.rc 0
+Stationary initialization, deprecated CalibrateRTK, and WGS84 across heading and RTK loss passed.
+pack333-candidate-geographic-loss.rc 0
+Passive fallback aligned during ordinary local travel (1.790 m), with zero prior motion.
+WGS84 reused reference 1420792 and verified stopped GNSS arrival (2.603 m final).
+pack333-candidate-geographic-standalone.rc 0
+Passive fallback aligned during ordinary local travel (1.787 m), with zero prior motion.
+WGS84 reused reference 1385203 and verified stopped GNSS arrival (2.604 m final).
+pack333-candidate-local.rc 0
+Simulated fixed-map local loop, replacement, cancel and navigation-exit stop passed (1.109 m final)
+pack333-candidate-navigation_start_heading.rc 0
+Initial turn requested 0.60 rad/s and stopped at 91.8° before TEB
+pack333-candidate-teb.rc 1
+Reached y=1.60 m, stopped, residual 0.110 m, peak 0.450 m/s
+Traceback (most recent call last):
+  File "tests/check_teb_ros.py", line 72, in <module>
+    main()
+  File "tests/check_teb_ros.py", line 43, in main
+    assert result.code == result.SUCCESS and result.stop_valid and result.stopped, result
+AssertionError: code: 13
+reason: "Initial heading turn did not complete in time"
+stop_commanded: True
+stop_valid: True
+stopped: True
+position_error_valid: True
+position_error_m: 1.4923782331253495
+yaw_error_valid: False
+yaw_error_rad: 0.0
+error_source: "map"
+latitude_deg: 0.0
+longitude_deg: 0.0
+has_altitude: False
+altitude_ellipsoid_m: 0.0
+teb333a-base {'nav': 939, 'body': 671, 'phase': 309, 'stop': 666}
+0.346 Turning to the first path segment dt 2.71 body n 56 peak w 0.6 max gap 0.068 delta yaw 84.55 stop -
+3.055 Confirming measured stop after initial turn dt 1.541 body n 34 peak w 0.51 max gap 0.052 delta yaw 8.89 stop 1.53
+11.622 Turning to the first path segment dt 4.468 body n 91 peak w 0.6 max gap 0.059 delta yaw -143.98 stop -
+16.09 Confirming measured stop after initial turn dt 1.63 body n 36 peak w 0.553 max gap 0.058 delta yaw -10.7 stop 1.605
+24.65 Turning to the first path segment dt 0.874 body n 20 peak w 0.6 max gap 0.067 delta yaw -22.69 stop -
+25.524 Confirming measured stop after initial turn dt 1.71 body n 37 peak w 0.6 max gap 0.062 delta yaw -12.34 stop 1.653
+longest body interval s 0.108
+teb333a-candidate {'nav': 833, 'body': 563, 'phase': 262, 'stop': 559}
+0.443 Turning to the first path segment dt 2.676 body n 55 peak w 0.6 max gap 0.062 delta yaw 82.68 stop -
+3.119 Confirming measured stop after initial turn dt 1.641 body n 35 peak w 0.551 max gap 0.061 delta yaw 10.03 stop 1.594
+11.062 Turning to the first path segment dt 5.118 body n 104 peak w 0.6 max gap 0.06 delta yaw -168.49 stop -
+16.18 Confirming measured stop after initial turn dt 1.648 body n 35 peak w 0.551 max gap 0.053 delta yaw -9.78 stop 1.561
+longest body interval s 0.122
