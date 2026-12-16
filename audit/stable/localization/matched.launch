@@ -17,16 +17,26 @@
     <remap from="odometry/filtered" to="/compare/candidate"/>
     <remap from="set_pose" to="/compare/candidate_reset"/>
   </node>
+  <node pkg="robot_localization" type="ekf_localization_node" name="no_yaw" output="screen">
+    <rosparam command="load" file="$(arg candidate)/global_ekf.yaml"/>
+    <rosparam command="load" file="$(arg candidate)/ekf_velocity_response.yaml"/>
+    <rosparam param="twist1_config">[false, false, false, false, false, false, false, true, false, false, false, false, false, false, false]</rosparam>
+    <param name="publish_tf" value="false"/>
+    <remap from="odometry/filtered" to="/compare/no_yaw"/>
+    <remap from="set_pose" to="/compare/no_yaw_reset"/>
+  </node>
   <arg name="local" default="false"/>
   <group if="$(arg local)">
     <node pkg="robot_localization" type="ekf_localization_node" name="local_stock" output="screen">
       <rosparam command="load" file="$(arg base)/local_ekf.yaml"/>
+      <rosparam command="load" file="$(arg base)/ekf_velocity_response.yaml"/>
       <param name="publish_tf" value="false"/>
       <remap from="odometry/filtered" to="/compare/local_stock"/>
       <remap from="set_pose" to="/compare/local_stock_reset"/>
     </node>
     <node pkg="robot_localization" type="ekf_localization_node" name="local_candidate" output="screen">
       <rosparam command="load" file="$(arg candidate)/local_ekf.yaml"/>
+      <rosparam command="load" file="$(arg candidate)/ekf_velocity_response.yaml"/>
       <param name="publish_tf" value="false"/>
       <remap from="odometry/filtered" to="/compare/local_candidate"/>
       <remap from="set_pose" to="/compare/local_candidate_reset"/>

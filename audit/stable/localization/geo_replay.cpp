@@ -21,17 +21,22 @@ struct Filter : RobotLocalization::Ekf {
     if(m.updateVector_[5] && getEstimateErrorCovariance()(5,5)==aa) ++reject_heading;
   }
 };
-struct Trial {const char *name; int wrong_s, gap_s;};
+struct Trial {const char *name; int wrong_s, gap_s; bool bad_seed=false;};
 double pct(std::vector<double> v, double q) {
   std::sort(v.begin(),v.end());
   return v.at(size_t((v.size()-1)*q));
 }
-void replay(const std::vector<Event>& input, const Trial& tr, double start, bool body, bool limit) {
+void replay(const std::vector<Event>& input, const Trial& tr, double start, bool body, bool limit, double qyaw=-1.) {
   Filter f;
   configure(f);
+  if(qyaw>=0.) {
+    auto q=f.getProcessNoiseCovariance();
+    q(5,5)=qyaw;
+    f.setProcessNoiseCovariance(q);
+  }
   bool initialized=false;
   int wrong=0,missing=0;
-  double first_admitted=-1.;
+  double first_admitted=-1.,first_good=-1.;
   std::vector<double> dist,angle;
   for (const auto& e:input) {
     // Use the first available recorded posterior only as the initial pose.
@@ -53,7 +58,7 @@ void replay(const std::vector<Event>& input, const Trial& tr, double start, bool
     Observation m(e.t);
     switch(e.kind) {
       case 'G':
-        m.put(0,e.x,e.xx); m.put(1,e.y,e.yy); m.put(5,e.a,e.aa);
+        m.put(0,e.x,e.xx); m.put(1,e.y,e.yy); m.put(5,tr.bad_seed ? std::remainder(e.a+179.*rad,360.*rad) : e.a,e.aa);
         m.covariance_(0,1)=m.covariance_(1,0)=e.xy;
         initialized=true;
         break;
@@ -78,14 +83,16 @@ void replay(const std::vector<Event>& input, const Trial& tr, double start, bool
     int before=f.reject_heading;
     f.processMeasurement(m);
     if(inject && before==f.reject_heading && first_admitted<0.) first_admitted=t;
+    if(e.kind=='Y' && t>=tr.wrong_s && !inject && before==f.reject_heading && first_good<0.) first_good=t;
   }
+  if(qyaw>=0.) std::cout<<std::setprecision(8)<<qyaw<<','<<std::setprecision(4)<<first_good<<',';
   std::cout<<tr.name<<','<<body<<','<<limit<<','<<wrong<<','<<missing<<','<<first_admitted
            <<','<<f.reject_heading<<','<<f.reject_pos<<','<<pct(dist,.95)<<','<<pct(dist,1.)
            <<','<<dist.back()<<','<<pct(angle,.95)<<','<<pct(angle,1.)<<','<<angle.back()<<'\n';
 }
 }
 int main(int argc,char** argv) {
-  if(argc!=2)return 2;
+  if(argc!=2 && argc!=3)return 2;
   std::vector<Event> inputs;
   Event e{};
   double age;
@@ -94,9 +101,20 @@ int main(int argc,char** argv) {
     inputs.push_back(e);
   }
   if(!std::cin.eof()||inputs.empty()) return 4;
+  if(argc==3) std::cout<<"Qyaw,first_correct_input_admitted_s,";
   std::cout<<std::fixed<<std::setprecision(4)
            <<"trial,body,yaw_gate,flipped,removed,first_admitted_s,yaw_rejected,xy_rejected,"
              "xy_p95_m,xy_max_m,xy_end_m,yaw_p95_deg,yaw_max_deg,yaw_end_deg\n";
+  if(argc==3) {
+    const double q=std::stod(argv[2]);
+    if(!std::isfinite(q)||q<=0.)return 5;
+    for(Trial tr:{Trial{"recorded",0,0},{"long_pair",12,10},{"extended_pair",40,10},
+                  {"bad_seed",0,0,true}}) {
+      for(double yaw:{.06,q}) for(bool gate:{false,true})
+        replay(inputs,tr,tr.bad_seed ? 0. : std::stod(argv[1]),true,gate,yaw);
+    }
+    return 0;
+  }
   for(Trial tr: {Trial{"recorded",0,0},{"one",-1,0},{"wrong_only",12,0},
                  {"loss_only",0,10},{"short_pair",5,5},{"long_pair",12,10}}) {
     for(bool body:{false,true}) for(bool limit:{false,true})

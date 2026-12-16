@@ -37,7 +37,7 @@ def run(i, dst):
     def stamp(t):
         return rospy.Time.from_sec(5000.+float(t))
     clock=rospy.Publisher('/clock',Clock,queue_size=10)
-    outs={'stock':[], 'candidate':[]}
+    outs={'stock':[], 'candidate':[], 'no_yaw':[]}
     if local:
         outs.update(local_stock=[],local_candidate=[])
     def receive(msg,name):
@@ -52,7 +52,7 @@ def run(i, dst):
     driver.measured_pub=rospy.Publisher('/ugv/internal/measured_twist',TwistWithCovarianceStamped,queue_size=50)
     lio=LioProjector.__new__(LioProjector)
     lio.global_motion=rospy.Publisher('/lio/global_motion',TwistWithCovarianceStamped,queue_size=50)
-    links=[(driver.odom_pub,len(outs)),(driver.measured_pub,len(outs)//2),(lio.global_motion,2)]+[(s,1) for s in subscriptions]
+    links=[(driver.odom_pub,len(outs)),(driver.measured_pub,2+int(local)),(lio.global_motion,3)]+[(s,1) for s in subscriptions]
     if local:
         local_odom=rospy.Publisher('/lio/odom',Odometry,queue_size=50)
         links.append((local_odom,2))
@@ -70,8 +70,24 @@ def run(i, dst):
         time.sleep(.05)
         if all(p.get_num_connections()>=n for p,n in links):break
     else: raise RuntimeError([(p.resolved_name,p.get_num_connections()) for p,n in links])
+    mask = list(rospy.get_param('/candidate/twist1_config'))
+    assert mask[11]
+    mask[11] = False
+    assert mask == rospy.get_param('/no_yaw/twist1_config')
+    for node in outs:
+        q = rospy.get_param('/' + node + '/process_noise_covariance')
+        assert len(q) == 225 and q[11*15+11] == .2
     items=sorted((row[1],key,j) for key,src in [('W',w),('B',b),('L',l)]
                  for j,row in enumerate(src) if begin<=row[1]<=end)
+    drive_gap = None
+    if os.environ.get("HIDE_DRIVE"):
+        # Only a fault injection at estimator inputs. No assumption about
+        # how the vehicle would actually move without its chassis link.
+        k = np.searchsorted(l[:,0], t0)
+        a, z = l[k:k+2,1]
+        assert abs(z-a-gap) < 1e-6
+        drive_gap = [float(a),float(z)]
+        items = [row for row in items if row[1]=='L' or not a<=row[0]<z]
     counts={k:0 for k in ('W','B','L')}
     lateness=[]
     max_age=float(os.environ.get('INPUT_MAX_AGE', 'inf'))
@@ -120,7 +136,7 @@ def run(i, dst):
     out={k:np.array(v) for k,v in outs.items()}
     np.savez_compressed(dst/'tracks.npz',**out)
     print('sent',counts,'received', {k:len(a) for k,a in out.items()})
-    result={'projected':projected,'window':[float(t0),float(t1)],'synthetic':bool(gap_override),'input_max_age':max_age if np.isfinite(max_age) else None,'delivery_gap':gap,'sent':counts,'schedule_lag_ms':compare.numbers(np.percentile(lateness,[50,95,100])*1000),
+    result={'projected':projected,'window':[float(t0),float(t1)],'synthetic':bool(gap_override or drive_gap),'hidden_drive':drive_gap,'input_max_age':max_age if np.isfinite(max_age) else None,'delivery_gap':gap,'sent':counts,'schedule_lag_ms':compare.numbers(np.percentile(lateness,[50,95,100])*1000),
             'measurement':{},'trajectory':{}}
     t,u=t0-.1,t1+.5
     ref=compare.change(l,t,u)
