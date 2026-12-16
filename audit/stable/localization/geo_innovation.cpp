@@ -1,5 +1,7 @@
 // Noetic 2.7.7 native EKF. No ROS transport or hardware. Synthetic mechanisms only.
-#include <robot_localization/ekf.h>
+#include "geo_measurement.hpp"
+#include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -7,20 +9,6 @@
 using namespace RobotLocalization;
 namespace {
 constexpr double rad = 3.141592653589793 / 180., xy_var = .06*.06;
-struct Observation : Measurement {
-  explicit Observation(double t) {
-    time_ = 2.+t;
-    measurement_ = Eigen::VectorXd::Zero(15);
-    covariance_ = Eigen::MatrixXd::Zero(15,15);
-    updateVector_.assign(15,0);
-    for (int i : {2,3,4,8,9,10,14}) put(i,0.,1e-6); // two_d_mode
-  }
-  void put(int index, double z, double variance) {
-    measurement_[index]=z;
-    updateVector_[index]=1;
-    covariance_(index,index)=variance;
-  }
-};
 bool fix(Ekf& f, double t, double x, double y) {
   Observation m(t);
   m.mahalanobisThresh_=5.;
@@ -59,10 +47,7 @@ void proxy() {
 struct Trial {const char* name; int xy_gap,wrong_end,good_from;};
 void run(const Trial& s, bool candidate) {
   Ekf f;
-  auto q=f.getProcessNoiseCovariance();
-  q(11,11)=.2;
-  f.setProcessNoiseCovariance(q);
-  f.setSensorTimeout(.25);
+  configure(f);
   int rejected=0, last=0, longest=0;
   double x=0.,peak=0.,peak_yaw=0.,wrong=179.*rad;
   // A 34 m straight trajectory, 2 s ramps, 3 s rest before and after.

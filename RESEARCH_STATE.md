@@ -29,3 +29,4 @@
 - 08:54 333c978 已构建和本地封包，接口 MD5 清单与 current 一致，282 项单测通过。正式安装未动，未启动现场测试。户外 08:52 仍无固定解或定向。R/upstream/r1215/search-first 保存矩形 A* 反例，补丁后仍有相交路径。继续对照原生轮廓和填充检查。
 - 08:58 [上游矩形完整搜索](audit/nav2-incoming/README.md)已完成，离线核对主线 4509349 仅变 AMCL。扩展长度 60 格时，去缓存后仍有 4/8 条路径被原生逐点复查判碰，5/8 条与真实格面积相交。仅保留入边独立修复供审核。两份补丁在未改的 Smac 源包上以 git apply --check -p2 通过。
 - 09:50 已回室内，boot 7b2baa91，正式运行 394c859，六项配置一致，底盘反馈停稳、无任务、Hold 未置。新开机未恢复任何控制。户外无固定解，未发车。最新复算和合成反例见 [户外核对](audit/stable/outdoor/README.md)。R/stable/localization/geo-*.txt 三包离线提取完成。隔离回归 R/stable/bench/pack333-* 按 finished 续跑，首次 teb 第二程掉头超时，local 替换和取消通过。保留失败。
+- 09:59 三包地理定位回放完成。原生航向门限 5 对单次异常有效，对较长异常有负收益反例，不进入候选。见 [EKF 证据](audit/stable/localization/README.md)。333c978 隔离测试七项首轮失败一项，独立记录复跑两版往返均成功。round333 三对已完成，press333 依次运行 late、offset、appear。
