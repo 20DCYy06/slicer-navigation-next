@@ -1,0 +1,11 @@
+--- a/src/slicer_navigation/scripts/run_move_base.py
++++ b/src/slicer_navigation/scripts/run_move_base.py
+@@ -14,7 +14,7 @@
+     names = {
+         "max_vel_x": "max_linear_mps",
+         "max_vel_theta": "max_angular_rps",
+-        "acc_lim_x": "linear_acceleration_mps2",
++        "acc_lim_x": "linear_braking_mps2",
+         "acc_lim_theta": "angular_acceleration_rps2",
+     }
+     params = {key: float(limits[value]) for key, value in names.items()}

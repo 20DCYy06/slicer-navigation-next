@@ -1,0 +1,1378 @@
+{
+  "free1-candidate-offset": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "free1-candidate-offset",
+      "scene": "offset",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.04097,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.16217,
+      "current_hull": 0.16355,
+      "old_hull": 0.16217,
+      "distance": 3.91279,
+      "turn": 3.30519,
+      "elapsed": 13.5633,
+      "mean_speed": 0.28848,
+      "idle_start": 0.52936,
+      "idle_interior": 0.0,
+      "dwell": 1.18403,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 58.99161,
+      "cmd_gap_max": 0.0968,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 98.49544,
+      "guard_ms95": 15.55767,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 2.411,
+      "n_plans": 12,
+      "first15": 3.897,
+      "first40": 12.3625,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.1455,
+      "rotation": 189.3736,
+      "elapsed": 13.5633,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.271,
+        71.3
+      ],
+      [
+        "slicer_velocity_mux",
+        0.138,
+        52.32
+      ],
+      [
+        "slicer_navigate",
+        0.126,
+        59.17
+      ],
+      [
+        "python3",
+        0.043,
+        41.42
+      ],
+      [
+        "slicer_global_ekf",
+        0.029,
+        14.82
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        49.48
+      ],
+      [
+        "slicer_status",
+        0.029,
+        40.8
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        14.39
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        14.33
+      ],
+      [
+        "python3",
+        0.027,
+        40.45
+      ],
+      [
+        "slicer_lio_projector",
+        0.024,
+        46.11
+      ],
+      [
+        "rosmaster",
+        0.008,
+        47.18
+      ],
+      [
+        "roslaunch",
+        0.004,
+        42.21
+      ],
+      [
+        "rosout",
+        0.001,
+        10.08
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        44.02
+      ],
+      [
+        "operator_map",
+        0.001,
+        9.93
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.35
+      ],
+      [
+        "bash",
+        0.0,
+        2.93
+      ],
+      [
+        "timeout",
+        0.0,
+        0.58
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "tee",
+        0.0,
+        0.42
+      ]
+    ],
+    "missed_update_warnings": 1,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_ROLL_DOWN": "1",
+      "TEST_EXTRA_TICK": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": -0.1,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.35257844865429283,
+      "nav_v": 0.3054706628537367
+    },
+    "reduced_same_curvature_pairs": 2
+  },
+  "free1-candidate-open": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "free1-candidate-open",
+      "scene": "open",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.04524,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 2.83976,
+      "current_hull": 2.83976,
+      "old_hull": 2.84976,
+      "distance": 5.04524,
+      "turn": 0.0,
+      "elapsed": 14.29051,
+      "mean_speed": 0.35305,
+      "idle_start": 0.51956,
+      "idle_interior": 0.0,
+      "dwell": 1.1218,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 58.21983,
+      "cmd_gap_max": 0.10391,
+      "peak_budget": 0.45,
+      "grid_age_ms95": 82.41946,
+      "guard_ms95": 10.57179,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 13,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.0,
+      "rotation": 0.0,
+      "elapsed": 14.2905,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.226,
+        72.53
+      ],
+      [
+        "slicer_velocity_mux",
+        0.136,
+        49.8
+      ],
+      [
+        "slicer_navigate",
+        0.127,
+        58.86
+      ],
+      [
+        "python3",
+        0.043,
+        42.93
+      ],
+      [
+        "slicer_global_ekf",
+        0.031,
+        14.6
+      ],
+      [
+        "slicer_status",
+        0.031,
+        40.74
+      ],
+      [
+        "slicer_geographic_localization",
+        0.028,
+        49.72
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        11.64
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        13.65
+      ],
+      [
+        "python3",
+        0.027,
+        40.17
+      ],
+      [
+        "slicer_lio_projector",
+        0.025,
+        43.71
+      ],
+      [
+        "rosmaster",
+        0.007,
+        43.37
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.27
+      ],
+      [
+        "rosout",
+        0.002,
+        11.91
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.88
+      ],
+      [
+        "operator_map",
+        0.001,
+        9.98
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.35
+      ],
+      [
+        "bash",
+        0.0,
+        2.92
+      ],
+      [
+        "timeout",
+        0.0,
+        0.57
+      ],
+      [
+        "bash",
+        0.0,
+        3.51
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 1,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_ROLL_DOWN": "1",
+      "TEST_EXTRA_TICK": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": -0.1,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.4104862711830881,
+      "nav_v": 0.2922861510768173
+    },
+    "reduced_same_curvature_pairs": 6
+  },
+  "free2-candidate-across": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "free2-candidate-across",
+      "scene": "across",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.04208,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.24611,
+      "current_hull": 0.24611,
+      "old_hull": 0.24611,
+      "distance": 4.41346,
+      "turn": 2.84376,
+      "elapsed": 14.17877,
+      "mean_speed": 0.31127,
+      "idle_start": 0.5545,
+      "idle_interior": 0.0,
+      "dwell": 1.11857,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 67.96951,
+      "cmd_gap_max": 0.18611,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 118.94872,
+      "guard_ms95": 23.28564,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 13,
+      "first15": 5.5276,
+      "first40": 21.7786,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.8954,
+      "rotation": 162.9352,
+      "elapsed": 14.1788,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.322,
+        73.94
+      ],
+      [
+        "slicer_velocity_mux",
+        0.146,
+        50.62
+      ],
+      [
+        "slicer_navigate",
+        0.129,
+        57.13
+      ],
+      [
+        "python3",
+        0.042,
+        45.5
+      ],
+      [
+        "slicer_global_ekf",
+        0.032,
+        12.86
+      ],
+      [
+        "slicer_status",
+        0.032,
+        42.88
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        49.59
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.028,
+        12.28
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        12.15
+      ],
+      [
+        "python3",
+        0.027,
+        40.55
+      ],
+      [
+        "slicer_lio_projector",
+        0.023,
+        43.88
+      ],
+      [
+        "rosmaster",
+        0.007,
+        43.42
+      ],
+      [
+        "roslaunch",
+        0.004,
+        42.2
+      ],
+      [
+        "operator_map",
+        0.002,
+        12.05
+      ],
+      [
+        "rosout",
+        0.001,
+        9.93
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        46.44
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.38
+      ],
+      [
+        "bash",
+        0.0,
+        2.87
+      ],
+      [
+        "timeout",
+        0.0,
+        0.55
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 20,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": -0.1,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.3822340220618312,
+      "nav_v": 0.28990297928652603
+    },
+    "reduced_same_curvature_pairs": 6
+  },
+  "free2-candidate-corner": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "free2-candidate-corner",
+      "scene": "corner",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.05488,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.25082,
+      "current_hull": 0.25082,
+      "old_hull": 0.25113,
+      "distance": 3.5719,
+      "turn": 2.09103,
+      "elapsed": 10.7807,
+      "mean_speed": 0.33132,
+      "idle_start": 0.45102,
+      "idle_interior": 0.0,
+      "dwell": 1.12861,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 56.87261,
+      "cmd_gap_max": 0.0924,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 76.04622,
+      "guard_ms95": 13.15027,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 25.8444,
+      "n_plans": 10,
+      "first15": 15.9977,
+      "first40": 26.3463,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.2666,
+      "rotation": 119.8071,
+      "elapsed": 10.7807,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.25,
+        73.2
+      ],
+      [
+        "slicer_velocity_mux",
+        0.153,
+        48.17
+      ],
+      [
+        "slicer_navigate",
+        0.127,
+        57.29
+      ],
+      [
+        "python3",
+        0.043,
+        41.32
+      ],
+      [
+        "slicer_global_ekf",
+        0.032,
+        14.62
+      ],
+      [
+        "slicer_status",
+        0.031,
+        44.56
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        46.1
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.028,
+        13.57
+      ],
+      [
+        "python3",
+        0.027,
+        40.13
+      ],
+      [
+        "slicer_lio_projector",
+        0.026,
+        43.85
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        13.57
+      ],
+      [
+        "rosmaster",
+        0.007,
+        47.2
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.16
+      ],
+      [
+        "rosout",
+        0.002,
+        10.22
+      ],
+      [
+        "operator_map",
+        0.001,
+        9.99
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.38
+      ],
+      [
+        "bash",
+        0.0,
+        2.86
+      ],
+      [
+        "timeout",
+        0.0,
+        0.64
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        45.03
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 1,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": -0.1,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.4132928238101542,
+      "nav_v": 0.30210628596859646
+    },
+    "reduced_same_curvature_pairs": 5
+  },
+  "keep1-candidate-across": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "keep1-candidate-across",
+      "scene": "across",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.0602,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.27383,
+      "current_hull": 0.27383,
+      "old_hull": 0.27383,
+      "distance": 4.39031,
+      "turn": 2.82578,
+      "elapsed": 12.95792,
+      "mean_speed": 0.33881,
+      "idle_start": 0.56957,
+      "idle_interior": 0.0,
+      "dwell": 1.14857,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 59.08419,
+      "cmd_gap_max": 0.08122,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 98.26229,
+      "guard_ms95": 16.81816,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 12,
+      "first15": 5.5276,
+      "first40": 21.7786,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.9194,
+      "rotation": 161.9053,
+      "elapsed": 12.9579,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.299,
+        71.66
+      ],
+      [
+        "slicer_velocity_mux",
+        0.157,
+        49.96
+      ],
+      [
+        "slicer_navigate",
+        0.123,
+        56.66
+      ],
+      [
+        "python3",
+        0.045,
+        43.14
+      ],
+      [
+        "slicer_global_ekf",
+        0.032,
+        14.58
+      ],
+      [
+        "slicer_status",
+        0.03,
+        42.73
+      ],
+      [
+        "slicer_geographic_localization",
+        0.028,
+        45.59
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        11.83
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        13.71
+      ],
+      [
+        "python3",
+        0.026,
+        40.36
+      ],
+      [
+        "slicer_lio_projector",
+        0.023,
+        45.91
+      ],
+      [
+        "rosmaster",
+        0.008,
+        43.63
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.22
+      ],
+      [
+        "rosout",
+        0.002,
+        8.46
+      ],
+      [
+        "operator_map",
+        0.002,
+        9.93
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.43
+      ],
+      [
+        "bash",
+        0.0,
+        2.97
+      ],
+      [
+        "timeout",
+        0.0,
+        0.55
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        43.69
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 0,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": 0.4,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.39069948990613546,
+      "nav_v": null
+    },
+    "reduced_same_curvature_pairs": 5
+  },
+  "keep1-candidate-corner": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "keep1-candidate-corner",
+      "scene": "corner",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.06137,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.2535,
+      "current_hull": 0.2535,
+      "old_hull": 0.2535,
+      "distance": 3.57163,
+      "turn": 2.25761,
+      "elapsed": 10.92162,
+      "mean_speed": 0.32702,
+      "idle_start": 0.61482,
+      "idle_interior": 0.0,
+      "dwell": 1.05891,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 60.60169,
+      "cmd_gap_max": 0.11825,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 78.77579,
+      "guard_ms95": 16.67748,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 25.8444,
+      "n_plans": 10,
+      "first15": 15.9977,
+      "first40": 26.3463,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.2632,
+      "rotation": 129.3517,
+      "elapsed": 10.9216,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.261,
+        71.36
+      ],
+      [
+        "slicer_velocity_mux",
+        0.157,
+        56.36
+      ],
+      [
+        "slicer_navigate",
+        0.127,
+        56.83
+      ],
+      [
+        "python3",
+        0.045,
+        45.19
+      ],
+      [
+        "slicer_global_ekf",
+        0.031,
+        12.62
+      ],
+      [
+        "slicer_status",
+        0.03,
+        40.75
+      ],
+      [
+        "slicer_geographic_localization",
+        0.028,
+        45.73
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.028,
+        11.85
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        13.84
+      ],
+      [
+        "python3",
+        0.027,
+        40.46
+      ],
+      [
+        "slicer_lio_projector",
+        0.025,
+        43.98
+      ],
+      [
+        "rosmaster",
+        0.009,
+        45.15
+      ],
+      [
+        "roslaunch",
+        0.004,
+        42.27
+      ],
+      [
+        "rosout",
+        0.003,
+        8.36
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        45.2
+      ],
+      [
+        "operator_map",
+        0.001,
+        9.96
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.43
+      ],
+      [
+        "bash",
+        0.0,
+        2.98
+      ],
+      [
+        "timeout",
+        0.0,
+        0.54
+      ],
+      [
+        "bash",
+        0.0,
+        3.51
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 1,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": 0.4,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.3417412695519355,
+      "nav_v": 0.2994627004463674
+    },
+    "reduced_same_curvature_pairs": 6
+  },
+  "keep2-candidate-offset": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "keep2-candidate-offset",
+      "scene": "offset",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.02411,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 0.18161,
+      "current_hull": 0.18271,
+      "old_hull": 0.18161,
+      "distance": 3.85397,
+      "turn": 3.21702,
+      "elapsed": 13.14158,
+      "mean_speed": 0.29327,
+      "idle_start": 0.44044,
+      "idle_interior": 0.0,
+      "dwell": 1.20076,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 60.55856,
+      "cmd_gap_max": 0.12616,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 88.31778,
+      "guard_ms95": 12.26601,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 2.411,
+      "n_plans": 12,
+      "first15": 3.897,
+      "first40": 12.3625,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.1564,
+      "rotation": 184.3217,
+      "elapsed": 13.1416,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.27,
+        73.22
+      ],
+      [
+        "slicer_velocity_mux",
+        0.138,
+        52.0
+      ],
+      [
+        "slicer_navigate",
+        0.124,
+        66.55
+      ],
+      [
+        "python3",
+        0.043,
+        41.44
+      ],
+      [
+        "slicer_global_ekf",
+        0.03,
+        12.5
+      ],
+      [
+        "slicer_status",
+        0.03,
+        40.74
+      ],
+      [
+        "slicer_geographic_localization",
+        0.029,
+        49.63
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        11.86
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        11.9
+      ],
+      [
+        "python3",
+        0.027,
+        40.7
+      ],
+      [
+        "slicer_lio_projector",
+        0.024,
+        44.57
+      ],
+      [
+        "rosmaster",
+        0.007,
+        47.32
+      ],
+      [
+        "roslaunch",
+        0.004,
+        42.27
+      ],
+      [
+        "operator_map",
+        0.002,
+        9.93
+      ],
+      [
+        "rosout",
+        0.001,
+        8.36
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.38
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.47
+      ],
+      [
+        "bash",
+        0.0,
+        2.86
+      ],
+      [
+        "timeout",
+        0.0,
+        0.64
+      ],
+      [
+        "bash",
+        0.0,
+        3.51
+      ],
+      [
+        "tee",
+        0.0,
+        0.46
+      ]
+    ],
+    "missed_update_warnings": 2,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_ROLL_DOWN": "1",
+      "TEST_EXTRA_TICK": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": 0.4,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.28107266224587907,
+      "nav_v": 0.28107266224587907
+    },
+    "reduced_same_curvature_pairs": 0
+  },
+  "keep2-candidate-open": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "score": {
+      "label": "keep2-candidate-open",
+      "scene": "open",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.08204,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 2.77674,
+      "current_hull": 2.77674,
+      "old_hull": 2.78617,
+      "distance": 5.08761,
+      "turn": 1.27814,
+      "elapsed": 14.84973,
+      "mean_speed": 0.34261,
+      "idle_start": 0.46569,
+      "idle_interior": 0.0,
+      "dwell": 1.14176,
+      "pauses": 0,
+      "attempts_seen": 0,
+      "hard": 0,
+      "cmd_ms95": 67.7197,
+      "cmd_gap_max": 0.17027,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 98.0987,
+      "guard_ms95": 20.91799,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 14,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.0911,
+      "rotation": 73.2319,
+      "elapsed": 14.8497,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.249,
+        71.3
+      ],
+      [
+        "slicer_velocity_mux",
+        0.141,
+        51.82
+      ],
+      [
+        "slicer_navigate",
+        0.129,
+        57.44
+      ],
+      [
+        "python3",
+        0.044,
+        43.0
+      ],
+      [
+        "slicer_global_ekf",
+        0.031,
+        12.71
+      ],
+      [
+        "slicer_geographic_localization",
+        0.03,
+        45.91
+      ],
+      [
+        "slicer_status",
+        0.03,
+        42.78
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.028,
+        11.85
+      ],
+      [
+        "slicer_local_ekf",
+        0.027,
+        11.66
+      ],
+      [
+        "python3",
+        0.027,
+        42.45
+      ],
+      [
+        "slicer_lio_projector",
+        0.025,
+        47.73
+      ],
+      [
+        "rosmaster",
+        0.006,
+        47.55
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.41
+      ],
+      [
+        "rosout",
+        0.001,
+        8.35
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.71
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.05
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.47
+      ],
+      [
+        "bash",
+        0.0,
+        2.87
+      ],
+      [
+        "timeout",
+        0.0,
+        0.57
+      ],
+      [
+        "bash",
+        0.0,
+        3.54
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 5,
+    "profile": {
+      "TEST_LIO_10HZ": "1",
+      "TEST_ROLL_DOWN": "1",
+      "TEST_EXTRA_TICK": "1",
+      "TEST_YAW_TICK": "1",
+      "TEST_GYRO_DPS": "3.4"
+    },
+    "settings": {
+      "max_vel_x": 0.45,
+      "acc_lim_x": 0.45,
+      "global_plan_overwrite_orientation": false,
+      "global_plan_viapoint_sep": 0.4,
+      "wheel_speed_limit_mps": 0.55,
+      "max_linear_mps": 0.45,
+      "linear_braking_mps2": 0.3,
+      "guard_reaction_sec": 0.25
+    },
+    "last_forward": {
+      "teb_v": 0.3184341886895199,
+      "nav_v": null
+    },
+    "reduced_same_curvature_pairs": 3
+  }
+}

@@ -1,0 +1,16 @@
+--- a/src/slicer_navigation/scripts/navigate_server.py
++++ b/src/slicer_navigation/scripts/navigate_server.py
+@@ -375,4 +375,13 @@
+         def publish(owner):
+             _, _, goal_id = owner
++            task = self.task
++            pose = self.current_pose()
++            if task is not None and task.owner == owner and task.target is not None and pose is not None:
++                destination = task.approach_target or task.target
++                distance, _ = pose_error(pose.pose.pose, destination.pose, False)
++                speed = self.motion_limits.braking_speed(distance)
++                if msg.twist.linear.x > speed:
++                    msg.twist.angular.z *= speed / msg.twist.linear.x
++                    msg.twist.linear.x = speed
+             self.velocity.publish(NavigationVelocity(header=msg.header, goal_id=goal_id, twist=msg.twist))
+             self.last_velocity_goal = goal_id
