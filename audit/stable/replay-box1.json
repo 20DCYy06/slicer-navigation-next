@@ -1,0 +1,32 @@
+{
+  "inputs": 219,
+  "hard_stops": 2,
+  "sweeps": 827,
+  "coarse_open": 810,
+  "columns": [
+    "ref_cpu",
+    "ref_elapsed",
+    "candidate_cpu",
+    "candidate_elapsed"
+  ],
+  "p50_p95_p99_ms": [
+    [
+      7.17,
+      7.218,
+      1.611,
+      1.638
+    ],
+    [
+      9.665,
+      9.708,
+      2.127,
+      2.157
+    ],
+    [
+      9.87,
+      9.955,
+      3.675,
+      3.698
+    ]
+  ]
+}

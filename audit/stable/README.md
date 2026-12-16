@@ -119,3 +119,24 @@ R/stable/bench 保存各次运行，目录名按批次、安装、场景排列�
 - [重复减速对照](speed-slow.json)沿用 speedAgain 的 compact、forward、legacy，仅将 decel 换 track。四项均到达，车体最小净距分别 11.5、7.9、15.0、2.0 cm。0.55 档只通过一项，0.45 仍有极小余量。不同进程启动时间不构成确定性速度上限。
 - [组合对照](combined-1.json)使用 33db560 和 7a05a38 的任务入口、ring、track、inherit、bearing。两次挡板基线 Action 均报成功，仿真几何均穿板，均有未停稳时恢复前进的记录。候选两次都先停稳再走，最近 14.7 与 8.0 cm。前者离目标 22 cm 时还请求 0.45 m/s，进入停稳检查时车已距目标约 13 cm，此后滑行约 33 cm。终点误差 21.8 cm，纠正超时。后者停在误差 19.4 cm。corner 两版都完成，路径 3.76 → 3.53 m，时间 11.58 → 10.84 s，净距 29.9 → 22.4 cm。指定终向 heading 基线完成，候选离目标 28 cm 停住，控制不可用后重试超时。当前组合不适合交接。
 - 下一步先验证 TEB 对称加减速限制，与末端速度主动受已有制动距离约束的做法分开。位置和姿态目标分别判定，最终仍用实测停稳位姿，保持原验收范围。
+
+## 12 月 16 日 · 只加速可证明全空的制动扫掠
+
+独立提交 10dc720。取积分中每个车体中心的坐标范围，按最远车角加一个栅格外扩。每步车体中心位移不超过半格，外扩量覆盖采样间位置与舍入误差。该框内每格都可见且低于 100 才省去逐姿态检查。边界越界、地图有旋转、任何未知或占用均走原来的矩形与栅格相交判断。框内有障碍不会直接触发停车。
+
+- [模拟原始输入](guard-inputs.tar.xz)为四个独立闭环运行的计时、选取的原始代价图和参数。profile2 为旧实现，profile3 仅改为整段检查。均有晚出板、偏置窄通道，沿用 joinedStop 配置。每四次保存一次图，另保留触发停车或单次超过 50 ms 的输入。profile1 观察器要求的回环 URI 未容纳尾斜杠，启动失败，未进入实验。
+- [重算](replay-box1.json)含 219 条指令、827 次扫掠、2 次硬停，先后顺序交错。同输入命令、触发项、停车原因、制动距离、末时刻及各段五个抽样姿态完全相同。CPU 中位 7.17 → 1.61 ms，P95 9.67 → 2.13 ms。coarse_open 仅是五点取框估算，实际实现使用全部积分点。[合成对照](box-fuzz.json)覆盖 446 条清空、57 条占用、62 条未知、95 条越界，也无变化。
+- 单独加速不能保证周期。profile2 偏置场景有一次耗时 94.1 ms，线程 CPU 4.1 ms，采样区间内无 GC。profile3 出板场景仍有 59 ms 墙钟、3 ms CPU 的样本，未将等待归到某个具体调度原因。profile3 的车体指令最大间隔仍达 158 ms。不同运行轨迹和计时各有差异，不可把增益外推到实车通过率。
+
+恢复时在独立临时目录解包，用旧版 Python 包加载参照，再显式传入新版文件。示例使用 R/resume_stable.sh 的变量。
+
+```bash
+mkdir -p "$ST/guard-recheck"
+cd "$ST/guard-recheck"
+tar xf "$W/audit/stable/guard-inputs.tar.xz"
+export OPENBLAS_NUM_THREADS=1 PYTHONPATH="$ST/installed/33db560/install/lib/python3/dist-packages"
+guard="$CR/src/slicer_base/src/slicer_base/motion_guard.py"
+python3 -B "$W/audit/stable/bench/mux_replay.py" "$guard" profile[23]-candidate-*
+cd "$W/audit/stable/bench"
+python3 -B box_fuzz.py "$guard"
+```
