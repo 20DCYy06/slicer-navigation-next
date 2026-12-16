@@ -2,7 +2,18 @@ from types import SimpleNamespace
 import math
 import rospy
 from slicer_interfaces.msg import UgvStatus
-from observe import motor_summary, paired_positions
+from observe import gsv_strengths, motor_summary, paired_positions, reception_summary
+
+line = "$GAGSV,1,1,03,01,20,090,34,02,12,124,,03,00,010,23,7*48"
+assert gsv_strengths(line) == [34, 23]
+assert not gsv_strengths(line[:-2]+"00")
+assert gsv_strengths("$GPGSV,1,1,01,04,19,127,00*40") == [0]
+assert not gsv_strengths("$GNGGA,1,2,3,4,5,6,42*00")
+assert not gsv_strengths("$GPGSV,1,1,01,04,19*74")
+assert "缺少" in reception_summary([{}], [])
+report = reception_summary([dict(satellites="0", fix_type="differential"),
+                            dict(satellites="10", fix_type="differential")], [23, 25, 29])
+assert "differential" in report and "0/5/10" in report and "25/29" in report
 
 def state(t, x):
     m=UgvStatus()

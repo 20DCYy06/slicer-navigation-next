@@ -3,6 +3,7 @@ from collections import Counter
 import argparse
 import math
 from pathlib import Path
+from statistics import median
 import time
 
 import rosgraph
@@ -10,10 +11,12 @@ import rospy
 from diagnostic_msgs.msg import DiagnosticArray
 from slicer_interfaces.msg import UgvStatus
 from slicer_gnss.msg import Heading
+from slicer_gnss.upstream_nmea import parse_nmea
 from slicer_localization.alignment import PlanarPose, interpolate_pose
 from slicer_localization.geographic_client import REFERENCE_TOPIC, RosGeographicClient
 from slicer_localization.msg import GeographicReference
 from slicer_localization.geographic_session import GeographicUnavailable
+from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
 from survey_points import PRINTED, TARGETS, read_points
@@ -21,6 +24,24 @@ from survey_points import PRINTED, TARGETS, read_points
 
 def age(stamp):
     return (rospy.Time.now() - stamp).to_sec() if stamp.to_nsec() else math.inf
+
+
+def gsv_strengths(sentence):
+    """Read the SNR in each complete GSV group. Discard identities and positions."""
+    line = sentence.strip()
+    if not line.startswith('$') or line[3:6] != 'GSV' or parse_nmea(line) is None:
+        return []
+    fields = line.split('*', 1)[0].split(',')
+    return [int(fields[i + 3]) for i in range(4, len(fields) - 3, 4)
+            if fields[i].isdigit() and fields[i + 3].isdigit()]
+
+
+def reception_summary(quality, strengths):
+    counts = [int(q["satellites"]) for q in quality if q.get("satellites", "").isdigit()]
+    kinds = Counter(q.get("fix_type", "?") for q in quality)
+    used = f"{min(counts)}/{median(counts):g}/{max(counts)}" if counts else "缺少 GGA"
+    snr = f"{median(strengths):g}/{max(strengths)}" if strengths else "缺少 GSV"
+    return f"接收机 {dict(kinds)}，参与卫星 最少/中位/最多 {used}，信号 中位/最高 {snr}"
 
 
 def motor_summary(fields):
@@ -66,11 +87,13 @@ def check(points, seconds):
     rospy.init_node("survey_observer", anonymous=True, disable_rosout=True)
     geo = RosGeographicClient()
     status, quality, heading, refs, static, mcu = [], [], [], [], {}, []
+    strengths = []
     def frames(msg):
         for t in msg.transforms:
             if t.child_frame_id in ("gnss_link", "gnss_secondary_link"):
                 static[t.child_frame_id] = t.transform.translation
     subs = [rospy.Subscriber(k, c, cb, queue_size=20) for k, c, cb in (
+        ("/gnss/nmea", String, lambda m: strengths.extend(gsv_strengths(m.data))),
         ("/ugv/status", UgvStatus, status.append), ("/gnss/fix_quality", DiagnosticArray, quality.append),
         ("/ugv/internal/mcu_feedback", DiagnosticArray, mcu.append),
         ("/gnss/heading", Heading, heading.append), (REFERENCE_TOPIC, GeographicReference, refs.append),
@@ -87,10 +110,13 @@ def check(points, seconds):
               f"消息龄期 {age(quality[-1].header.stamp):.2f} s")
     else:
         print("未收到主天线质量")
+    print(reception_summary(fields, strengths))
     if heading:
         h = heading[-1]
+        solution = (f"报文基线 {h.baseline_m:.3f} m，航向标准差 {h.heading_std_deg:.2f}°"
+                    if h.usable else "本帧未获得有效定向")
         print(f"双天线 可用 {sum(t.usable for t in heading)}/{len(heading)}，末帧 {h.solution_status}/{h.heading_type}，"
-              f"报文基线 {h.baseline_m:.3f} m，航向标准差 {h.heading_std_deg:.2f}°，龄期 {age(h.header.stamp):.2f} s")
+              f"{solution}，龄期 {age(h.header.stamp):.2f} s")
         print("定向类型",dict(Counter(t.heading_type for t in heading)))
         usable = [t.baseline_m for t in heading if t.usable]
         if usable:
