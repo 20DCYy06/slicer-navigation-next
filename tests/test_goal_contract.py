@@ -16,7 +16,7 @@ from slicer_interfaces.msg import NavigateToPointResult, UgvStatus
 from slicer_interfaces.srv import ControlResponse, NavigationAuthorityResponse, ServoResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/slicer_navigation/scripts"))
-from navigate_server import NavigationServer, Task, map_pose
+from navigate_server import GoalOwnership, MotionLimits, NavigationServer, PlannerVelocity, Task, map_pose
 
 
 class PublicContract(unittest.TestCase):
@@ -70,6 +70,72 @@ class PublicContract(unittest.TestCase):
         self.assertIsInstance(feedback.velocity, TwistStamped)
         self.assertFalse(ControlResponse().accepted)
         self.assertFalse(ServoResponse().acknowledged)
+
+
+class PlannedArrivalSpeed(unittest.TestCase):
+    def setUp(self):
+        server = self.server = NavigationServer.__new__(NavigationServer)
+        server.motion_limits = MotionLimits(dict(
+            max_linear_mps=.55, max_angular_rps=1., linear_acceleration_mps2=.45,
+            angular_acceleration_rps2=1., linear_braking_mps2=.30, guard_reaction_sec=.25,
+            footprint=[[-.165, -.18], [.115, -.18], [.115, .18], [-.165, .18]]))
+        task = server.task = Task(None, 0., 30., "requested", NavigateToPointGoal())
+        task.target = map_pose(4., 0., 0.)
+        task.target.header.stamp = rospy.Time(2)
+        server.ownership, server.velocity = GoalOwnership(), Mock()
+        server.ownership.accept(task.owner, True)
+        server.ownership.arm(task.owner, rospy.Time(3), task.target.header.stamp)
+        server.pose = Odometry()
+        server.pose.header.stamp = server.lio_stamp = rospy.Time(4)
+        self.command = PlannerVelocity(target_stamp=task.target.header.stamp)
+        self.command.header.frame_id = "base_link"
+        self.command.header.stamp = rospy.Time(4)
+        clock = patch("navigate_server.rospy.Time.now", return_value=rospy.Time(4))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def send(self, v, w):
+        msg = self.command
+        msg.twist.linear.x, msg.twist.angular.z = v, w
+        self.server.velocity.reset_mock()
+        self.server.on_velocity(msg)
+        self.assertEqual((msg.twist.linear.x, msg.twist.angular.z), (v, w))
+        self.server.velocity.publish.assert_called_once()
+        out, = self.server.velocity.publish.call_args.args
+        self.assertEqual(out.goal_id, self.server.task.authority_id)
+        self.assertEqual(out.header, msg.header)
+        return out.twist.linear.x, out.twist.angular.z
+
+    def test_brake_for_the_active_approach_preserving_curvature(self):
+        self.assertEqual(self.send(.45, -.6), (.45, -.6))
+        self.server.task.approach_target = map_pose(0., .12, 0.)
+        v, w = self.send(.45, -.6)
+        self.assertAlmostEqual(self.server.motion_limits.braking_distance(v), .12)
+        self.assertAlmostEqual(w / v, -.6 / .45)
+        self.server.task.approach_target = None
+        self.server.pose.pose.pose.position.x = 3.88
+        self.assertEqual(self.send(.10, .2), (.10, .2))
+        self.assertAlmostEqual(self.send(.45, 0.)[0], v)
+        self.server.pose.pose.pose.position.x = 4.
+        for pair in [(0., .3), (0., 0.), (-.10, -.2)]:
+            self.assertEqual(self.send(*pair), pair)
+
+    def test_no_stale_speed_when_pose_goal_or_authority_changes(self):
+        server = self.server
+        self.command.twist.linear.x = .4
+        self.command.target_stamp = rospy.Time(1)
+        server.on_velocity(self.command)
+        self.command.target_stamp = server.task.target.header.stamp
+        server.pose.header.stamp = rospy.Time(3)
+        server.on_velocity(self.command)
+        server.pose.header.stamp = rospy.Time(4)
+        server.ownership.cancel(server.task.owner)
+        server.on_velocity(self.command)
+        server.velocity.publish.assert_not_called()
+
+    def test_planner_stop_still_reaches_the_mux_if_map_pose_expires(self):
+        self.server.pose.header.stamp = rospy.Time(3)
+        self.assertEqual(self.send(0., 0.), (0., 0.))
 
 
 class VerifiedArrivalContract(unittest.TestCase):

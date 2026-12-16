@@ -367,14 +367,29 @@ class NavigationServer:
     def on_velocity(self, msg):
         if msg.header.frame_id != "base_link" or not fresh(msg.header.stamp, .25):
             return
-        if not fresh(self.lio_stamp, .5):
+        pose = self.current_pose()
+        if pose is None and (msg.twist.linear.x or msg.twist.angular.z):
             return
         if not all(math.isfinite(v) for v in (msg.twist.linear.x, msg.twist.angular.z)):
             return
 
         def publish(owner):
+            task = self.task
+            if task is None or task.owner != owner:
+                return
             _, _, goal_id = owner
-            self.velocity.publish(NavigationVelocity(header=msg.header, goal_id=goal_id, twist=msg.twist))
+            twist = msg.twist
+            if twist.linear.x > 0.:
+                # TEB can finish inside its tolerance before the chassis coasts
+                # to a stop. Preserve curvature while slowing for its active goal.
+                destination = task.approach_target or task.target
+                distance, _ = pose_error(pose.pose.pose, destination.pose, False)
+                speed = self.motion_limits.braking_speed(distance)
+                if twist.linear.x > speed:
+                    twist = deepcopy(twist)
+                    twist.angular.z *= speed / twist.linear.x
+                    twist.linear.x = speed
+            self.velocity.publish(NavigationVelocity(header=msg.header, goal_id=goal_id, twist=twist))
             self.last_velocity_goal = goal_id
 
         self.ownership.route(msg.header.stamp, publish, msg.target_stamp)
