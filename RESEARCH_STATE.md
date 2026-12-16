@@ -18,3 +18,4 @@
 - slowTwin1 两场与 slowTwin2 late 已结束，slowTwin2 appear 上次断电未完成。等现场结束才接续负载实验。R/STOP 保留到下次核实。
 - 23:59 boot 2d21efca，已核对 394c859 和原运行参数，只解除研究 STOP。现场其他人操作。底盘曾离线，地理参考 49895 表面就绪但全局 EKF 与投影差 68.34 m。见 [旁路记录](audit/stable/outdoor/README.md)。先确认新鲜状态，保持只读，不启动测试、录包或更改配置。
 - 12 月 16 日 06:15 回到室内，boot 76ca20db。正式服务与 current 394c859 一致，六项参数相同。R/stable/baseline/passive-indoor-76ca-*.log 记录 Motor OFF 时通信正常，后来恢复在线，有 mission 运动，末次 4 s 已停稳。采样不代表今后状态。继续隔离研究，保留现场控制权，没获新授权不启动实车测试。前一启动地理偏离的后续恢复见户外旁路。
+- 06:22 旁路 ./check 已把使能、动力状态和底盘就绪分开。复查 Motor ON、mission 有控制权、未确认停稳、室内无固定解。现场在使用，保持旁路，不进行整机压力仿真。

@@ -23,6 +23,18 @@ def age(stamp):
     return (rospy.Time.now() - stamp).to_sec() if stamp.to_nsec() else math.inf
 
 
+def motor_summary(fields):
+    """Report the C30D wheel flags without inferring a reason from base_online."""
+    value = fields.get("wheel_flags", "")
+    if fields.get("wheel_fresh") != "True" or not value.isdecimal() or int(value) > 255:
+        return "未收到新鲜轮速状态，无法确认使能和动力电源"
+    flags = int(value)
+    motor = "Motor ON" if flags & 16 else "Motor OFF"
+    power = "有电" if flags & 32 else "未检出"
+    fault = "，故障锁存" if flags & 4 else ""
+    return f"C30D 轮速状态 {flags}，{motor}，动力电源{power}{fault}"
+
+
 def paired_positions(status, geo, ref):
     """Compare base_link with base_link at the GNSS epoch, in one map version."""
     b = status[-1]
@@ -53,18 +65,21 @@ def check(points, seconds):
         return 1
     rospy.init_node("survey_observer", anonymous=True, disable_rosout=True)
     geo = RosGeographicClient()
-    status, quality, heading, refs, static = [], [], [], [], {}
+    status, quality, heading, refs, static, mcu = [], [], [], [], {}, []
     def frames(msg):
         for t in msg.transforms:
             if t.child_frame_id in ("gnss_link", "gnss_secondary_link"):
                 static[t.child_frame_id] = t.transform.translation
     subs = [rospy.Subscriber(k, c, cb, queue_size=20) for k, c, cb in (
         ("/ugv/status", UgvStatus, status.append), ("/gnss/fix_quality", DiagnosticArray, quality.append),
+        ("/ugv/internal/mcu_feedback", DiagnosticArray, mcu.append),
         ("/gnss/heading", Heading, heading.append), (REFERENCE_TOPIC, GeographicReference, refs.append),
         ("/tf_static", TFMessage, frames))]
     time.sleep(seconds)
     for s in subs:
         s.unregister()
+    recent = mcu[-1] if mcu and 0 <= age(mcu[-1].header.stamp) <= .30 else None
+    print(motor_summary({v.key:v.value for s in recent.status for v in s.values} if recent else {}))
     fields = [{v.key:v.value for s in m.status for v in s.values} for m in quality]
     if fields:
         fixed = sum(q.get("gga_quality") == "4" and q.get("fresh_rtk_usable") == "true" for q in fields)
@@ -91,8 +106,10 @@ def check(points, seconds):
         print("未收到新鲜的 /ugv/status")
         return 1
     b = status[-1]
-    print(f"控制源 {b.active_velocity_source}，在线 {b.base_online}，停稳已确认 {b.stop_valid and b.stopped}，"
+    print(f"控制源 {b.active_velocity_source}，底盘就绪 {b.base_online}，停稳已确认 {b.stop_valid and b.stopped}，"
           f"Hold {b.hold}，急停 {b.estop}，人工 {b.manual_override}，任务 {b.goal_id or b.nav_goal_id or '无'}")
+    if not b.base_online:
+        print("底盘状态原文", b.reason or "无")
     print(f"地理配准 {b.alignment_state}，车体 WGS84 {b.wgs84_valid}，ENU 航向 {b.yaw_enu_valid}，"
           f"参考版本 {b.transform_version}。状态原文 {b.geographic_reason or '无'}")
     if not (b.alignment_state == UgvStatus.ALIGNMENT_READY and b.wgs84_valid and b.pose_valid and

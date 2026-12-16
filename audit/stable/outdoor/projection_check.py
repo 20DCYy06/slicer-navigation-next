@@ -2,7 +2,7 @@ from types import SimpleNamespace
 import math
 import rospy
 from slicer_interfaces.msg import UgvStatus
-from observe import paired_positions
+from observe import motor_summary, paired_positions
 
 def state(t, x):
     m=UgvStatus()
@@ -40,3 +40,12 @@ s[-1].wgs84_stamp=rospy.Time.from_sec(1.05)
 rospy.Time.now=staticmethod(lambda:rospy.Time.from_sec(5.))
 assert paired_positions(s,geo,ref) is None
 print('same-epoch projection checks OK')
+
+assert 'Motor OFF' in motor_summary({'wheel_fresh':'True','wheel_flags':'42'})
+assert '有电' in motor_summary({'wheel_fresh':'True','wheel_flags':'42'})
+assert 'Motor ON' in motor_summary({'wheel_fresh':'True','wheel_flags':'57'})
+assert '未检出' in motor_summary({'wheel_fresh':'True','wheel_flags':'24'})
+assert '故障' in motor_summary({'wheel_fresh':'True','wheel_flags':'46'})
+for fields in ({}, {'wheel_fresh':'False','wheel_flags':'57'}, {'wheel_fresh':'True'}):
+    assert 'Motor ON' not in motor_summary(fields)
+print('motor bit checks OK')
