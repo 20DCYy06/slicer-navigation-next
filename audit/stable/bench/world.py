@@ -43,6 +43,11 @@ SCENES={
  'corner':((3.2,1.55),[(1.55,.45,3.7,.55),(1.55,-2,1.65,.45)]),
  'wallend':((2.20,.03),[(2.25,-1.,2.34,1.2)]),
  'heading':((1.35,.55,1.25),[]),
+ # Frozen after 333c978 packaging. Only synthetic lidar receives these surfaces.
+ 'lane100':((4.12,-.11),[wall(-.715),wall(.355)]),
+ 'lane130':((4.45,.83),[wall(-.405),wall(.965)]),
+ 'island':((4.55,-.22),[(1.51,-.56,2.76,.91),(2.01,-2.45,3.95,-1.65)]),
+ 'recess':((3.62,.12),[(.64,1.04,2.68,1.14),(.64,-.89,2.68,-.79),(2.58,-.79,2.68,1.04)]),
 }
 # Held-out sequences use consecutive public actions in one unchanged ROS session.
 TOURS={
