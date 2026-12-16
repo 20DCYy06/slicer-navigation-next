@@ -1,0 +1,13 @@
+record,scene,code,stopped,success,contact,elapsed,distance,clearance,truth_error,idle_interior,pauses,turn,hard,cmd_ms95,guard_ms95
+fieldB0-candidate-across,across,0,True,True,False,16.36837,4.59123,0.27502,0.08205,1.79975,1,3.55057,0,54.14475,12.54239
+fieldB0-candidate-recess,recess,0,True,True,False,30.99304,5.76471,0.23711,0.05139,7.34973,4,6.18346,0,53.71026,10.3418
+stressB0-candidate-appear,appear,0,True,True,False,15.69989,4.04599,0.2008,0.04547,2.10004,1,0.59428,1,53.5211,6.47329
+stressB0-candidate-late,late,0,True,True,False,15.8485,4.07256,0.03151,0.04349,2.19955,1,0.85143,1,52.75784,4.92015
+hallB0-candidate-courtyard,courtyard,7,True,False,False,3.44949,0.0,0.78,3.75012,,,0.0,0,51.49946,
+hallB0-candidate-rows,rows,0,True,True,False,52.66486,13.22568,0.24026,0.04603,9.54451,5,11.487,0,54.44863,13.16801
+hallB0-candidate-screen,screen,0,True,True,False,26.32455,7.68429,0.22832,0.05704,3.10067,2,4.86389,0,54.08416,8.77144
+hallB0-candidate-sealed,sealed,7,True,False,False,11.83436,0.49882,0.70053,3.77952,1.3995,1,1.95691,0,52.66906,3.23903
+hall2B0-candidate-blocked_goal,blocked_goal,7,True,False,False,3.45947,0.0,2.095,2.25,,,0.0,0,51.51343,
+hall2B0-candidate-visited_exit/leg-1,visited_exit,0,True,True,False,22.14867,2.94747,0.43857,0.07015,4.24988,3,5.08786,0,53.59166,5.18167
+hall2B0-candidate-visited_exit/leg-2,visited_exit,0,True,True,False,37.09647,8.66306,0.27275,0.05274,4.29838,3,8.74065,0,55.11192,7.81736
+rollB0-candidate-outside,outside,0,True,True,False,35.86857,10.42709,0.29158,0.05164,4.14917,3,6.64567,0,54.36192,10.40463

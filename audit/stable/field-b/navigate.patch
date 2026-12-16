@@ -1,0 +1,62 @@
+--- a/lib/slicer_navigation/navigate_server.py
++++ b/lib/slicer_navigation/navigate_server.py
+@@ -32,0 +33 @@
++from observations import observation_plan
+@@ -56,0 +58,6 @@
++    visited: list = field(default_factory=list)
++
++    @property
++    def observing(self):
++        return self.approach_target is not None and self.goal.mode == Goal.LOCAL_POSE
++
+@@ -840 +847,6 @@
+-                task.start_plan = self.planning_services.submit(self.move_base.plan, start, task.target, 0.)
++                if task.goal.mode == Goal.LOCAL_POSE and not task.requires_yaw:
++                    task.start_plan = self.planning_services.submit(
++                        observation_plan, self.move_base.plan, map_pose, start, task.target,
++                        self.current_grid(), tuple(task.visited))
++                else:
++                    task.start_plan = self.planning_services.submit(self.move_base.plan, start, task.target, 0.)
+@@ -847,0 +860,2 @@
++            if not error and task.goal.mode == Goal.LOCAL_POSE and not task.requires_yaw:
++                task.approach_target = task.start_plan.value.observation
+@@ -1045 +1059 @@
+-        if approaching and task.approach_target is not None:
++        if approaching and geographic and task.approach_target is not None:
+@@ -1131,0 +1146,3 @@
++        elif arrived and task.observing:
++            self.begin_stop(task, Result.SUCCESS, "Observation reached, checking stop",
++                            after_stop=self.advance_observation)
+@@ -1159 +1176,2 @@
+-        position, heading = pose_error(pose.pose.pose, task.target.pose, task.requires_yaw)
++        destination = task.approach_target if task.observing else task.target
++        position, heading = pose_error(pose.pose.pose, destination.pose, task.requires_yaw)
+@@ -1300,0 +1319,7 @@
++    def advance_observation(self, task, now):
++        # Only called by confirm_stop after authority release and measured zero.
++        self.reset_for_planning(task)
++        task.retry_at = task.replan_started = now
++        task.reason = "Observation complete, planning to the original goal"
++        rospy.loginfo("Observed stop %s, visited=%d", task.goal_id, len(task.visited))
++
+@@ -1312 +1337 @@
+-        self.reset_private_motion(task)
++        self.reset_for_planning(task, code)
+@@ -1315 +1339,0 @@
+-        task.phase = Feedback.PLANNING
+@@ -1316,0 +1341,8 @@
++        return True
++
++    def reset_for_planning(self, task, code=None):
++        if task.observing:
++            p = task.approach_target.pose.position
++            task.visited.append((p.x, p.y))
++        self.reset_private_motion(task)
++        task.phase = Feedback.PLANNING
+@@ -1339 +1370,0 @@
+-        return True
+--- a/share/slicer_navigation/config/planner.yaml
++++ b/share/slicer_navigation/config/planner.yaml
+@@ -16 +16 @@
+-  allow_unknown: true
++  allow_unknown: false
