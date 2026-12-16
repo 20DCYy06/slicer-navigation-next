@@ -1,0 +1,14 @@
+teb333b-base {'nav': 935, 'body': 677, 'phase': 313, 'stop': 670}
+0.702 Turning to the first path segment dt 2.813 body n 58 peak w 0.6 max gap 0.066 delta yaw 86.55 stop -
+3.515 Confirming measured stop after initial turn dt 1.658 body n 36 peak w 0.509 max gap 0.059 delta yaw 9.14 stop 1.612
+12.127 Turning to the first path segment dt 4.354 body n 88 peak w 0.6 max gap 0.072 delta yaw -141.92 stop -
+16.481 Confirming measured stop after initial turn dt 1.66 body n 37 peak w 0.6 max gap 0.058 delta yaw -12.09 stop 1.601
+24.962 Turning to the first path segment dt 0.977 body n 22 peak w 0.6 max gap 0.066 delta yaw -25.89 stop -
+25.938 Confirming measured stop after initial turn dt 1.64 body n 34 peak w 0.507 max gap 0.062 delta yaw -8.8 stop 1.556
+longest body interval s 0.173
+teb333b-candidate {'nav': 835, 'body': 550, 'phase': 257, 'stop': 548}
+0.231 Turning to the first path segment dt 2.673 body n 55 peak w 0.6 max gap 0.076 delta yaw 81.8 stop -
+2.904 Confirming measured stop after initial turn dt 1.636 body n 35 peak w 0.551 max gap 0.065 delta yaw 9.77 stop 1.581
+10.144 Turning to the first path segment dt 5.198 body n 105 peak w 0.6 max gap 0.072 delta yaw -169.37 stop -
+15.342 Confirming measured stop after initial turn dt 1.717 body n 37 peak w 0.6 max gap 0.055 delta yaw -11.52 stop 1.617
+longest body interval s 0.093

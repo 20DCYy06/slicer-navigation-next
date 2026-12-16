@@ -1,5 +1,5 @@
 """Compare true body, map and odom after an artificial sensor interruption."""
-import sys,json,math
+import sys,json,math,csv
 from pathlib import Path
 import numpy as np
 
@@ -18,6 +18,18 @@ def run(p):
     e=dict(revision=(p/'revision').read_text().strip(),code=a['code'],stopped=a['stopped'],reported=a['resid'],
            simulated=math.dist(a['target'][:2],a['truth'][:2]),elapsed=a['elapsed'],
            last_nonzero_during_dropout=float(max(t[on&after]-cut,default=0.)))
+    # Count motion only between the first stop and sensor return.
+    with (p/'base.csv').open() as file:
+        stops=[float(r[0])-a['start'] for r in csv.reader(file) if r[2:4]==['True','True']]
+    resume=cut+a['drop_s']
+    stop=next((v for v in stops if cut<=v<resume),None)
+    if stop is not None:
+        e['confirmed_after_s']=stop-cut
+        e['nonzero_after_stop']=int(sum(on & after & (t>=stop)))
+        phase=(z[:,0]>=stop)&(z[:,0]<resume)
+        if np.any(phase):
+            e['stationary_truth_turn_deg']=math.degrees(float(np.ptp(np.unwrap(z[phase,3]))))
+            e['stationary_truth_path_m']=float(np.linalg.norm(np.diff(z[phase,1:3],axis=0),axis=1).sum())
     for system in ['estimated','continuous']:
         q=series(system)
         times=q[:,0]; px,py,yaw=q[:,2:5].T
@@ -29,6 +41,13 @@ def run(p):
         for i,key in zip(sel,['start','before_return','after_return','result']):
             if times[i] >= cut+a['drop_s']-.20 or key in ('start','result'):
                 out[key]=dict(t=times[i],xy_delta=xy[i],yaw_delta_deg=dyaw[i],w=q[i,7])
+        if stop is not None:
+            section=(times>=stop)&(times<resume)&(q[:,1]-a['start']<resume)
+            if np.any(section):
+                # No estimate received after recovery contributes to this interval.
+                turns=np.degrees(np.unwrap(yaw[section]))
+                out['during_confirmed_stop']=dict(dt=np.ptp(times[section]),
+                    delta_deg=turns[-1]-turns[0],mean_rate_rad_s=float(q[section,7].mean()))
         e[system]=out
     return json.loads(json.dumps(e),parse_float=lambda x:round(float(x),4))
 

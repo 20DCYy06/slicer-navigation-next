@@ -1,0 +1,11 @@
+--- a/share/slicer_localization/config/global_ekf.yaml
++++ b/share/slicer_localization/config/global_ekf.yaml
+@@ -29,7 +29,7 @@
+ # Keep yaw rate and lateral velocity observable between LIO samples.
+ # Forward velocity already comes from the encoders.
+ twist1: /ugv/internal/measured_twist
+-twist1_config: [false, false, false, false, false, false, false, true, false, false, false, true, false, false, false]
++twist1_config: [false, false, false, false, false, false, false, true, false, false, false, false, false, false, false]
+ twist1_queue_size: 5
+ pose0: /ugv/localization/gnss_xy
+ pose0_config: [true, true, false, false, false, false, false, false, false, false, false, false, false, false, false]

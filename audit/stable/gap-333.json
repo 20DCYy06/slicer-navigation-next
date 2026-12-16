@@ -1,0 +1,1556 @@
+{
+  "gap333-base-loss": {
+    "global_ekf": "installed",
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "gap333-base-loss",
+      "scene": "loss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.2903,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 3.82212,
+      "current_hull": 3.82212,
+      "old_hull": 3.8292,
+      "distance": 4.01586,
+      "turn": 1.26095,
+      "elapsed": 20.88954,
+      "mean_speed": 0.19224,
+      "idle_start": 0.49219,
+      "idle_interior": 8.30195,
+      "dwell": 1.19719,
+      "pauses": 1,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 53.91384,
+      "cmd_gap_max": 0.06395,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 396.17431,
+      "guard_ms95": 12.6162,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "trial": {
+      "scene": "loss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 3.5,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445149.359371,
+      "elapsed": 20.889540672302246,
+      "code": 0,
+      "reason": "Target reached and measured stop confirmed",
+      "stopped": true,
+      "resid": 0.10218681626573894,
+      "truth": [
+        3.9693548321887824,
+        0.28868291279737945,
+        0.783881463332929
+      ],
+      "target": [
+        4.0,
+        0.0
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.1022,
+      "simulated": 0.2903,
+      "elapsed": 20.8895,
+      "last_nonzero_during_dropout": 0.394,
+      "confirmed_after_s": 3.1551,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 3.5283,
+          "xy_delta": 0.0006,
+          "yaw_delta_deg": -0.4592,
+          "w": -0.0499
+        },
+        "before_return": {
+          "t": 13.2546,
+          "xy_delta": 0.0223,
+          "yaw_delta_deg": 24.1236,
+          "w": -0.0499
+        },
+        "after_return": {
+          "t": 14.1105,
+          "xy_delta": 0.0181,
+          "yaw_delta_deg": 10.9243,
+          "w": 0.0649
+        },
+        "result": {
+          "t": 20.9188,
+          "xy_delta": 0.3869,
+          "yaw_delta_deg": 10.4375,
+          "w": 0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 6.6423,
+          "delta_deg": -18.9791,
+          "mean_rate_rad_s": -0.0499
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 3.5283,
+          "xy_delta": 0.0132,
+          "yaw_delta_deg": -0.9216,
+          "w": 0.0086
+        },
+        "before_return": {
+          "t": 13.2546,
+          "xy_delta": 0.0529,
+          "yaw_delta_deg": -8.9485,
+          "w": 0.0086
+        },
+        "after_return": {
+          "t": 14.1105,
+          "xy_delta": 0.0034,
+          "yaw_delta_deg": 1.0101,
+          "w": 0.0109
+        },
+        "result": {
+          "t": 20.9188,
+          "xy_delta": 0.0047,
+          "yaw_delta_deg": -0.3571,
+          "w": 0.047
+        },
+        "during_confirmed_stop": {
+          "dt": 6.6932,
+          "delta_deg": 3.3161,
+          "mean_rate_rad_s": 0.0086
+        }
+      }
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 11,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.2887,
+      "rotation": 72.2473,
+      "elapsed": 20.8895,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "slicer_navigate",
+        0.155,
+        124.52
+      ],
+      [
+        "slicer_velocity_mux",
+        0.146,
+        72.3
+      ],
+      [
+        "move_base",
+        0.085,
+        57.96
+      ],
+      [
+        "python3",
+        0.036,
+        41.73
+      ],
+      [
+        "slicer_status",
+        0.031,
+        45.07
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        13.68
+      ],
+      [
+        "slicer_global_ekf",
+        0.026,
+        12.57
+      ],
+      [
+        "slicer_geographic_localization",
+        0.024,
+        45.39
+      ],
+      [
+        "slicer_local_ekf",
+        0.022,
+        11.7
+      ],
+      [
+        "python3",
+        0.014,
+        42.69
+      ],
+      [
+        "slicer_lio_projector",
+        0.012,
+        44.1
+      ],
+      [
+        "rosmaster",
+        0.008,
+        44.98
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.45
+      ],
+      [
+        "rosout",
+        0.002,
+        8.35
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.05
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.97
+      ],
+      [
+        "timeout",
+        0.0,
+        0.58
+      ],
+      [
+        "bash",
+        0.0,
+        3.52
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        43.4
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 0
+  },
+  "gap333-base-turnloss": {
+    "global_ekf": "installed",
+    "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+    "score": {
+      "label": "gap333-base-turnloss",
+      "scene": "turnloss",
+      "code": 7,
+      "stopped": true,
+      "truth_error": 2.2,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 4.69895,
+      "current_hull": 4.70582,
+      "old_hull": 4.69895,
+      "distance": 0.0,
+      "turn": 3.45038,
+      "elapsed": 18.39062,
+      "mean_speed": 0.0,
+      "idle_start": 0.25814,
+      "idle_interior": 10.39954,
+      "dwell": 1.13218,
+      "pauses": 1,
+      "attempts_seen": 3,
+      "hard": 5,
+      "cmd_ms95": 54.15323,
+      "cmd_gap_max": 0.07318,
+      "peak_budget": 0.2112,
+      "grid_age_ms95": 395.43037,
+      "guard_ms95": 11.15243,
+      "reason": "Planner configuration timed out"
+    },
+    "trial": {
+      "scene": "turnloss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 1.75,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445219.2554367,
+      "elapsed": 18.390615224838257,
+      "code": 7,
+      "reason": "Planner configuration timed out",
+      "stopped": true,
+      "resid": 2.1999999999999993,
+      "truth": [
+        0.0,
+        0.0,
+        -1.4501747380133603
+      ],
+      "target": [
+        0.0,
+        2.2
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "394c85924cf88228e9cfc272598b5f54bc6de0a3",
+      "code": 7,
+      "stopped": true,
+      "reported": 2.2,
+      "simulated": 2.2,
+      "elapsed": 18.3906,
+      "last_nonzero_during_dropout": 0.3383,
+      "confirmed_after_s": 1.4955,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 1.7575,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.7352,
+          "w": 0.6
+        },
+        "before_return": {
+          "t": 11.4829,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 41.9933,
+          "w": 0.6
+        },
+        "after_return": {
+          "t": 12.3388,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -152.1114,
+          "w": 0.0
+        },
+        "result": {
+          "t": 18.3948,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -152.1243,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3128,
+          "delta_deg": 285.7728,
+          "mean_rate_rad_s": 0.6
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 1.7575,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.8498,
+          "w": 0.5156
+        },
+        "before_return": {
+          "t": 11.4829,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 89.1223,
+          "w": 0.5156
+        },
+        "after_return": {
+          "t": 12.3388,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -0.4622,
+          "w": 0.0978
+        },
+        "result": {
+          "t": 18.3948,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.227,
+          "w": -0.0567
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3128,
+          "delta_deg": 245.5871,
+          "mean_rate_rad_s": 0.5156
+        }
+      }
+    },
+    "headings": {
+      "target": 90.0,
+      "n_plans": 2,
+      "first15": 90.0,
+      "first40": 90.0,
+      "motion_start_yaw": -83.0889,
+      "max_abs_cte": 0.0,
+      "rotation": 197.692,
+      "elapsed": 18.3906,
+      "result": 7
+    },
+    "cpu": [
+      [
+        "slicer_navigate",
+        0.154,
+        107.91
+      ],
+      [
+        "slicer_velocity_mux",
+        0.123,
+        73.2
+      ],
+      [
+        "move_base",
+        0.048,
+        53.05
+      ],
+      [
+        "python3",
+        0.038,
+        43.46
+      ],
+      [
+        "slicer_status",
+        0.03,
+        44.67
+      ],
+      [
+        "slicer_global_ekf",
+        0.026,
+        14.53
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        13.95
+      ],
+      [
+        "slicer_geographic_localization",
+        0.024,
+        47.53
+      ],
+      [
+        "slicer_local_ekf",
+        0.023,
+        13.63
+      ],
+      [
+        "python3",
+        0.014,
+        40.41
+      ],
+      [
+        "slicer_lio_projector",
+        0.01,
+        44.13
+      ],
+      [
+        "rosmaster",
+        0.004,
+        45.27
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.49
+      ],
+      [
+        "rosout",
+        0.003,
+        8.26
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        46.4
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.06
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.98
+      ],
+      [
+        "timeout",
+        0.0,
+        0.55
+      ],
+      [
+        "bash",
+        0.0,
+        3.55
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 0
+  },
+  "gap333-candidate-loss": {
+    "global_ekf": "installed",
+    "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+    "score": {
+      "label": "gap333-candidate-loss",
+      "scene": "loss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.05748,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 3.88801,
+      "current_hull": 3.88801,
+      "old_hull": 3.89788,
+      "distance": 3.97682,
+      "turn": 0.70785,
+      "elapsed": 21.24496,
+      "mean_speed": 0.18719,
+      "idle_start": 0.38059,
+      "idle_interior": 8.3512,
+      "dwell": 1.11377,
+      "pauses": 1,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 53.24972,
+      "cmd_gap_max": 0.07041,
+      "peak_budget": 0.54345,
+      "grid_age_ms95": 88.70496,
+      "guard_ms95": 5.16248,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "trial": {
+      "scene": "loss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 3.5,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445183.7238839,
+      "elapsed": 21.24495840072632,
+      "code": 0,
+      "reason": "Target reached and measured stop confirmed",
+      "stopped": true,
+      "resid": 0.05072735374452395,
+      "truth": [
+        3.9693163652571095,
+        -0.04860578311410264,
+        0.16289815522618437
+      ],
+      "target": [
+        4.0,
+        0.0
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.0507,
+      "simulated": 0.0575,
+      "elapsed": 21.245,
+      "last_nonzero_during_dropout": 0.357,
+      "confirmed_after_s": 2.9756,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 3.5445,
+          "xy_delta": 0.0004,
+          "yaw_delta_deg": -0.3057,
+          "w": -0.0136
+        },
+        "before_return": {
+          "t": 13.2634,
+          "xy_delta": 0.0123,
+          "yaw_delta_deg": -0.9789,
+          "w": -0.0
+        },
+        "after_return": {
+          "t": 14.1183,
+          "xy_delta": 0.017,
+          "yaw_delta_deg": -0.8945,
+          "w": 0.0935
+        },
+        "result": {
+          "t": 21.2786,
+          "xy_delta": 0.051,
+          "yaw_delta_deg": -0.985,
+          "w": 0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 6.7952,
+          "delta_deg": -0.0,
+          "mean_rate_rad_s": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 3.5445,
+          "xy_delta": 0.001,
+          "yaw_delta_deg": 0.001,
+          "w": -0.0359
+        },
+        "before_return": {
+          "t": 13.2634,
+          "xy_delta": 0.0126,
+          "yaw_delta_deg": -0.4111,
+          "w": -0.0
+        },
+        "after_return": {
+          "t": 14.1183,
+          "xy_delta": 0.0073,
+          "yaw_delta_deg": 0.3207,
+          "w": 0.0791
+        },
+        "result": {
+          "t": 21.2786,
+          "xy_delta": 0.0044,
+          "yaw_delta_deg": -0.0,
+          "w": 0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 6.7952,
+          "delta_deg": -0.0,
+          "mean_rate_rad_s": -0.0
+        }
+      }
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 11,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.108,
+      "rotation": 40.557,
+      "elapsed": 21.245,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.197,
+        70.45
+      ],
+      [
+        "slicer_navigate",
+        0.112,
+        66.77
+      ],
+      [
+        "slicer_velocity_mux",
+        0.107,
+        52.36
+      ],
+      [
+        "python3",
+        0.044,
+        41.35
+      ],
+      [
+        "slicer_global_ekf",
+        0.029,
+        18.68
+      ],
+      [
+        "slicer_status",
+        0.029,
+        43.1
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        13.74
+      ],
+      [
+        "slicer_local_ekf",
+        0.025,
+        13.8
+      ],
+      [
+        "slicer_geographic_localization",
+        0.024,
+        45.71
+      ],
+      [
+        "python3",
+        0.015,
+        44.67
+      ],
+      [
+        "slicer_lio_projector",
+        0.013,
+        44.11
+      ],
+      [
+        "rosmaster",
+        0.008,
+        41.98
+      ],
+      [
+        "rosout",
+        0.004,
+        10.46
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.58
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.04
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.98
+      ],
+      [
+        "timeout",
+        0.0,
+        0.56
+      ],
+      [
+        "bash",
+        0.0,
+        3.62
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        43.52
+      ],
+      [
+        "tee",
+        0.0,
+        0.46
+      ]
+    ],
+    "missed_update_warnings": 0
+  },
+  "gap333-candidate-turnloss": {
+    "global_ekf": "installed",
+    "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+    "score": {
+      "label": "gap333-candidate-turnloss",
+      "scene": "turnloss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.05862,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 2.68433,
+      "current_hull": 2.68433,
+      "old_hull": 2.69433,
+      "distance": 2.15999,
+      "turn": 2.2092,
+      "elapsed": 20.58334,
+      "mean_speed": 0.10494,
+      "idle_start": 0.26131,
+      "idle_interior": 10.75016,
+      "dwell": 1.17323,
+      "pauses": 1,
+      "attempts_seen": 3,
+      "hard": 1,
+      "cmd_ms95": 52.81236,
+      "cmd_gap_max": 0.07871,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 70.04384,
+      "guard_ms95": 6.61669,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "trial": {
+      "scene": "turnloss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 1.75,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445251.4269788,
+      "elapsed": 20.583340644836426,
+      "code": 0,
+      "reason": "Target reached and measured stop confirmed",
+      "stopped": true,
+      "resid": 0.05946353152912794,
+      "truth": [
+        -0.017852021336150832,
+        2.144167928366856,
+        1.6073312272211329
+      ],
+      "target": [
+        0.0,
+        2.2
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.0595,
+      "simulated": 0.0586,
+      "elapsed": 20.5833,
+      "last_nonzero_during_dropout": 0.3332,
+      "confirmed_after_s": 1.5009,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 1.7967,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.6005,
+          "w": 0.6
+        },
+        "before_return": {
+          "t": 11.5197,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.5262,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 12.375,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.5262,
+          "w": 0.0
+        },
+        "result": {
+          "t": 20.6231,
+          "xy_delta": 0.0188,
+          "yaw_delta_deg": 0.4055,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3106,
+          "delta_deg": 0.0017,
+          "mean_rate_rad_s": 0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 1.7967,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 1.2395,
+          "w": 0.5996
+        },
+        "before_return": {
+          "t": 11.5197,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 1.2057,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 12.375,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -0.0,
+          "w": 0.0
+        },
+        "result": {
+          "t": 20.6231,
+          "xy_delta": 0.0028,
+          "yaw_delta_deg": 0.0,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3609,
+          "delta_deg": 0.0016,
+          "mean_rate_rad_s": 0.0
+        }
+      }
+    },
+    "headings": {
+      "target": 90.0,
+      "n_plans": 9,
+      "first15": 90.0,
+      "first40": 90.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.0684,
+      "rotation": 126.5776,
+      "elapsed": 20.5833,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.193,
+        69.34
+      ],
+      [
+        "slicer_navigate",
+        0.112,
+        61.25
+      ],
+      [
+        "slicer_velocity_mux",
+        0.108,
+        52.37
+      ],
+      [
+        "python3",
+        0.045,
+        43.07
+      ],
+      [
+        "slicer_global_ekf",
+        0.03,
+        12.66
+      ],
+      [
+        "slicer_status",
+        0.03,
+        41.21
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        13.98
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        11.97
+      ],
+      [
+        "slicer_geographic_localization",
+        0.025,
+        46.08
+      ],
+      [
+        "python3",
+        0.015,
+        40.44
+      ],
+      [
+        "slicer_lio_projector",
+        0.012,
+        44.36
+      ],
+      [
+        "rosmaster",
+        0.005,
+        45.28
+      ],
+      [
+        "rosout",
+        0.004,
+        8.31
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.44
+      ],
+      [
+        "operator_map",
+        0.002,
+        9.98
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.52
+      ],
+      [
+        "bash",
+        0.0,
+        2.99
+      ],
+      [
+        "timeout",
+        0.0,
+        0.56
+      ],
+      [
+        "bash",
+        0.0,
+        3.55
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.0,
+        43.89
+      ],
+      [
+        "tee",
+        0.0,
+        0.46
+      ]
+    ],
+    "missed_update_warnings": 3
+  },
+  "gyroOff333-candidate-loss": {
+    "global_ekf": "bench/preview/no-mcu-yaw.patch",
+    "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+    "score": {
+      "label": "gyroOff333-candidate-loss",
+      "scene": "loss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 0.03465,
+      "yaw_error": null,
+      "success": true,
+      "contact": false,
+      "clearance": 3.88706,
+      "current_hull": 3.88706,
+      "old_hull": 3.89691,
+      "distance": 3.98771,
+      "turn": 1.03284,
+      "elapsed": 21.74932,
+      "mean_speed": 0.18335,
+      "idle_start": 0.41357,
+      "idle_interior": 8.49957,
+      "dwell": 1.08792,
+      "pauses": 1,
+      "attempts_seen": 2,
+      "hard": 0,
+      "cmd_ms95": 52.791,
+      "cmd_gap_max": 0.1027,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 72.88041,
+      "guard_ms95": 6.0849,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "trial": {
+      "scene": "loss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 3.5,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445368.423676,
+      "elapsed": 21.749316215515137,
+      "code": 0,
+      "reason": "Target reached and measured stop confirmed",
+      "stopped": true,
+      "resid": 0.05069000416756798,
+      "truth": [
+        3.9691702953367987,
+        0.01581246120237586,
+        0.169870750779081
+      ],
+      "target": [
+        4.0,
+        0.0
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.0507,
+      "simulated": 0.0346,
+      "elapsed": 21.7493,
+      "last_nonzero_during_dropout": 0.3613,
+      "confirmed_after_s": 2.9801,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 3.5197,
+          "xy_delta": 0.0006,
+          "yaw_delta_deg": 0.0,
+          "w": -0.0
+        },
+        "before_return": {
+          "t": 13.2377,
+          "xy_delta": 0.0068,
+          "yaw_delta_deg": 0.0244,
+          "w": -0.0
+        },
+        "after_return": {
+          "t": 14.093,
+          "xy_delta": 0.011,
+          "yaw_delta_deg": 0.1067,
+          "w": -0.02
+        },
+        "result": {
+          "t": 21.796,
+          "xy_delta": 0.0193,
+          "yaw_delta_deg": 0.0815,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 6.8511,
+          "delta_deg": 0.0,
+          "mean_rate_rad_s": -0.0
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 3.5197,
+          "xy_delta": 0.0025,
+          "yaw_delta_deg": -0.0,
+          "w": 0.0
+        },
+        "before_return": {
+          "t": 13.2377,
+          "xy_delta": 0.0079,
+          "yaw_delta_deg": 0.001,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 14.093,
+          "xy_delta": 0.0035,
+          "yaw_delta_deg": 0.0024,
+          "w": -0.0031
+        },
+        "result": {
+          "t": 21.796,
+          "xy_delta": 0.003,
+          "yaw_delta_deg": 0.0,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 6.8511,
+          "delta_deg": 0.0,
+          "mean_rate_rad_s": 0.0
+        }
+      }
+    },
+    "headings": {
+      "target": 0.0,
+      "n_plans": 12,
+      "first15": 0.0,
+      "first40": 0.0,
+      "motion_start_yaw": null,
+      "max_abs_cte": 0.097,
+      "rotation": 59.1775,
+      "elapsed": 21.7493,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.195,
+        72.89
+      ],
+      [
+        "slicer_navigate",
+        0.112,
+        59.18
+      ],
+      [
+        "slicer_velocity_mux",
+        0.109,
+        50.16
+      ],
+      [
+        "python3",
+        0.043,
+        45.16
+      ],
+      [
+        "slicer_status",
+        0.03,
+        44.66
+      ],
+      [
+        "slicer_global_ekf",
+        0.029,
+        14.58
+      ],
+      [
+        "slicer_local_ekf",
+        0.026,
+        11.63
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.026,
+        11.89
+      ],
+      [
+        "slicer_geographic_localization",
+        0.025,
+        49.52
+      ],
+      [
+        "python3",
+        0.014,
+        40.51
+      ],
+      [
+        "slicer_lio_projector",
+        0.013,
+        46.02
+      ],
+      [
+        "rosmaster",
+        0.008,
+        43.53
+      ],
+      [
+        "rosout",
+        0.005,
+        10.33
+      ],
+      [
+        "roslaunch",
+        0.003,
+        42.5
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.46
+      ],
+      [
+        "operator_map",
+        0.001,
+        10.15
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.47
+      ],
+      [
+        "bash",
+        0.0,
+        2.88
+      ],
+      [
+        "timeout",
+        0.0,
+        0.59
+      ],
+      [
+        "bash",
+        0.0,
+        3.51
+      ],
+      [
+        "tee",
+        0.0,
+        0.43
+      ]
+    ],
+    "missed_update_warnings": 3
+  },
+  "gyroOff333-candidate-turnloss": {
+    "global_ekf": "bench/preview/no-mcu-yaw.patch",
+    "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+    "score": {
+      "label": "gyroOff333-candidate-turnloss",
+      "scene": "turnloss",
+      "code": 0,
+      "stopped": true,
+      "truth_error": 4.20501,
+      "yaw_error": null,
+      "success": false,
+      "contact": false,
+      "clearance": 2.88155,
+      "current_hull": 2.88155,
+      "old_hull": 2.89053,
+      "distance": 2.141,
+      "turn": 4.21222,
+      "elapsed": 25.26719,
+      "mean_speed": 0.08473,
+      "idle_start": 0.26473,
+      "idle_interior": 11.85108,
+      "dwell": 1.20278,
+      "pauses": 2,
+      "attempts_seen": 3,
+      "hard": 1,
+      "cmd_ms95": 52.27958,
+      "cmd_gap_max": 0.10729,
+      "peak_budget": 0.55,
+      "grid_age_ms95": 70.2764,
+      "guard_ms95": 6.04186,
+      "reason": "Target reached and measured stop confirmed"
+    },
+    "trial": {
+      "scene": "turnloss",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cut_s": 1.75,
+      "drop_s": 9.88,
+      "appear": null,
+      "coast": true,
+      "start": 1797445329.4159737,
+      "elapsed": 25.26718759536743,
+      "code": 0,
+      "reason": "Target reached and measured stop confirmed",
+      "stopped": true,
+      "resid": 0.07502465119899752,
+      "truth": [
+        0.9935561459863251,
+        -1.885944520717137,
+        -1.1148605007194503
+      ],
+      "target": [
+        0.0,
+        2.2
+      ],
+      "profile": {
+        "TEST_LIO_10HZ": "1",
+        "TEST_YAW_TICK": "1",
+        "TEST_GYRO_DPS": "3.4"
+      }
+    },
+    "dropout": {
+      "revision": "333c9782b4b08832e48830a6b42c4c76b4181db5",
+      "code": 0,
+      "stopped": true,
+      "reported": 0.075,
+      "simulated": 4.205,
+      "elapsed": 25.2672,
+      "last_nonzero_during_dropout": 0.3182,
+      "confirmed_after_s": 1.473,
+      "nonzero_after_stop": 0,
+      "stationary_truth_turn_deg": 0.0,
+      "stationary_truth_path_m": 0.0,
+      "estimated": {
+        "start": {
+          "t": 1.7924,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.6181,
+          "w": 0.6
+        },
+        "before_return": {
+          "t": 11.5215,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 40.0371,
+          "w": 0.6
+        },
+        "after_return": {
+          "t": 12.3766,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -152.9676,
+          "w": 0.0
+        },
+        "result": {
+          "t": 25.2939,
+          "xy_delta": 4.1432,
+          "yaw_delta_deg": -152.8588,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3156,
+          "delta_deg": 285.8699,
+          "mean_rate_rad_s": 0.6
+        }
+      },
+      "continuous": {
+        "start": {
+          "t": 1.7924,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.8546,
+          "w": 0.5997
+        },
+        "before_return": {
+          "t": 11.5215,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": 0.82,
+          "w": 0.0
+        },
+        "after_return": {
+          "t": 12.3766,
+          "xy_delta": 0.0,
+          "yaw_delta_deg": -0.0,
+          "w": 0.0
+        },
+        "result": {
+          "t": 25.2939,
+          "xy_delta": 0.0045,
+          "yaw_delta_deg": 0.0,
+          "w": -0.0
+        },
+        "during_confirmed_stop": {
+          "dt": 8.3156,
+          "delta_deg": 0.0016,
+          "mean_rate_rad_s": 0.0
+        }
+      }
+    },
+    "headings": {
+      "target": 90.0,
+      "n_plans": 8,
+      "first15": 90.0,
+      "first40": 90.0,
+      "motion_start_yaw": -66.0335,
+      "max_abs_cte": 0.9936,
+      "rotation": 241.3427,
+      "elapsed": 25.2672,
+      "result": 0
+    },
+    "cpu": [
+      [
+        "move_base",
+        0.185,
+        69.8
+      ],
+      [
+        "slicer_navigate",
+        0.115,
+        65.39
+      ],
+      [
+        "slicer_velocity_mux",
+        0.108,
+        50.26
+      ],
+      [
+        "python3",
+        0.044,
+        43.39
+      ],
+      [
+        "slicer_status",
+        0.03,
+        45.0
+      ],
+      [
+        "slicer_global_ekf",
+        0.027,
+        13.05
+      ],
+      [
+        "slicer_relative_motion_ekf",
+        0.027,
+        11.72
+      ],
+      [
+        "slicer_local_ekf",
+        0.025,
+        13.82
+      ],
+      [
+        "slicer_geographic_localization",
+        0.025,
+        46.04
+      ],
+      [
+        "python3",
+        0.016,
+        42.55
+      ],
+      [
+        "slicer_lio_projector",
+        0.014,
+        44.28
+      ],
+      [
+        "rosmaster",
+        0.005,
+        41.46
+      ],
+      [
+        "roslaunch",
+        0.004,
+        42.54
+      ],
+      [
+        "rosout",
+        0.004,
+        8.33
+      ],
+      [
+        "operator_map",
+        0.002,
+        10.11
+      ],
+      [
+        "slicer_sensor_geometry",
+        0.001,
+        43.49
+      ],
+      [
+        "bwrap",
+        0.0,
+        1.47
+      ],
+      [
+        "bash",
+        0.0,
+        2.87
+      ],
+      [
+        "timeout",
+        0.0,
+        0.56
+      ],
+      [
+        "bash",
+        0.0,
+        3.55
+      ],
+      [
+        "tee",
+        0.0,
+        0.54
+      ]
+    ],
+    "missed_update_warnings": 3
+  }
+}

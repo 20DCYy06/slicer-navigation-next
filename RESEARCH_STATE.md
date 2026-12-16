@@ -5,7 +5,8 @@
 ## 本轮进度
 
 - 稳定线在主仓库 build/worktrees/stable-1214，research/stable-navigation-1214，独立安装 333c978 已保存。正式速度上限 0.55 m/s，候选 TEB 巡航 0.45 m/s，0.55 压力模拟有接触反例。无真实验收。详见[稳定线记录](audit/stable/README.md)末尾。
-- 隔离接口回归 pack333 首次往返转后确认超时，独立复跑通过，保留失败。两版同场 round333、press333、pressR333 已完成。候选 4 次出板均未接触，最小余量约 3.8 cm，未证明总体更快。tour333 两版各 9 段完成，总耗时 152.39 → 146.34 s。私有主节点演练 394 → 333 → 394 通过，实车未切换。reserve333 按 finished 接续，另看掉头时序和观测断流。
+- 隔离接口回归 pack333 首次往返转后确认超时，独立复跑通过，保留失败。两版同场 round333、press333、pressR333 已完成。候选 4 次出板均未接触，最小余量约 3.8 cm，未证明总体更快。tour333 两版各 9 段完成，总耗时 152.39 → 146.34 s。私有主节点演练 394 → 333 → 394 通过，实车未切换。reserve333 两版独立 4/4，候选少用 4.28 s，平均到点误差增 2.9 cm。teb333b 两版都通过，保留首轮超时。
+- gap333 失观闭环已完成。初转中断后只去掉全局 EKF 的 MCU 角速度会误报到达，模拟位置差 4.205 m，未改候选为 5.86 cm。[对照](audit/stable/gap-333.json)。yaw333 三次原时序回放已保存。both333 为另外合成的同时失去底盘反馈，按 result.json 断点继续。
 - [户外](audit/stable/outdoor/README.md)仅做旁路。上次 68 m 偏差起因未明，本轮开阔处主天线无固定解。地图和航向需独立比对。六个红字点、角点与诊断在 ~/workspace/data/slicer-outdoor-20261215，坐标不进 Git。[三包离线回放](audit/stable/localization/README.md)拒绝单独给航向设 5 倍门限。
 - [上游独立研究](audit/nav2-incoming/README.md)在 ARM64 Rolling 5845a96 复现入边缓存问题。35 项相关回归通过，完整矩形搜索仍有离散和内部占用反例。仅本地草稿。下一步区分上游独立问题和实际车端收益。
 - 更早的按时序恢复记录可用 git show 6bfcc84:RESEARCH_STATE.md 查阅。车端和研究数据分开保留。
