@@ -1307,7 +1307,9 @@ class NavigationServer:
         task.motion_stamp = None
         task.motion_issue = ""
         task.start_plan = task.start_turn = task.start_turn_stop_stamp = None
-        if task.approach_target is not None or (task.goal.mode == Goal.WGS84 and code == Result.NO_PATH):
+        # A new path can leave on the opposite side of an obstacle, even
+        # when the public map goal is unchanged. Recheck after the stop.
+        if task.approach_target is not None or (not task.motion_kind and code == Result.NO_PATH):
             task.approach_target = None
             task.start_heading_done = False
         self.last_velocity_goal = ""

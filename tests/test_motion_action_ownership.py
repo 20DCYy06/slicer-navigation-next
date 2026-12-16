@@ -45,6 +45,7 @@ class MuxGuardOwnership(unittest.TestCase):
                 node.output_time, node.period = 9.95, .05
                 node.policy = SimpleNamespace(
                     epoch=7, goal_id="old", online=True, held=False, manual=False, estop=False,
+                    braking_since=None, brake_navigation=Mock(),
                     slots={"nav": (expires, (.20, 0.))},
                     select=Mock(side_effect=[("nav", (.20, 0.)), ("nav", (.19, 0.))]),
                 )
@@ -62,6 +63,10 @@ class MuxGuardOwnership(unittest.TestCase):
                 status = node.status_pub.publish.call_args.args[0]
                 self.assertEqual(node.set_output.call_args.args[0], (0., 0.))
                 self.assertEqual(status.reason.startswith("HARD_STOP"), not owner_changes)
+                if owner_changes:
+                    node.policy.brake_navigation.assert_not_called()
+                else:
+                    node.policy.brake_navigation.assert_called_once_with(10.)
 
 
 class MotionActionOwnership(unittest.TestCase):
@@ -319,6 +324,27 @@ class MotionActionOwnership(unittest.TestCase):
         self.assertEqual(task.goal.local_target.pose.position.x, .3)
         self.assertFalse(task.move_sent)
         self.assertIs(task, self.server.task)
+
+    def test_stopped_map_retry_rechecks_departure_after_path_switch(self):
+        server = self.server
+        goal = NavigateToPointGoal(mode=NavigateToPointGoal.LOCAL_POSE,
+                                   local_target=map_pose(0., 0., 0.))
+        handle = self.handle(goal)
+        server.on_goal(handle)
+        server.receive_events()
+        task = server.task
+        deadline = task.deadline
+        task.start_heading_done = True
+        server.begin_stop(task, NavigateToPointResult.NO_PATH, "No valid control after turn")
+        self.now += rospy.Duration(.1)
+        self.measure_stop(10.09)
+        server.confirm_stop(task, task.stop_deadline - .1)
+        self.assertIs(server.task, task)
+        self.assertEqual(task.retries, 1)
+        self.assertEqual(task.deadline, deadline)
+        self.assertFalse(task.start_heading_done)
+        self.assertIsNone(task.start_plan)
+        server.move_base.start.assert_not_called()
 
     def test_retry_requires_measured_stop_and_is_bounded(self):
         server = self.server
