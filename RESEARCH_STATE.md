@@ -28,3 +28,4 @@
 - 08:46 再检查现场 08:45 仍为普通差分，双天线无可用解。离线 a69bb58 末端制动按当前接近点等比限速，位姿过期不转发非零，允许当前合法零命令。333c978 继承路径方向且仅改自由终向。隔离空闲调度编译日志 R/stable/logs/stable-333c978.log。断电后看 install/.slicer-candidate-revision，缺失时续建。旧安装 R/stable/installed/33db560/install 与构建前内容相同。旧试验续跑时先只读绑定旧安装再绑定 preview。
 - 08:54 333c978 已构建和本地封包，接口 MD5 清单与 current 一致，282 项单测通过。正式安装未动，未启动现场测试。户外 08:52 仍无固定解或定向。R/upstream/r1215/search-first 保存矩形 A* 反例，补丁后仍有相交路径。继续对照原生轮廓和填充检查。
 - 08:58 [上游矩形完整搜索](audit/nav2-incoming/README.md)已完成，离线核对主线 4509349 仅变 AMCL。扩展长度 60 格时，去缓存后仍有 4/8 条路径被原生逐点复查判碰，5/8 条与真实格面积相交。仅保留入边独立修复供审核。两份补丁在未改的 Smac 源包上以 git apply --check -p2 通过。
+- 09:50 已回室内，boot 7b2baa91，正式运行 394c859，六项配置一致，底盘反馈停稳、无任务、Hold 未置。新开机未恢复任何控制。户外无固定解，未发车。最新复算和合成反例见 [户外核对](audit/stable/outdoor/README.md)。R/stable/localization/geo-*.txt 三包离线提取完成。隔离回归 R/stable/bench/pack333-* 按 finished 续跑，首次 teb 第二程掉头超时，local 替换和取消通过。保留失败。
