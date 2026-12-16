@@ -4,6 +4,8 @@
 - 交付时 11311 和 current 均为 394c859，底盘、RTK、定位、导航运行。没有检测到手柄接收器，节点存在不能证明能接管。小屏软件急停已隔离验证。无真实切换或实车运动。数据在 ~/workspace/data/field-1217，每场独立 UTC 目录。
 - [B](audit/stable/field-b/README.md) 已封存，~/workspace/field-1217-b，B-47435d20e0a0，A 的执行与保护加已有 explore_lite / NavFn 观察点选择。两版互斥，换版先用原目录 ./run restore，未实车切换。只在明确交车后按指定版本到 Hold。先测 A 启停与遮挡，B 选图内看不到的空地或保留来路的回程。旧日志的 A 和 B 分别指 12 月 13 日两段历史录包，与这次体验版 A、B 无关。
 
+- 赛后按[取证说明](audit/stable/FIELD_REVIEW.md)离线生成每个公开目标的地图、轨迹、指令和反馈，未封口段在副本上修复。假底盘跨分段、急停及中断场景均已验证。
+
 ## 本轮进度
 
 - 稳定线在主仓库 build/worktrees/stable-1214，research/stable-navigation-1214，独立安装 333c978 已保存。正式速度上限 0.55 m/s，候选 TEB 巡航 0.45 m/s，0.55 压力模拟有接触反例。无真实验收。详见[稳定线记录](audit/stable/README.md)末尾。
