@@ -1,0 +1,368 @@
+{
+  "ring2-candidate-outback": {
+    "revision": "33db5603ef04827fe7af7617c8e472d0dd4fe983",
+    "name": "ring2-candidate-outback",
+    "completed": false,
+    "finished": true,
+    "steps": 2,
+    "summary": {
+      "elapsed": 48.8199,
+      "distance": 9.4864,
+      "turn": 8.0949,
+      "pauses": 1,
+      "hard": 0,
+      "idle_interior": 1.4004,
+      "worst_xy": 0.21773,
+      "min_clearance": 0.15761,
+      "max_gap": 0.14058
+    },
+    "legs": [
+      {
+        "trial": {
+          "scene": "outback",
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "cut_s": null,
+          "drop_s": 0.0,
+          "appear": null,
+          "coast": true,
+          "start": 1797401433.4098523,
+          "elapsed": 14.721161603927612,
+          "code": 0,
+          "reason": "Target reached and measured stop confirmed",
+          "stopped": true,
+          "resid": 0.022853561947304472,
+          "truth": [
+            4.76680586363432,
+            0.11821982092655753,
+            0.022337953657591333
+          ],
+          "target": [
+            4.77,
+            0.13
+          ],
+          "profile": {
+            "TEST_LIO_10HZ": "1",
+            "TEST_YAW_TICK": "1",
+            "TEST_GYRO_DPS": "3.4"
+          }
+        },
+        "score": {
+          "label": "leg-1",
+          "scene": "outback",
+          "code": 0,
+          "stopped": true,
+          "truth_error": 0.01221,
+          "yaw_error": null,
+          "success": true,
+          "contact": false,
+          "clearance": 0.15761,
+          "current_hull": 0.15933,
+          "old_hull": 0.15761,
+          "distance": 4.81442,
+          "turn": 2.69103,
+          "elapsed": 14.72116,
+          "mean_speed": 0.32704,
+          "idle_start": 0.40509,
+          "idle_interior": 0.0,
+          "dwell": 1.21684,
+          "pauses": 0,
+          "attempts_seen": 0,
+          "hard": 0,
+          "cmd_ms95": 64.68954,
+          "cmd_gap_max": 0.10045,
+          "peak_budget": 0.55,
+          "grid_age_ms95": 115.44085,
+          "guard_ms95": 28.43724,
+          "reason": "Target reached and measured stop confirmed"
+        },
+        "cpu": [
+          [
+            "move_base",
+            0.321,
+            71.25
+          ],
+          [
+            "slicer_velocity_mux",
+            0.265,
+            50.04
+          ],
+          [
+            "slicer_navigate",
+            0.123,
+            61.73
+          ],
+          [
+            "python3",
+            0.043,
+            41.73
+          ],
+          [
+            "slicer_global_ekf",
+            0.031,
+            12.61
+          ],
+          [
+            "slicer_status",
+            0.031,
+            41.14
+          ],
+          [
+            "slicer_geographic_localization",
+            0.029,
+            46.07
+          ],
+          [
+            "slicer_relative_motion_ekf",
+            0.028,
+            11.66
+          ],
+          [
+            "python3",
+            0.027,
+            44.28
+          ],
+          [
+            "slicer_local_ekf",
+            0.026,
+            11.76
+          ],
+          [
+            "slicer_lio_projector",
+            0.024,
+            46.77
+          ],
+          [
+            "rosmaster",
+            0.006,
+            43.83
+          ],
+          [
+            "roslaunch",
+            0.003,
+            42.44
+          ],
+          [
+            "operator_map",
+            0.002,
+            10.02
+          ],
+          [
+            "rosout",
+            0.001,
+            8.37
+          ],
+          [
+            "slicer_sensor_geometry",
+            0.001,
+            45.5
+          ],
+          [
+            "bwrap",
+            0.0,
+            1.39
+          ],
+          [
+            "bash",
+            0.0,
+            2.91
+          ],
+          [
+            "timeout",
+            0.0,
+            0.58
+          ],
+          [
+            "bash",
+            0.0,
+            3.55
+          ],
+          [
+            "tee",
+            0.0,
+            0.43
+          ]
+        ],
+        "n_paths": 14,
+        "final_model_gap_m": 0.0108,
+        "final_model_gap_deg": 0.108
+      },
+      {
+        "trial": {
+          "scene": "outback",
+          "origin": [
+            4.76680586363432,
+            0.11821982092655753,
+            0.022337953657591333
+          ],
+          "cut_s": null,
+          "drop_s": 0.0,
+          "appear": null,
+          "coast": true,
+          "start": 1797401449.1885903,
+          "elapsed": 34.098698139190674,
+          "code": 11,
+          "reason": "Navigate deadline exceeded",
+          "stopped": true,
+          "resid": 0.21605548467936786,
+          "truth": [
+            0.12274309080801339,
+            0.17983999832390843,
+            3.045861629139542
+          ],
+          "target": [
+            0.0,
+            0.0
+          ],
+          "profile": {
+            "TEST_LIO_10HZ": "1",
+            "TEST_YAW_TICK": "1",
+            "TEST_GYRO_DPS": "3.4"
+          }
+        },
+        "score": {
+          "label": "leg-2",
+          "scene": "outback",
+          "code": 11,
+          "stopped": true,
+          "truth_error": 0.21773,
+          "yaw_error": null,
+          "success": false,
+          "contact": false,
+          "clearance": 0.18736,
+          "current_hull": 0.18839,
+          "old_hull": 0.18736,
+          "distance": 4.67194,
+          "turn": 5.40385,
+          "elapsed": 34.0987,
+          "mean_speed": 0.13701,
+          "idle_start": 0.27561,
+          "idle_interior": 1.40045,
+          "dwell": 13.76765,
+          "pauses": 1,
+          "attempts_seen": 0,
+          "hard": 0,
+          "cmd_ms95": 58.58067,
+          "cmd_gap_max": 0.14058,
+          "peak_budget": 0.55,
+          "grid_age_ms95": 111.02605,
+          "guard_ms95": 28.41666,
+          "reason": "Navigate deadline exceeded"
+        },
+        "cpu": [
+          [
+            "move_base",
+            0.347,
+            69.18
+          ],
+          [
+            "slicer_velocity_mux",
+            0.17,
+            50.82
+          ],
+          [
+            "slicer_navigate",
+            0.125,
+            61.73
+          ],
+          [
+            "python3",
+            0.043,
+            41.85
+          ],
+          [
+            "slicer_global_ekf",
+            0.031,
+            12.61
+          ],
+          [
+            "slicer_status",
+            0.03,
+            41.14
+          ],
+          [
+            "slicer_geographic_localization",
+            0.029,
+            46.59
+          ],
+          [
+            "slicer_relative_motion_ekf",
+            0.027,
+            11.66
+          ],
+          [
+            "python3",
+            0.027,
+            44.28
+          ],
+          [
+            "slicer_lio_projector",
+            0.026,
+            46.77
+          ],
+          [
+            "slicer_local_ekf",
+            0.026,
+            11.76
+          ],
+          [
+            "rosmaster",
+            0.004,
+            43.83
+          ],
+          [
+            "roslaunch",
+            0.003,
+            42.44
+          ],
+          [
+            "rosout",
+            0.001,
+            8.37
+          ],
+          [
+            "slicer_sensor_geometry",
+            0.001,
+            45.5
+          ],
+          [
+            "operator_map",
+            0.001,
+            10.02
+          ],
+          [
+            "bwrap",
+            0.0,
+            1.39
+          ],
+          [
+            "bash",
+            0.0,
+            2.91
+          ],
+          [
+            "timeout",
+            0.0,
+            0.58
+          ],
+          [
+            "bash",
+            0.0,
+            3.55
+          ],
+          [
+            "tee",
+            0.0,
+            0.43
+          ]
+        ],
+        "n_paths": 153,
+        "final_model_gap_m": 0.0072,
+        "final_model_gap_deg": 0.05
+      }
+    ]
+  }
+}

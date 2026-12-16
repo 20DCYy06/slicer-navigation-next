@@ -12,5 +12,5 @@
 - 两线恢复先 source R/resume_stable.sh。辅助工具示例 R/stable/logs/offline-tools.json。换电只解除本目录的 STOP。两线不改 current，禁止对外发布或发车。
 - 稳定线使用主仓库独立工作树 build/worktrees/stable-1214，分支 research/stable-navigation-1214。正式 Noetic 394c859 与 R/stable/baseline 为对照。代码和原始数据分离。R/stable/installed 下按版本保留安装。详见[稳定线审计](audit/stable/README.md)末尾、[真实扫描](audit/stable/native/README.md)及[延迟回放](audit/stable/localization/README.md)。
 - 上游 5845a96 在 R/upstream/r1215 完成 ARM64 Rolling 入边复现。独立测试、补丁和[英文草稿](audit/nav2-incoming/README.md)只供本地审查。35 项相关回归通过，仍有格角穿越等反例，不集成于正式线。
-- 22:01 稳定源码 7a05a38，安装 33db560，版本不一致，不部署。绑定实验按各批次记录配置。R/stable/bench 下 trip、look1、yaw1、same2、yaw2 和 ref2 已封存。中断的 same1 不计。位置终向和原生 TEB 优化复算见 [native](audit/stable/native/README.md)。下一步检查全局软代价对已知通道返回的影响，规划换侧后的重试和运动连续性，再验证速度和安装。
-- trace3-candidate-outback 为并发负载反例，首段超时，保留。trace3-candidate-lap 启动时主动中止，不计。trace4/5 按 finished 查看。若同机有别的整栈仿真，不竞争跑闭环，先在文件上核对。基线与真实系统一律只读。
+- 22:22 稳定源码 b94a7a1，安装 33db560，不部署。假车时间积分已修正。step3 同输入三条路线，正式 2/3，绑定候选 3/3。[同图代价与连续任务](audit/stable/README.md)有 105 帧复现和版本索引。单次不能代表总体。trace3 高并发首段超时，保留。无主机操作。
+- speedAgain 压力模型 0.55 档出现模拟接触，否决。按 R/stable/bench/slowTwin1 和 slowTwin2 的 finished 接续 0.45 对照，再选整版，验证急弯、终向、感知更新和回滚。Rolling 独立研究下一步用矩形复算入边。

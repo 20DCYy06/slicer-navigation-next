@@ -54,3 +54,11 @@
 - [terminal_variants.py](terminal_variants.py) 生成四种轨迹。[terminal.cpp](terminal.cpp) 比较原有 10 cm 取向 last、首尾方向 prefix 和车体到目标方向 robot。R/stable/native 中保留构建产物。在无设备隔离目录加载 terminal.yaml 到 /TebLocalPlannerROS 后运行，输入为工作目录内的 terminal.in，输出 terminal.csv.part。命令存于 offline-tools.json 的 terminalCmd、terminalVariants 和 terminalInherit。
 - [开启覆盖](terminal.csv.gz) 和 [沿用方向](terminal-inherit.csv.gz) 各 2844 次。每组 237 行，均成功求出解。开启覆盖、原始路径下 last、prefix、robot 依次 19、20、20 个 vx < −0.01 m/s，分别有 41 行 vx < 0.0175 m/s，不能把求解成功当作新运动。41 行全部来自两个失败的绕楼第三段。关闭覆盖用 last 仍有 21 个 vx < −0.01，尚无脱困证据。
 - 按 last 统计的转角中位数，原始 3.718、仅去重 2.969、原始路径沿用全局方向 1.082 rad。原始与沿用方向的规划弧长比中位数 1.146 与 1.032，优化出的时长中位数 6.435 与 3.835 s，均不代表真实耗时。exact、outer 删掉拐点，可能穿过原障碍，不上车。另以同机真实插件闭环核对。
+
+## 回程为什么走外侧
+
+[同一张图的原生 Dijkstra](route_cost.cpp)使用 trace4、trace5 共 105 次规划前的完整主图，手动输入当时的起点与目标。原样复算 105/105 与发布路径坐标逐点吻合。按原始软代价反推唯一离散距离，用 Noetic InflationLayer::computeCost 换算新值，原参数重算每个字节一致。所有对照保持 253、254、255 及其位置不变。舍弃初次把主图当裸图全量再膨胀的做法，它会把规划器边框和滚动历史再膨胀，改写硬代价及未知。
+
+10 cm 图[距离向上取整](https://github.com/ros-planning/navigation/blob/1.17.3/costmap_2d/src/costmap_2d.cpp#L181-L185)，配置 0.32 m 会产生至 4 格的软代价，0.30 m 截到 3 格。前者导致 85 cm 过道两侧同时累积代价。取出发时 x<0.8 的去程及 x>3.9 的返程规划，用整个通道区间 1<x<3.64 的 y 判定。去程各组均 6/6 走通道，返程冻结图 0/10，缩到 3 格和仅加大衰减系数均为 8/10。两次返程首帧长度 5.617→4.768、5.538→4.874 m。余下两帧已经向外侧行驶。这些是两个会话的相邻帧，不能算十次独立任务。优先试 0.30，保留近处权重和局部防护。真实动态更新、不同宽度和新障碍须用闭环检查。
+
+[输入](frozen-routes.tar.gz)解到独立实验目录的 bench，编译与运行见 R/stable/logs/offline-tools.json 的 routeCostCmd，输出 [CSV](route_cost.csv.gz) 保留相对路径。在相邻 native 目录用 [route_read.py](route_read.py) 得到[汇总](route_side.json)。含 solver 的 CSV 由 [capture.py](../bench/preview/capture.py) 生成，列为时间 ns、路径检查位置、输出有效标志、求解线速与角速、跟踪点 x/y。只作取证。
