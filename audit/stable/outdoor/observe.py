@@ -1,0 +1,100 @@
+"""Short read-only field check. No Action clients, publishers, services or param writes."""
+from collections import Counter
+import argparse
+import math
+from pathlib import Path
+import time
+
+import rosgraph
+import rospy
+from diagnostic_msgs.msg import DiagnosticArray
+from slicer_interfaces.msg import UgvStatus
+from slicer_gnss.msg import Heading
+from slicer_localization.geographic_client import REFERENCE_TOPIC, RosGeographicClient
+from slicer_localization.msg import GeographicReference
+from slicer_localization.geographic_session import GeographicUnavailable
+from tf2_msgs.msg import TFMessage
+
+from survey_points import PRINTED, TARGETS, read_points
+
+
+def age(stamp):
+    return (rospy.Time.now() - stamp).to_sec() if stamp.to_nsec() else math.inf
+
+
+def check(points, seconds):
+    if not rosgraph.is_master_online():
+        print("ROS Master 不在线。本工具不启动服务。")
+        return 1
+    rospy.init_node("survey_observer", anonymous=True, disable_rosout=True)
+    geo = RosGeographicClient()
+    status, quality, heading, refs, static = [], [], [], [], {}
+    def frames(msg):
+        for t in msg.transforms:
+            if t.child_frame_id in ("gnss_link", "gnss_secondary_link"):
+                static[t.child_frame_id] = t.transform.translation
+    subs = [rospy.Subscriber(k, c, cb, queue_size=20) for k, c, cb in (
+        ("/ugv/status", UgvStatus, status.append), ("/gnss/fix_quality", DiagnosticArray, quality.append),
+        ("/gnss/heading", Heading, heading.append), (REFERENCE_TOPIC, GeographicReference, refs.append),
+        ("/tf_static", TFMessage, frames))]
+    time.sleep(seconds)
+    for s in subs:
+        s.unregister()
+    fields = [{v.key:v.value for s in m.status for v in s.values} for m in quality]
+    if fields:
+        fixed = sum(q.get("gga_quality") == "4" and q.get("fresh_rtk_usable") == "true" for q in fields)
+        print(f"主天线 可用固定解 {fixed}/{len(fields)}，最新差分龄期 {fields[-1].get('differential_age_s','?')} s，"
+              f"消息龄期 {age(quality[-1].header.stamp):.2f} s")
+    else:
+        print("未收到主天线质量")
+    if heading:
+        h = heading[-1]
+        print(f"双天线 可用 {sum(t.usable for t in heading)}/{len(heading)}，末帧 {h.solution_status}/{h.heading_type}，"
+              f"报文基线 {h.baseline_m:.3f} m，航向标准差 {h.heading_std_deg:.2f}°，龄期 {age(h.header.stamp):.2f} s")
+        print("定向类型",dict(Counter(t.heading_type for t in heading)))
+        usable = [t.baseline_m for t in heading if t.usable]
+        if usable:
+            print(f"有效基线范围 {min(usable):.3f} 至 {max(usable):.3f} m")
+    else:
+        print("未收到双天线定向")
+    if len(static) == 2:
+        a, b = static["gnss_link"], static["gnss_secondary_link"]
+        print(f"定位采用的天线间距 {math.hypot(a.x-b.x,a.y-b.y,a.z-b.z):.3f} m")
+    else:
+        print("未见双天线静态外参")
+    if not status or not 0 <= age(status[-1].header.stamp) <= .5:
+        print("未收到新鲜的 /ugv/status")
+        return 1
+    b = status[-1]
+    print(f"控制源 {b.active_velocity_source}，在线 {b.base_online}，停稳已确认 {b.stop_valid and b.stopped}，"
+          f"Hold {b.hold}，急停 {b.estop}，人工 {b.manual_override}，任务 {b.goal_id or b.nav_goal_id or '无'}")
+    print(f"地理配准 {b.alignment_state}，车体 WGS84 {b.wgs84_valid}，ENU 航向 {b.yaw_enu_valid}，"
+          f"参考版本 {b.transform_version}。状态原文 {b.geographic_reason or '无'}")
+    if not (b.alignment_state == UgvStatus.ALIGNMENT_READY and b.wgs84_valid and b.pose_valid and
+            b.gnss_valid and b.gnss_fix_type == UgvStatus.GNSS_FIXED and geo.ready and
+            geo.version == b.transform_version and refs and refs[-1].version == b.transform_version):
+        print("地理参考、位姿或固定解未就绪，跳过目标投影。")
+        return 2
+    r = refs[-1]
+    print(f"最近可供到点复核的数据龄期 {age(r.verification_stamp):.2f} s，方差 {r.verification_variance_m2:.4g} m²")
+    p = b.pose.pose.position
+    print("红字  黄字      map X/Y (m)       直距 (m)")
+    for k in TARGETS:
+        g = points[k]
+        t = geo.project(g["latitude_deg"],g["longitude_deg"])
+        if t.transform_version != b.transform_version:
+            raise RuntimeError("参考已变，请重新查看")
+        print(f" {k}     {PRINTED[k]}     {t.x:7.2f} {t.y:7.2f}      {math.hypot(t.x-p.x,t.y-p.y):5.2f}")
+    print("仅显示坐标，不代表路径、控制权或停车余量已确认。")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--seconds", type=int, choices=range(1,61), default=3, metavar="1..60")
+    args = parser.parse_args()
+    try:
+        raise SystemExit(check(read_points(args.folder), args.seconds))
+    except (OSError, ValueError, RuntimeError, GeographicUnavailable) as exc:
+        raise SystemExit(str(exc))

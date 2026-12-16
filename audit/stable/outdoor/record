@@ -1,0 +1,25 @@
+#!/bin/bash
+# Operator starts this when the field is available. Nothing here can send a goal.
+set -eo pipefail
+root=$(dirname "$(realpath -s "$0")")
+nav=$(realpath "$HOME/workspace/slicer-navigation-next/current")
+pin="${XDG_RUNTIME_DIR:-/run/user/$UID}/slicer-field/release"
+if [[ ! -r "$pin" || "$(cat "$pin")" != "$nav" ]];then
+    echo "运行服务与 current 版本未核对，请先确认本次使用的版本。" >&2
+    exit 1
+fi
+load_survey_environment() { source "$nav/install/setup.bash"; }
+load_survey_environment
+export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+unset ROS_HOSTNAME
+rec="$nav/install/lib/slicer_bringup/record_run.py"
+if [[ "$1" == "--help" ]];then exec "$rec" --help;fi
+if (( $# ));then echo "用法 ./record，按 Ctrl-C 封包" >&2; exit 2;fi
+batch=$(mktemp -d "$root/session.XXXXXXXX")
+cp "$root/survey/points.yaml" "$batch/"
+cat /proc/sys/kernel/random/boot_id > "$batch/boot-id"
+timeout 8 rosparam get /ugv/internal/move_base > "$batch/move_base.yaml"
+timeout 8 rosparam get /slicer_geographic_localization/geographic > "$batch/geographic.yaml"
+df -h "$root"
+echo "本次只录包，结束请按一次 Ctrl-C 并等写盘完成。目录 $batch"
+exec "$rec" --manifest "$nav/release.json" --output "$batch" --guard

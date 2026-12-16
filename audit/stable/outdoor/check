@@ -1,0 +1,18 @@
+#!/bin/bash
+# Sidecar only. Use the active vehicle's existing ROS graph.
+set -eo pipefail
+dir="$(dirname "$(realpath "$0")")"
+data="$(dirname "$(realpath -s "$0")")"
+nav="$HOME/workspace/slicer-navigation-next/current"
+load_survey_environment() { source "$nav/install/setup.bash"; }
+load_survey_environment
+export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+unset ROS_HOSTNAME
+if [ "${1:-}" = points ];then
+    cd "$data/survey"
+    sha256sum --quiet -c "$data/checks/survey.sha256"
+    exec /usr/bin/python3 -B "$dir/survey_points.py" "$data/survey"
+fi
+echo "只读核对  $(basename "$(realpath "$nav")" |cut -c1-7)  $(date -Is)"
+export ROS_HOME="$data/logs/observer"
+exec /usr/bin/python3 -B "$dir/observe.py" "$data/survey" "$@"

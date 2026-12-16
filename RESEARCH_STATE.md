@@ -14,3 +14,5 @@
 - 上游 5845a96 在 R/upstream/r1215 完成 ARM64 Rolling 入边复现。独立测试、补丁和[英文草稿](audit/nav2-incoming/README.md)只供本地审查。35 项相关回归通过，仍有格角穿越等反例，不集成于正式线。
 - 22:22 稳定源码 b94a7a1，安装 33db560，不部署。假车时间积分已修正。step3 同输入三条路线，正式 2/3，绑定候选 3/3。[同图代价与连续任务](audit/stable/README.md)有 105 帧复现和版本索引。单次不能代表总体。trace3 高并发首段超时，保留。无主机操作。
 - speedAgain 压力模型 0.55 档出现模拟接触，否决。按 R/stable/bench/slowTwin1 和 slowTwin2 的 finished 接续 0.45 对照，再选整版，验证急弯、终向、感知更新和回滚。Rolling 独立研究下一步用矩形复算入边。
+- 12 月 15 日 23:41 现场换电暂停，boot 861741af，current 与运行时 394c859，参数同基线。现场另有人用 mission 操作。恢复后只读核对，未经新授权不切服务、不设参数、不启动录包或发点。优先看 [户外旁路](audit/stable/outdoor/README.md)。数据 ~/workspace/data/slicer-outdoor-20261215。先 ./check，别自动恢复运动。
+- slowTwin1 两场与 slowTwin2 late 已结束，slowTwin2 appear 上次断电未完成。等现场结束才接续负载实验。R/STOP 保留到下次核实。
