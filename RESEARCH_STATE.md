@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**已收工，等明早现场有人并明确交车。** 不自动启动或恢复运动。先只读核对 ./run check、手柄与现场停机手段，先 A 后 B。研究发布完整性已复核。关机前正式服务仍运行，停稳、Hold False，物理断电未确认。不要将终端 hold 当急停，详见 ~/workspace/data/field-1217/README.md。
+
 **12 月 17 日场地优先。** 比赛用队友 Scheme1 AMCL。体验版 [A 操作](audit/stable/field/README.md) 在 ~/workspace/field-1217，eb7858d 加单独小屏急停补丁，已封存。请勿从此路径试改。现场交车前保持只读，不录包、不停服务。收到切 A 授权后只切到 Hold，目标与运动由操作者发起。还车用 ./run restore，不代启比赛任务。重启须重新确认状态和授权。
 - 交付时 11311 和 current 均为 394c859，底盘、RTK、定位、导航运行。没有检测到手柄接收器，节点存在不能证明能接管。小屏软件急停已隔离验证。无真实切换或实车运动。数据在 ~/workspace/data/field-1217，每场独立 UTC 目录。
 - [B](audit/stable/field-b/README.md) 已封存，~/workspace/field-1217-b，B-47435d20e0a0，A 的执行与保护加已有 explore_lite / NavFn 观察点选择。两版互斥，换版先用原目录 ./run restore，未实车切换。只在明确交车后按指定版本到 Hold。先测 A 启停与遮挡，B 选图内看不到的空地或保留来路的回程。旧日志的 A 和 B 分别指 12 月 13 日两段历史录包，与这次体验版 A、B 无关。

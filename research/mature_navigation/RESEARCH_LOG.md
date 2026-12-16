@@ -770,3 +770,9 @@
 - g2A 417/610 次到达 TEB 返回有效解后被包装层拒绝，g2B 193/399 次。以上 610 个被拒候选的前向速度全部低于 −0.01 m/s，其中 462 次为 −0.1 m/s 附近。g2B 另有一次截短参考点在容差内，未请求 TEB。不能把第 2 轮内部数据直接归到没有诊断的第 1 轮。两轮时间调度和姿态不同，无法推断成功率。
 - 实际 Noetic TEB 0.9.1。上游 [差速运动学代价](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/include/teb_local_planner/g2o_types/edge_kinematics.h#L57-L99) 对后退是软惩罚，[轨迹初始化](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/optimal_planner.cpp#L214-L240) 与每轮优化有区别。前进执行策略不接受实质倒车。仅在离线副本将前进权重从 10 改到 1000，与非完整约束权重一致，保留执行层和 Guard。fwA、fwB 首轮分别 34.50、57.88 s 到达，两次均无负向拒绝。仍待独立反例，禁止据此更换已封存的体验版。
 - 原始试验在 R/stable/bench/{g1,g2,fw}{A,B}-candidate-closure 和 roll{A,B0}-candidate-outside。R/stable/field17/b/gate 中有独立源码、诊断动态库和绘图脚本，图在 ~/workspace/data/field-1217/comparison/closure.png。现场只安排静态场景，不让人员临时阻挡。
+
+### 12 月 17 日 · 睡前收工
+
+- 封存 A、B 两份清单复查通过。刚才只读状态为正式 394c859，base、rtk、localization、navigation 运行，反馈停稳但未 Hold，未检测到手柄。研究服务与录包均未运行，未交接实车、未发车、未改队友配置。是否断电由现场确认。明早重新核对，未授权不启动。
+- stop-a1 在无 systemd 的仿真沙箱中途退出。stop-a2 在同一沙箱以 PID 查询替代用户服务状态检查，隔离桌面两次发点，假底盘行驶到 0.45 m/s。终端 hold 和小屏红键分别得到取消 1、急停 9，确认停稳并封包。到仲裁零指令的录包时间为 4.3251 s、0.0532 s。命令行包含环境、节点和连接启动，低优先级及仿真调度均有影响，不能据此推断实际停车距离。操作卡已标注。原始计时在 R/stable/field17/stop-a2 下。
+- 对应上节 g2 与 fw 诊断数据随 audit/stable/field-b/closure-trace.tar.gz 留存。fwlag 的晚出板含额外一拍延迟和滑行，A / B 净距 3.03 / 6.33 cm，各 1 次，无接触。偏置通道 A 最小净距 18.00 cm。该权重只保留为离线候选，不改场地版本。所有隔离任务结束。
