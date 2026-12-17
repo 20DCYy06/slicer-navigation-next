@@ -1,0 +1,13 @@
+<launch>
+  <include file="$(find slicer_bringup)/launch/field_base.launch">
+    <arg name="driver_mock" value="true"/>
+    <arg name="estop_marker" value="/tmp/test-stop"/>
+  </include>
+  <include file="$(find slicer_localization)/launch/localization.launch">
+    <arg name="start_lio" value="false"/>
+    <arg name="trajectory_fit" value="true"/>
+  </include>
+  <include file="$(find slicer_navigation)/launch/navigation.launch">
+    <arg name="fit_first_wgs84" value="true"/>
+  </include>
+</launch>
