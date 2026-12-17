@@ -49,6 +49,26 @@ class GeographicStatusTest(unittest.TestCase):
             projection = self.node._map_to_wgs84(MapToWgs84Request(self.point))
         return status, projection
 
+    def test_recovered_fix_reports_missing_geometry_without_unlocking_projection(self):
+        self.session.version = 0
+        self.session.reason = "Receiver reports an invalid GNSS fix"
+        self.session.antenna_mount = object()
+        self.session.phase_centers = None
+        for fresh in (False, True, False):
+            self.fix_fresh = fresh
+            status, projection = self.status_and_projection()
+            self.assertEqual(status.alignment_state, UgvStatus.ALIGNMENT_UNAVAILABLE)
+            self.assertFalse(projection.success)
+            self.assertEqual(projection.reason, status.geographic_reason)
+            if fresh:
+                self.assertIn("baseline", status.geographic_reason)
+            else:
+                self.assertEqual(status.geographic_reason, self.session.reason)
+        self.fix_fresh = True
+        self.session.phase_centers = ((.06, .162, .365), (.06, -.162, .365))
+        self.session.reason = "alignment needs more distinct positions"
+        self.assertEqual(self.status_and_projection()[0].geographic_reason, self.session.reason)
+
     def test_position_and_waypoint_stay_ready_between_receiver_uncertainty_updates(self):
         for measured in (True, False, True):
             self.covariance_measured = measured

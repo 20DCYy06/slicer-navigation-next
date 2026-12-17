@@ -260,6 +260,10 @@ class RosGeographicSession:
             message.gnss_received_stamp = _time(fix.fix.received_ns)
         message.alignment_state = message.ALIGNMENT_UNAVAILABLE
         message.geographic_reason = session.reason
+        # A recovered fix can still be waiting for the first measured lever arm.
+        if (not session.version and session.antenna_mount is not None
+                and session.phase_centers is None and session.fix_fresh(now_ns)):
+            message.geographic_reason = "RTK Fixed, waiting for UM982 dual-antenna baseline"
         if session.version:
             position = session.base_geographic_position(now_ns)
             if position is not None:
