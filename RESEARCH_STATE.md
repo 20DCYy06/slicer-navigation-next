@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**07:29 UTC，等待用户确认断电后已恢复原接法。** 正式 RTK 仍按下方步骤隔离，尚未恢复。已备好独立 A 单天线配准副本 `~/workspace/field-1217-fit`，eb7858d-fit4-a5bdb8b85e。未启动，未发车。还原接线后先按下文复核停稳、Hold、原位接收，撤临时隔离、恢复正式 RTK。随后若仍为研究占用，优先在上述副本执行 `./run check` 和 `./run a --rtk`，保持 Hold，核对录包、主天线以及 GNSS 对 EKF 和航向的隔离。此步骤取代下文的本地版启动建议。操作员自己选择可见的本地 map 目标，尽量连续 6 至 8 m。配准后用同版本后续位移核验，未复核不发经纬度，先近后远。还车在该目录 `./run restore`。封存 A、B 和正式版本未改。
+
 **12 月 17 日 07:20 UTC，已交叉采样，等待整车断电还原。** 上电后必须先确认用户已将原左线接 ANT1、原右线接 ANT2。开机时临时 RTK 隔离应仍在，默认 Hold 不保留，先只读 `~/workspace/field-1217/run check`，确认空闲后用 current/install/lib/slicer_bringup/quiesce_node.py Hold 复核。用下面证据目录中的 freq_port.py 直接测一轮原接法（已离线校验，现场使用过），paired_port.py 做对比。再按下面第 3 条撤销隔离，启动正式 RTK；对照后无可靠航向就先用研究 A 的本地模式（./run a），保持 Hold。运动目标必须由用户另行发起。未动 current 或比赛配置。
 
 **12 月 17 日 07:07 UTC，新授权，正在排查双天线。** 车交给研究，用户只允许静态对调 UM982 上左右两线。原线左→ANT1、右→ANT2，未动天线。用户确认需要整车断电。已 Hold、确认停稳、停正式 RTK，临时用户服务条件 `~/.config/systemd/user/slicer-field-rtk.service.d/91-slicer-rtk-crosscheck-1217.conf` 阻止它自动使用反向天线。其余正式服务及 current 不改。重启 Hold 可能丢失，先只读核对实车状态、重新 Hold。禁止对调状态发车或使用 WGS84。等用户说明实际接法。

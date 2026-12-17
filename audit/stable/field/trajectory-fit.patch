@@ -1,0 +1,28 @@
+--- a/release/install/share/slicer_localization/launch/localization.launch
++++ b/release/install/share/slicer_localization/launch/localization.launch
+@@ -48,6 +48,9 @@
+     <rosparam command="load" file="$(find slicer_localization)/config/ekf_velocity_response.yaml"/>
+     <remap from="odometry/filtered" to="/odometry/global"/>
+     <remap from="set_pose" to="/ugv/internal/global_ekf/set_pose"/>
++    <!-- Keep the local trajectory independent of the fix used to evaluate it. -->
++    <remap from="/ugv/localization/gnss_xy" to="/research/fit/unfed_xy"/>
++    <remap from="/ugv/localization/gnss_yaw" to="/research/fit/unfed_yaw"/>
+   </node>
+   <node pkg="slicer_localization" type="geographic_localization.py" name="slicer_geographic_localization"
+         output="screen" clear_params="true">
+@@ -55,6 +58,10 @@
+     <rosparam command="load" ns="geographic" file="$(find slicer_localization)/config/um982_mount.yaml"/>
+     <rosparam if="$(eval arg('geographic_config') != '')" command="load" ns="geographic"
+               file="$(arg geographic_config)"/>
++    <!-- ANT1 on the left. Keep receiver heading available to the recorder only. -->
++    <param name="geographic/antenna_baseline_m" type="double" value="0.3242"/>
++    <param name="geographic/alignment/min_baseline_m" type="double" value="4.0"/>
++    <remap from="/gnss/heading" to="/research/fit/unfed_heading"/>
+   </node>
+   <node pkg="robot_localization" type="ekf_localization_node" name="slicer_relative_motion_ekf"
+         output="screen" clear_params="true">
+--- a/release/install/.slicer-candidate-revision
++++ b/release/install/.slicer-candidate-revision
+@@ -1 +1 @@
+-eb7858d5803aebb3dd0946ddd89c1e945faf9b08
++eb7858d-fit4-a5bdb8b85e

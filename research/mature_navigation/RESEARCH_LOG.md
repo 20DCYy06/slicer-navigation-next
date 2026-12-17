@@ -814,3 +814,9 @@
 - 07:04 UTC 原位同星同信号配对 810 次，按 ANT1 减 ANT2 的载噪比差中位数 +6 dB。整车断电后，天线本体位置不变，原右线接 ANT1。启动条件实际拦截了正式 RTK，Hold 重新确认，未接入地理定位，未发车。
 - 07:18、07:19、07:20 三个对调窗口分别为 1189、1183、598 对，中位差 −5、−5、−6 dB。前后各至少三次的 40 个共同卫星信号中 39 个始终原右更弱。弱信号跟随物理右侧和线材，接收机 ANT2 接口单独损坏解释不了。三窗 236+234+112 帧均无定向。直接采集时未注入差分，不能比较重启前后的 RTK Fixed 比例。
 - 原接法 JAMSTATUS 的 CWRatio 为 5 至 7、CWFlag 为 0。对调首窗 24 条中 23 条为 255/2，第二窗 23/23 为 255/2。[FREQJAMSTATUS](https://en.unicore.com/uploads/file/Unicore%20Reference%20Commands%20Manual%20For%20N4%20High%20Precision%20Products_V2_EN_R1.3.pdf#page=272) 最后一窗 11/11 条 L1 为 255/2，L2 和 L5 均为 0/0。接收机报告强连续波干扰，不能证明干扰源或故障部件。配置查询 ANTENNA POWERON、ANTIJAM AUTO、HEADING FIXLENGTH、SIGNALGROUP 4 5。仅请求临时诊断输出，逐项撤销，未改保护及接收机参数。R/stable/field17/rtk-handoff 见 link、cross、repeat、freqcross 各场次和 CROSS.sha256。
+
+### 12 月 17 日 · 只用主天线轨迹对准方向
+
+- 现场不移动天线或外设。复制已校验的 A 到 ~/workspace/field-1217-fit。运行差异见 audit/stable/field/trajectory-fit.patch。用历史安装基线 0.3242 m 构造左 ANT1 杆臂。只将地理定位的定向输入和全局 EKF 的两个 GNSS 输入重映射到无发布者的私有测试话题。原始定向仍录制，主天线 RTK 可供地理参考及到点检验。局部运动不依赖 RTK，不会把被核验的 GNSS 重新融合到核验轨迹。保留地图漂移风险。
+- 用 audit/stable/outdoor/bag_geometry.py 的 masked_prior，对照原阈值和 --motion-span 4。12 月 5 日 132133、133327、140453 三包均屏蔽接收机定向，以 LIO 代替独立地图轨迹，原生配准后才计分。位移 4.16、4.19、4.08 m 后建立参考。后续同刻位置差中位数从 14.03、3.41、61.34 cm 变为 6.98、2.69、5.36 cm，峰值 35.50、8.62、24.91 cm。与双天线航向的头 10 s 角差中位数仍有 2.64、3.35、3.76 度。两者均无独立真值。首包参与估计安装基线。12 月 17 日静止包原阈值也不能对准。
+- 结果在 R/stable/field17/rtk-handoff/{geometry,motion4}-*.json。已离线解析实车 launch，19 个节点、428 项参数、默认 Hold，原封存 A 校验通过。尚未完成本场运动，真实地图使用 LIO 和底盘融合，历史结果不能代替场上核验。地理参考需在后续位置核对，长距投影仍放大角度误差。

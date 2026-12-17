@@ -1,9 +1,9 @@
 """Causal UM982 startup replay. No ROS node, playback, chassis or fused global pose."""
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
 from statistics import median
-import sys
 from unittest.mock import patch
 
 import rosbag
@@ -22,11 +22,15 @@ def stats(values):
     return dict(n=len(values), median=round(median(values), 4), max=round(max(values), 4))
 
 
-def audit(path):
+def audit(path, motion_span=None):
     # First Dec 5 run sets the prior. Its own result is calibration only.
     mount = AntennaMount((.060, 0., .115), .25, -90.)
     cases = dict(recorded=Inputs(mount, None), masked=Inputs(mount, None),
                  masked_prior=Inputs(mount, .3242))
+    if motion_span is not None:
+        # Change only the trajectory-only case. The two controls stay identical.
+        trial = cases['masked_prior']._session
+        trial.limits = replace(trial.limits, min_baseline_m=motion_span)
     sources = {'/gnss/fix': '_fix', '/gnss/fix_quality': '_quality',
                '/lio/base_attitude': '_attitude', '/lio/odom': '_lio_pose',
                '/gnss/heading': '_heading'}
@@ -99,5 +103,10 @@ def audit(path):
 
 
 if __name__ == '__main__':
-    for arg in sys.argv[1:]:
-        print(json.dumps(audit(Path(arg))), flush=True)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--motion-span', type=float, help='Minimum fit displacement in metres for masked_prior')
+    parser.add_argument('bags', type=Path, nargs='+')
+    args = parser.parse_args()
+    for path in args.bags:
+        print(json.dumps(audit(path, args.motion_span)), flush=True)
