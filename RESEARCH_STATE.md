@@ -1,5 +1,9 @@
 # Slicer 导航研究恢复入口
 
+**12 月 17 日 15:13 UTC，限时交车 15 分钟，优先测 B。** 截止 15:27:40 UTC 前交还，预留恢复时间。独立会话 ~/workspace/data/field-1217/20261217T151312.638886Z，current 和 master 保持 394c859，B 端口 12177。交车前四项为 base、rtk、localization、navigation，原 Hold 关闭。现场人员发点，禁止自动发车或上电续跑。若意外中断，先看 ~/workspace/field-1217-b/run status 和 restored.json，核实现场，仍在原会话时仅用同一入口 hold / restore。手柄未检出。
+
+- 期间暂停 A 录包切片、离线仿真和事件提取。恢复入口 stable/field17/review17，首次 WGS84 配准冷启动假底盘 synthetic.y7l7 在 4.047 m 转交原目标，重复目标没有二次直行。A 尚未作为 current 切换。
+
 **12 月 17 日 14:57 UTC，队友仍在用车。** 刚重启，current 和服务 pin 仍为 394c859。只离线，等明确交车通知才可停共享服务和切换，重启不恢复运动。
 
 - A 场测封存版不改。独立分支 research/field-fit-1217 在主仓 build/worktrees/field-fit-1217。7420e10 移植单天线 A 和上电 Hold。a4edad6 为首次经纬度目标直行配准候选，尚未发布，保留移走挡板后 4 m 细图射线留缝的反例。普通 map 目标不主动配准。
