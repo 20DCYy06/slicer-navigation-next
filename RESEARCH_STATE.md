@@ -1,8 +1,10 @@
 # Slicer 导航研究恢复入口
 
-**12 月 17 日 15:13 UTC，限时交车 15 分钟，优先测 B。** 截止 15:27:40 UTC 前交还，预留恢复时间。独立会话 ~/workspace/data/field-1217/20261217T151312.638886Z，current 和 master 保持 394c859，B 端口 12177。交车前四项为 base、rtk、localization、navigation，原 Hold 关闭。现场人员发点，禁止自动发车或上电续跑。若意外中断，先看 ~/workspace/field-1217-b/run status 和 restored.json，核实现场，仍在原会话时仅用同一入口 hold / restore。手柄未检出。
+**12 月 17 日 15:27:01 UTC 已还车。** 15 分钟窗口结束。B 独立会话 ~/workspace/data/field-1217/20261217T151312.638886Z 已退出，closed-B.json 记录 18 包共 3425772423 字节，未封口 0。current 和 pin 始终为 394c859，交还后复核 master、base、rtk、localization、navigation 均 active，正式控制源 zero，Hold 恢复到原状态关。不得再接管、切 current、启实车或发车，除非用户重新明确交车。重启后先核实状态。手柄未检出。
 
-- 期间暂停 A 录包切片、离线仿真和事件提取。恢复入口 stable/field17/review17，首次 WGS84 配准冷启动假底盘 synthetic.y7l7 在 4.047 m 转交原目标，重复目标没有二次直行。A 尚未作为 current 切换。
+- 实车 B 公开 Action 11 次，成功 3，规划失败 2，替换 5，交车取消未立即确认停稳 1。现场确认最后搬车。window-B.json 将运动评价保守截在 15:26:03 UTC 之前。第一次 restore 正确拒绝，之后 Hold 下重新实测停稳才交还。15:19:58–15:20:02 旁听到 7 条非零 TEB 速度年龄 686–773 ms、0 条导航转发、局部计划 288–301 个姿态。禁止用放宽时效或关闭保护解决。B 目标均为本地位置，是否选择了观察点以录包为准。
+
+- 恢复入口 ~/workspace/data/slicer-autonomy-20261214/stable/field17/review17。首次 WGS84 配准冷启动假底盘 synthetic.y7l7 在 4.047 m 转交原目标，重复目标没有二次直行。A 尚未作为 current 切换。仅低负荷离线，B 优先取事件，随后恢复 A 截止窗口切片和对照。
 
 **12 月 17 日 14:57 UTC，队友仍在用车。** 刚重启，current 和服务 pin 仍为 394c859。只离线，等明确交车通知才可停共享服务和切换，重启不恢复运动。
 

@@ -35,7 +35,8 @@ def xy(p):
 
 def scan(m, footprint):
     r = np.array(m.ranges)
-    keep = np.isfinite(r) & (r >= m.range_min) & (r < m.range_max)
+    keep = np.isfinite(r)
+    keep[keep] = (r[keep] >= m.range_min) & (r[keep] < m.range_max)
     if not np.any(keep):
         return 0, None, None, None, None
     theta = m.angle_min + np.nonzero(keep)[0] * m.angle_increment
@@ -123,6 +124,8 @@ def run(base, motion, order, rest, *, field_b=None):
     if field_b is not None:
         manifest = json.loads((field_b/'closed-B.json').read_text())
         assert manifest['candidate'].endswith('-B-47435d20e0a0')
+        stop = json.loads((field_b/'window-B.json').read_text())['stop_before_receipt_ns']
+        assert stop==1797521163000000000
         assert not (base/'thin').exists()
     for i in order:
         if i < 0 or (field_b is None and i > 38):
@@ -145,6 +148,8 @@ def run(base, motion, order, rest, *, field_b=None):
                     time.sleep(rest)
                     tick = time.process_time()
                 name = TOPICS[topic]
+                if field_b is not None and t.to_nsec()>=stop and name not in ('result','cancel'):
+                    continue
                 if name in ('global_grid','local_grid'):
                     sec, ns = struct.unpack_from('<II', msg[1], 4)
                     data[name].append((t.to_nsec(), sec*10**9+ns))
