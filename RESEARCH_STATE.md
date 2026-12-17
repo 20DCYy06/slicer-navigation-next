@@ -1,5 +1,11 @@
 # Slicer 导航研究恢复入口
 
+**12 月 17 日 14:57 UTC，队友仍在用车。** 刚重启，current 和服务 pin 仍为 394c859。只离线，等明确交车通知才可停共享服务和切换，重启不恢复运动。
+
+- A 场测封存版不改。独立分支 research/field-fit-1217 在主仓 build/worktrees/field-fit-1217。7420e10 移植单天线 A 和上电 Hold。a4edad6 为首次经纬度目标直行配准候选，尚未发布，保留移走挡板后 4 m 细图射线留缝的反例。普通 map 目标不主动配准。
+- B 已核验原独立入口 ~/workspace/field-1217-b，要求正式 pin 为 394c859。先准备 A，不自动切换。B 的赛场起步、保护和观测点选择需继续固定记录检查。
+- 离线审查目录 R/stable/field17/review17，R 为 ~/workspace/data/slicer-autonomy-20261214。仅分析下面截止点以前的记录。audit/stable/field17/slices.py 按分段恢复，thin/STOP 暂停，完成的 .bag 原子改名。停电前已完成 23 段。现场坐标和录包不入库。
+
 **12 月 17 日 08:43:38 UTC 已结束 A 场测、封包并交还。** 研究 A、小屏及录包已停，原版 394c859 的 base、rtk、localization、navigation 已全部恢复。交接时两次确认停稳，原 Hold 已恢复，控制源 zero，未启动比赛任务。current 未改。本轮运动授权已用完。启动其他研究服务、接车和运动均须另有现场通知。恢复供电或会话后只核实状态，勿恢复动作。
 
 - 场次 ~/workspace/data/field-1217/20261217T075947.239857Z，版本 eb7858d-fit4-a5bdb8b85e。58 段已封口，约 9.92 GiB。先看 restored.json、closed-17.json、A-first-eight.png、target-comparison.csv。summary-17.sha256 校验摘要文件，未计算整车所有原始分段散列。
