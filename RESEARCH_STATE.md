@@ -2,6 +2,8 @@
 
 **12 月 17 日 06:33 UTC 已还车，队友操作。** A 本地与 A --rtk 两场均已封包，恢复正式 394c859。红 6 未下发，之前的发车授权已结束。只旁路排查 RTK，不占串口、不启停服务、不在队友操作时开录包。重启后重新核对，后续接车或运动须现场另行通知。
 
+**06:46 UTC 已完成单次 RTK 检查并恢复。** 现场仅同意单独短停 RTK 一次，授权已用完。原始串口实测 ANT2 有信号，374 次同星同信号配对有 369 次弱于 ANT1，差值中位数 8 dB，115 帧均无定向。不能判定天线本体损坏。设备未换，不再主动停服务。资料在 `~/workspace/data/slicer-autonomy-20261214/stable/field17/rtk-handoff`，先看 antennas.png 和 paired-quality.txt。后续若现场换件，先只读复核定向状态和间距，任何运动需另外授权。
+
 RTK 场次 `~/workspace/data/field-1217/20261217T062157.825817Z`，见 restored.json 和 heading-review-15.json。可用主固定解 4480/6427，定向 0/6425，参考版本始终 0。正式服务恢复后现象相同。缺少首次有效基线还会阻断现有单天线轨迹配准。实测间距仅作旁路对照，不据此发地理目标。详见[研究日志](research/mature_navigation/RESEARCH_LOG.md)。
 
 **12 月 17 日场地优先。** 比赛用队友 Scheme1 AMCL。体验版 [A 操作](audit/stable/field/README.md) 在 ~/workspace/field-1217，eb7858d 加单独小屏急停补丁，已封存。请勿从此路径试改。现场交车前保持只读，不录包、不停服务。收到切 A 授权后只切到 Hold，目标与运动由操作者发起。还车用 ./run restore，不代启比赛任务。重启须重新确认状态和授权。
