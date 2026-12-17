@@ -1,5 +1,11 @@
 # Slicer 导航研究恢复入口
 
+**12 月 17 日 07:07 UTC，新授权，正在排查双天线。** 车交给研究，用户只允许静态对调 UM982 上左右两线。原线左→ANT1、右→ANT2，未动天线。用户确认需要整车断电。已 Hold、确认停稳、停正式 RTK，临时用户服务条件 `~/.config/systemd/user/slicer-field-rtk.service.d/91-slicer-rtk-crosscheck-1217.conf` 阻止它自动使用反向天线。其余正式服务及 current 不改。重启 Hold 可能丢失，先只读核对实车状态、重新 Hold。禁止对调状态发车或使用 WGS84。等用户说明实际接法。
+
+1. 证据目录 `~/workspace/data/slicer-autonomy-20261214/stable/field17/rtk-handoff`。原接法重启后 link-20261217T070419Z，18 个完整批次 810 对，775 对 ANT2 弱，差值中位数 +6 dB，定向 0/182。配置查询有 OK，无清晰配置明细。
+2. 对调后确认正式 RTK 已停、无任务且 Hold、设备 by-id 和独占，加载 current/install/setup.bash 后在上面目录执行 `python3 -B -u static_port.py cross-日期.txt` 和 `python3 -B paired_port.py cross-日期.txt`。探针只读诊断、临时请求并撤销输出，无差分注入。以同星同信号载噪比和增益为主，勿比较中断差分后的 Fixed 比例。负差说明偏弱跟着原右侧链路走，正差需考虑端口本身。之后断电恢复原接法，再测一组。
+3. 用户确认已恢复左 ANT1 右 ANT2 后才撤销上面那份临时 .conf，daemon-reload、启动正式 RTK、核对状态。随后按本轮授权继续研究 A 到 Hold。地理参考无效先用本地图。未经新发车指令不解除 Hold、不发目标。以下为之前的记录。
+
 **12 月 17 日 06:33 UTC 已还车，队友操作。** A 本地与 A --rtk 两场均已封包，恢复正式 394c859。红 6 未下发，之前的发车授权已结束。只旁路排查 RTK，不占串口、不启停服务、不在队友操作时开录包。重启后重新核对，后续接车或运动须现场另行通知。
 
 **06:46 UTC 已完成单次 RTK 检查并恢复。** 现场仅同意单独短停 RTK 一次，授权已用完。原始串口实测 ANT2 有信号，374 次同星同信号配对有 369 次弱于 ANT1，差值中位数 8 dB，115 帧均无定向。不能判定天线本体损坏。设备未换，不再主动停服务。资料在 `~/workspace/data/slicer-autonomy-20261214/stable/field17/rtk-handoff`，先看 antennas.png 和 paired-quality.txt。后续若现场换件，先只读复核定向状态和间距，任何运动需另外授权。
