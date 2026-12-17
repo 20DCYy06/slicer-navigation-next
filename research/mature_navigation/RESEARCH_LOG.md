@@ -808,3 +808,9 @@
 - R/stable/field17/rtk-handoff 的 antenna-20261217T064627Z.txt 保存原始定向和两路卫星报文，位置只存质量、星数及 HDOP，无经纬度。已有对照文件 .stats、.pairs.csv、paired-quality.txt、antennas.png。复算只需在有 slicer_gnss 包的环境中从该目录运行 `python3 -B compare_aerials.py antenna-20261217T064627Z.txt`。read_aerials.py 是现场单次硬件探针，禁止在服务持有串口时运行。
 - 以相邻 100 ms 定向历元间的同批 GSV、GSVH 配对，共 12 批，间隔 1 秒。134 个分组页码全部连续。按星座、卫星号和信号编号严格取交集。信号非空的不同卫星数为主 45、副 36，期间主 GGA 115 帧均质量 4，副 GGAH 12 帧均质量 2，副报参与 17 至 28 颗卫星。注意暂停时差分注入停止，不用这个窗口判定长期差分性能。[定向报文](https://en.unicore.com/uploads/file/Unicore%20Reference%20Commands%20Manual%20For%20N4%20High%20Precision%20Products_V2_EN_R1.3.pdf#page=259)本身 115 帧均报观测不足，定向解相关计数字段均为 0。不能据此说副天线没有跟踪到任何卫星。
 - [两路载噪比](https://en.unicore.com/uploads/file/20241219/Unicore_Reference_Commands_Manual_For_N4_High_Precision_Products_V2_EN_R1.4.pdf#page=137)分别取中位数为 31 与 22 dB-Hz。374 对中 369 对 ANT2 更弱，逐对求差的中位数 8 dB。仰角至少 45° 的 165 对全部更弱。避免重复计数，按 36 个星座、卫星、信号组合分别取差值中位数，35 组为正，1 组为零。四个方位扇区和五个星座均有差距。连续 12 批都在的 26 颗卫星末批仍相差 7.5 dB。12 月 5 日同固件三包主天线 GPS 信号 1 中位值 41/38/40，今日 field_1 同长度 10 s 样本 32.5，时间地点不同，无法排除共同影响。双天线不足在接收机已出现，不能定位到天线本体、线缆、接头、供电、局部噪声或接收端口中的某一个。
+
+### 12 月 17 日实车 · 只交换 UM982 接收机端插头
+
+- 07:04 UTC 原位同星同信号配对 810 次，按 ANT1 减 ANT2 的载噪比差中位数 +6 dB。整车断电后，天线本体位置不变，原右线接 ANT1。启动条件实际拦截了正式 RTK，Hold 重新确认，未接入地理定位，未发车。
+- 07:18、07:19、07:20 三个对调窗口分别为 1189、1183、598 对，中位差 −5、−5、−6 dB。前后各至少三次的 40 个共同卫星信号中 39 个始终原右更弱。弱信号跟随物理右侧和线材，接收机 ANT2 接口单独损坏解释不了。三窗 236+234+112 帧均无定向。直接采集时未注入差分，不能比较重启前后的 RTK Fixed 比例。
+- 原接法 JAMSTATUS 的 CWRatio 为 5 至 7、CWFlag 为 0。对调首窗 24 条中 23 条为 255/2，第二窗 23/23 为 255/2。[FREQJAMSTATUS](https://en.unicore.com/uploads/file/Unicore%20Reference%20Commands%20Manual%20For%20N4%20High%20Precision%20Products_V2_EN_R1.3.pdf#page=272) 最后一窗 11/11 条 L1 为 255/2，L2 和 L5 均为 0/0。接收机报告强连续波干扰，不能证明干扰源或故障部件。配置查询 ANTENNA POWERON、ANTIJAM AUTO、HEADING FIXLENGTH、SIGNALGROUP 4 5。仅请求临时诊断输出，逐项撤销，未改保护及接收机参数。R/stable/field17/rtk-handoff 见 link、cross、repeat、freqcross 各场次和 CROSS.sha256。
