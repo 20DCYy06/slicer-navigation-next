@@ -1,14 +1,10 @@
 # Slicer 导航研究恢复入口
 
-**07:29 UTC，等待用户确认断电后已恢复原接法。** 正式 RTK 仍按下方步骤隔离，尚未恢复。已备好独立 A 单天线配准副本 `~/workspace/field-1217-fit`，eb7858d-fit4-a5bdb8b85e。未启动，未发车。还原接线后先按下文复核停稳、Hold、原位接收，撤临时隔离、恢复正式 RTK。随后若仍为研究占用，优先在上述副本执行 `./run check` 和 `./run a --rtk`，保持 Hold，核对录包、主天线以及 GNSS 对 EKF 和航向的隔离。此步骤取代下文的本地版启动建议。操作员自己选择可见的本地 map 目标，尽量连续 6 至 8 m。配准后用同版本后续位移核验，未复核不发经纬度，先近后远。还车在该目录 `./run restore`。封存 A、B 和正式版本未改。
+**12 月 17 日 08:08 UTC，实车 A 配准版由现场操作员使用。** 用户确认断电恢复原接法（左 ANT1、右 ANT2），对调隔离文件已撤销。原接法复核、正式 RTK 恢复、重新 Hold 和停稳检查均完成。正式 394c859 的 base、rtk、localization、navigation 由独立研究会话临时接替，current 未变。此刻不要并行启动其他导航。未收到重新发车授权，不代发目标、不解除 Hold。
 
-**12 月 17 日 07:20 UTC，已交叉采样，等待整车断电还原。** 上电后必须先确认用户已将原左线接 ANT1、原右线接 ANT2。开机时临时 RTK 隔离应仍在，默认 Hold 不保留，先只读 `~/workspace/field-1217/run check`，确认空闲后用 current/install/lib/slicer_bringup/quiesce_node.py Hold 复核。用下面证据目录中的 freq_port.py 直接测一轮原接法（已离线校验，现场使用过），paired_port.py 做对比。再按下面第 3 条撤销隔离，启动正式 RTK；对照后无可靠航向就先用研究 A 的本地模式（./run a），保持 Hold。运动目标必须由用户另行发起。未动 current 或比赛配置。
-
-**12 月 17 日 07:07 UTC，新授权，正在排查双天线。** 车交给研究，用户只允许静态对调 UM982 上左右两线。原线左→ANT1、右→ANT2，未动天线。用户确认需要整车断电。已 Hold、确认停稳、停正式 RTK，临时用户服务条件 `~/.config/systemd/user/slicer-field-rtk.service.d/91-slicer-rtk-crosscheck-1217.conf` 阻止它自动使用反向天线。其余正式服务及 current 不改。重启 Hold 可能丢失，先只读核对实车状态、重新 Hold。禁止对调状态发车或使用 WGS84。等用户说明实际接法。
-
-1. 证据目录 `~/workspace/data/slicer-autonomy-20261214/stable/field17/rtk-handoff`。原接法重启后 link-20261217T070419Z，18 个完整批次 810 对，775 对 ANT2 弱，差值中位数 +6 dB，定向 0/182。配置查询有 OK，无清晰配置明细。
-2. 对调后确认正式 RTK 已停、无任务且 Hold、设备 by-id 和独占，加载 current/install/setup.bash 后在上面目录执行 `python3 -B -u static_port.py cross-日期.txt` 和 `python3 -B paired_port.py cross-日期.txt`。探针只读诊断、临时请求并撤销输出，无差分注入。以同星同信号载噪比和增益为主，勿比较中断差分后的 Fixed 比例。负差说明偏弱跟着原右侧链路走，正差需考虑端口本身。之后断电恢复原接法，再测一组。
-3. 用户确认已恢复左 ANT1 右 ANT2 后才撤销上面那份临时 .conf，daemon-reload、启动正式 RTK、核对状态。随后按本轮授权继续研究 A 到 Hold。地理参考无效先用本地图。未经新发车指令不解除 Hold、不发目标。以下为之前的记录。
+- 入口 ~/workspace/field-1217-fit，版本 eb7858d-fit4-a5bdb8b85e，ROS 12177。先 ./run status 确认真实状态，操作员此前已解除 Hold，软件急停连到 Mux，未识别手柄。./run hold 取消并驻停，./run restore 交还，原状态为 Hold。重启不恢复任何动作、不复用旧参考。
+- 证据 ~/workspace/data/field-1217/20261217T075947.239857Z，原始设备静测在 ~/workspace/data/slicer-autonomy-20261214/stable/field17/rtk-handoff/original-20261217T075839Z.*。启动 40/40 主固定，双天线 0/40 且仅录制，实际运行只用主天线轨迹与 map 配准。首个小屏地图目标 9.53、−0.80 m，24.14 s 成功，停车 8.5 cm 地图误差。版本 271265，首停后 6 分钟同刻 RTK 和 map 仍差约 8 cm。尚待经纬度目标。还车后运行 audit/stable/FIELD_REVIEW.md 的只读复核。
+- 参考测点 ~/workspace/rtk-points/data，红字 2 对应黄字 6，红字 6 对应黄字 1。采点时左主天线对准地标，地标坐标不另加偏置。配准和一次直行成功不保证长期漂移、绕障和到点精度。
 
 **12 月 17 日 06:33 UTC 已还车，队友操作。** A 本地与 A --rtk 两场均已封包，恢复正式 394c859。红 6 未下发，之前的发车授权已结束。只旁路排查 RTK，不占串口、不启停服务、不在队友操作时开录包。重启后重新核对，后续接车或运动须现场另行通知。
 
