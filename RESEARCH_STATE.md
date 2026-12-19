@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 05:27 UTC，已暂停收车。** 所有实车实验已结束，禁止自动恢复运动。回实验室只做离线工作。`~/workspace/navigation-preservation-1219/RESEARCH_STATE.md` 提供续查命令，228 份现场及静态包已有 184 份完成 SHA256 和块解压校验，Windows 目标待确认。
+
 **12 月 19 日 05:21 UTC，实车永久收场。** B38 已停稳 Hold，队友 `394c859` 的 base/rtk/localization 恢复，Hold、zero 复核，禁止恢复实车任务。`data/field-1219/READ_FIRST.md` 和 `battery2/{seal-check.txt,closed-course.md,actual}`，两块电池 226 个现场分段均有索引，43 个已结束导航任务。下一步仅离线盘点与迁移准备，Windows 介质和空间确认前不迁移。
 
 **12 月 19 日 05:12 UTC，B2 红 3 驻车取证，仍在场。** `data/field-1219`，会话 `20261219T044244.339824Z`，恢复入口查会话真实状态，勿自动发车。B31–34 连续补完左外沿及后方横巷，B35 使用出发前的红 3 坐标，内部换路后 131.8 秒到达并 Hold。运行库、原始轨迹、时钟、天线照片和配置见 `battery2/`。之后只做最后一次现场收车和面向 Windows/WSL 的可校验迁移准备。
