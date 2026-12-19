@@ -1,5 +1,10 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 03:28 UTC，现场 B。** 首次转场会话已交还，16 分段已封口。入口从空白图重启 B，目录 ~/workspace/data/field-1219/runs/20261219T031513.658796Z。按需核对 ~/workspace/field-1219-b/run status 与实际 boot。新上电不恢复运动。现场每组仍需单独明确开始。记录和原始数据见该目录 notes.md、watch.log、B*.log、field_*.bag。还车用本轮所属目录 ./run restore，核实三项原服务、控制源和封口。
+
+- B01 至 B05 接口成功，B03 右后方目标曾先往左转。B04 单目标经左入口，操作者确认无碰撞。B05 红 2 操作者确认进圈。B06 红 5 中途控制输出过期，停在 (18.57,-1.13) 到 120 s 超时，现场确认无接触，证据 teb-P5.txt。B07 原地改发红 3，14.2 s 报成功。均未往在线地图注入先验。经授权用 AMCL 图与初段障碍配准，仅离线选取终点。ref-12.npz、goal-reference.txt。
+- 12/12 旧仿真中间 grids.bin 逐一转为 LZ4，移除原展开放置的文件前均已解压逐字节核对。按需恢复方法见 data/field-1219/records/restore-grids.md。未删实车原包。双天线基线报毫米级异常，航向不用。
+
 **12 月 19 日 03:11 UTC，赛后场地研究。** 已获空闲停稳后的研究切换及采集授权。每轮运动仍须现场明确开始，断电后不自动恢复、发点或解除 Hold。03:06:47 在独立 12177 启动低速 B，至 03:11 尚无任务。Hold 下地图坐标已大幅变化，标为转场待确认，不计为导航。等现场放稳，新的空白图、独立停车手段和现场确认后再做 2 m 低速试验。
 
 - 恢复先核对当前 boot、/run/user/1000/slicer-trial-1217 的实际指向、run.json 和服务，勿按历史直接重启。首段 ~/workspace/data/field-1219/runs/20261219T030647.709888Z。切换前 394c859 的 master、base、rtk、localization 在用，navigation 和 vision 关闭，原 Hold 关。交还在本轮所属 ~/workspace/field-1219-b 目录用 ./run restore，检查 restored.json、录包封口和控制源。未改 current。
