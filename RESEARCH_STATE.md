@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 04:23 UTC，换电池。** 入口 B22 结束后已交还 `394c859`，恢复原 master、base、rtk、localization，随后确认空闲，再请求 Hold，回读 hold=true、source=zero，未启动导航。`~/workspace/data/field-1219/` 七个会话，149 段，27 次公开目标。上电先读当前 boot、服务、控制权、反馈、剩余场地时间与车辆实际位置，不自动续发或复用旧地图。若还有现场时间，优先实物独立落点或可控路线变化。详见 READ_FIRST.md、records/client-actions.csv 与 runs/*/notes.md。
+
 **12 月 19 日 04:08 UTC，右侧现场。** A 组已逐次交还，当前为独立 B 会话 20261219T040723.176581Z，当时保持 Hold，未发 B17。重启后先核实电源、现场、控制权、实际会话和 ~/workspace/field-1219-b/run status。不得自动发车。上一轮 A 右沿故障及冷启动对照目录 20261219T035350.531953Z 和 20261219T040417.429920Z，原包保存在 ~/workspace/data/field-1219/runs/。
 
 **12 月 19 日 03:57 UTC，赛后实车。** 现场已切到独立 A 会话 20261219T035350.531953Z，入口 ~/workspace/field-1219-a/run。与 B 冷启动红 6 近似配对完成，右侧两横巷已获分组授权，当时第一单执行中。任何中断后都先核实会话、底盘和现场，禁止自动重发。原始分段在 ~/workspace/data/field-1219/runs/。快速索引 records/client-actions.csv，不代替原包核验或主观现场记录。
