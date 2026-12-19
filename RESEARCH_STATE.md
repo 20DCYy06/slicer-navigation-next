@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 03:57 UTC，赛后实车。** 现场已切到独立 A 会话 20261219T035350.531953Z，入口 ~/workspace/field-1219-a/run。与 B 冷启动红 6 近似配对完成，右侧两横巷已获分组授权，当时第一单执行中。任何中断后都先核实会话、底盘和现场，禁止自动重发。原始分段在 ~/workspace/data/field-1219/runs/。快速索引 records/client-actions.csv，不代替原包核验或主观现场记录。
+
 **12 月 19 日 03:46 UTC，赛后实车。** 入口 B 会话 20261219T031513.658796Z 的 54 段已封口，交还成功。原地空白图 B 会话 20261219T034224.926618Z 完成 B15，已停稳并 Hold。数据在 ~/workspace/data/field-1219/runs/，地标参照仅离线选点。每次先核实 /run/user/1000/slicer-trial-1217 实际指向及对应 ~/workspace/field-1219-b/run status。重启不得续发目标，实车每组现场明确开始。阶段性结果见各次 notes.md 和研究日志。
 
 **12 月 19 日 03:28 UTC，现场 B。** 首次转场会话已交还，16 分段已封口。入口从空白图重启 B，目录 ~/workspace/data/field-1219/runs/20261219T031513.658796Z。按需核对 ~/workspace/field-1219-b/run status 与实际 boot。新上电不恢复运动。现场每组仍需单独明确开始。记录和原始数据见该目录 notes.md、watch.log、B*.log、field_*.bag。还车用本轮所属目录 ./run restore，核实三项原服务、控制源和封口。
