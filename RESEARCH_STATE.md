@@ -1,5 +1,7 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 04:52 UTC，最后一次场地取证，未封包。** 续接先核实车况与操作者，严禁自动发车。`data/field-1219/runs/20261219T044244.339824Z` 独立 B，位置与航向不融合 GNSS。核对本目录和 `battery2/README.md`。开机后第二块电池原位标刻，B23、24 到达，B25 轨迹膨胀重试后仍无进展，主动取消已 Hold。Windows 迁移须先盘点校验和核实目标介质，本地原件禁止删除。
+
 **12 月 19 日 04:35 UTC，第二块电池入口测量。** 重启后 394c859 无任务停稳，已请求 Hold。复查与覆盖图在 `~/workspace/data/field-1219/battery2/`。`~/workspace/field-1219-b2` 仅补录定向原文，准备使用，未发目标。上电重新确认服务、控制权和位置，不恢复旧运动。
 
 **12 月 19 日 04:23 UTC，换电池。** 入口 B22 结束后已交还 `394c859`，恢复原 master、base、rtk、localization，随后确认空闲，再请求 Hold，回读 hold=true、source=zero，未启动导航。`~/workspace/data/field-1219/` 七个会话，149 段，27 次公开目标。上电先读当前 boot、服务、控制权、反馈、剩余场地时间与车辆实际位置，不自动续发或复用旧地图。若还有现场时间，优先实物独立落点或可控路线变化。详见 READ_FIRST.md、records/client-actions.csv 与 runs/*/notes.md。
