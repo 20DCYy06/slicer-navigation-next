@@ -1,5 +1,10 @@
 # Slicer 导航研究恢复入口
 
+**12 月 19 日 03:11 UTC，赛后场地研究。** 已获空闲停稳后的研究切换及采集授权。每轮运动仍须现场明确开始，断电后不自动恢复、发点或解除 Hold。03:06:47 在独立 12177 启动低速 B，至 03:11 尚无任务。Hold 下地图坐标已大幅变化，标为转场待确认，不计为导航。等现场放稳，新的空白图、独立停车手段和现场确认后再做 2 m 低速试验。
+
+- 恢复先核对当前 boot、/run/user/1000/slicer-trial-1217 的实际指向、run.json 和服务，勿按历史直接重启。首段 ~/workspace/data/field-1219/runs/20261219T030647.709888Z。切换前 394c859 的 master、base、rtk、localization 在用，navigation 和 vision 关闭，原 Hold 关。交还在本轮所属 ~/workspace/field-1219-b 目录用 ./run restore，检查 restored.json、录包封口和控制源。未改 current。
+- A/B 低速副本在 ~/workspace/field-1219-a 和 field-1219-b，按 audit/stable/field19/stage.py 从 1217 对应封存目录生成。现场资料在 ~/workspace/data/field-1219/reference，独立评估用。GNSS 仅采集。没有给新车端地图注入任何 AMCL 或目标点数据。
+
 **12 月 17 日 15:39 UTC，仍为队友用车。** A 首次 WGS84 直行配准已单独封装为 `research/field-fit-1217` 的 `6b303742765f576ffc8c9bc3c39ca39115818272`，仅备放在 releases，无切换。包与 699 个安装文件逐一核对，9 个 Python 或 launch 覆盖，其余与 eb7858d 原生构建一致。review17 下 release-6b30374…sha256 的 SHA-256 为 `6b8d600c3ed9e77e76bdff81e65c8e2575768b69d1838711f8961bd22bbc6244`。B 的 FIELD-B.sha256 指纹为 `afe0e1b8b1cc13eddd0f4ecd560d28422fa02670dff50b70ea834931c02fc178`。
 
 - A 仅户外导航角色、首次尚无配准的经纬度目标会申请前行，需已有可配对的 RTK、停稳、控制权、前方已观测。按实测 4 m 基线，0.20 m/s 上限，4.25 m 行程上限。冷启动模拟 synthetic.EA39 由该发布目录加载，4.03 m 转交、6 m 目标停在 5.963 m，重复目标未再次直行。synthetic.aL3K 在相同安装树验证了挡板、取消、丢 RTK、新障碍和 Hold，因之前的有效位移，重发后只需 2.933 m。旧 A 首单起步快照可通过，余 7 个前方均有阻挡且已配准。尚无真实主动配准经验，勿因测试成功放开现场许可。
