@@ -115,6 +115,10 @@ int main(int argc,char** argv) try {
     polygon.emplace_back(pt.second.front().second.get_value<double>(),pt.second.back().second.get_value<double>());
   }
   bool empty=false,recorded=false,geometric=false;
+#ifdef TEB_6550639
+  bool reject_divergent=false;
+  int chi_limit=10;
+#endif
   std::string history;
   double expiry=0.;
   int check=-1;
@@ -130,6 +134,15 @@ int main(int argc,char** argv) try {
     else if(key=="--recorded") recorded=true;
     else if(key=="--history" && i+1<argc) history=argv[++i];
     else if(key=="--geometric-dt") geometric=true;
+#ifdef TEB_6550639
+    else if(key=="--reject-divergent") reject_divergent=true;
+    else if(key=="--max-chi") {
+      double chi=number();
+      if (!(chi>=0. && chi<=100. && chi==std::floor(chi)))
+        throw std::invalid_argument("expected integer in upstream dynamic range");
+      chi_limit=static_cast<int>(chi);
+    }
+#endif
     else if(key=="--expire-ms") {
       expiry=number();
       if (!std::isfinite(expiry) || !(expiry>0.)) throw std::invalid_argument("invalid timing limit");
@@ -150,12 +163,24 @@ int main(int argc,char** argv) try {
   tp::ObstContainer obstacles;
   tp::ViaPointContainer vias;
   auto footprint=boost::make_shared<tp::PolygonRobotFootprint>(polygon);
+#ifdef TEB_6550639
+  cfg.robot_model=footprint;
+  // Same batch statistics in both arms. Default from dynamic reconfigure.
+  cfg.recovery.divergence_detection_enable=true;
+  cfg.recovery.divergence_detection_max_chi_squared=chi_limit;
+  tp::TebOptimalPlanner planner(cfg,&obstacles,tp::TebVisualizationPtr(),&vias);
+#else
   tp::TebOptimalPlanner planner(cfg,&obstacles,footprint,tp::TebVisualizationPtr(),&vias);
+#endif
   if (!history.empty()) seedBand(planner.teb(),cfg,history,geometric);
   Frame f;
   std::cout<<std::fixed<<std::setprecision(6)
            <<"t,rep,field_n,field_age_ms,field_v,field_w,obs,via,ok,n,length,dt_sum,min_dt,max_dt,turn,v,w,solver_ms"
-           <<(grid?",map_ms,source_ms,reject_i,reject_m,reset":"")<<'\n';
+           <<(grid?",map_ms,source_ms,reject_i,reject_m,reset":"")
+#ifdef TEB_6550639
+           <<",chi2,divergent"
+#endif
+           <<'\n';
   while(f.read(input)){
     if(f.t>end) break;
     if(grid) grid->read(f.t);
@@ -197,6 +222,12 @@ int main(int argc,char** argv) try {
       const double ms=recorded?0:std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
       const auto& band=planner.teb();
       double vx=0,vy=0,omega=0;
+#ifdef TEB_6550639
+      const auto& stats=planner.optimizer()->batchStatistics();
+      const double chi=(!recorded && ok && !stats.empty())?stats.back().chi2:NAN;
+      const bool divergent=!recorded && ok && planner.hasDiverged();
+      if (reject_divergent && divergent) ok=false;
+#endif
       if(!recorded) ok=ok && planner.getVelocityCommand(vx,vy,omega,cfg.trajectory.control_look_ahead_poses);
       double lo=1e8,hi=-1e8,turn=0;
       for(int i=0;i<band.sizeTimeDiffs();++i) {
@@ -217,6 +248,9 @@ int main(int argc,char** argv) try {
         reset=reset || (hit>=0 && hit<=check);
         std::cout<<','<<grid->age<<','<<grid->source_age<<','<<hit<<','<<distance<<','<<reset;
       }
+#ifdef TEB_6550639
+      std::cout<<','<<chi<<','<<divergent;
+#endif
       std::cout<<'\n';
       if (reset) planner.clearPlanner();
     }

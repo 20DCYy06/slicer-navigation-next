@@ -201,3 +201,24 @@ python3 history_compare.py "$d" history.csv
 ```
 
 每项在单独文件生成后原子改名。相同二进制和输入可继续，换程序或参数应使用新输出目录。
+
+### 上游 TEB 发散检测，暂停于首批 30 个对照
+
+[可复核数表](evidence/upstream.csv)。私有构建固定提交 [6550639](https://github.com/rst-tu-dortmund/teb_local_planner/commit/6550639867fdc4a76444dea4a2c664cf475d0925)，与系统包同标 0.9.1，ABI 和行为有差异。分开编译并检查 ldd。使用原生 [hasDiverged](https://github.com/rst-tu-dortmund/teb_local_planner/blob/6550639867fdc4a76444dea4a2c664cf475d0925/src/optimal_planner.cpp#L1023-L1039)，依据最后一次优化的 chi²。上游 [动态参数](https://github.com/rst-tu-dortmund/teb_local_planner/blob/6550639867fdc4a76444dea4a2c664cf475d0925/cfg/TebLocalPlannerReconfigure.cfg#L427-L445) 默认关闭检测。audit 仅记录，default 打开并按缺省值 10 拒绝，ceiling 用参数允许的上限 100。拒绝时本帧无有效命令，调用 clearPlanner 使下一帧重建。未将该库接到车辆或声称完整复现 ROS 包装层。
+
+- prior 是七个首帧，各继承前序几何后固定同一帧求解三次。field_over_250_ms 在这里是重复输入上的计数。A04 和 B26 均在第一步检测出发散，下一次分别恢复为 26 和 29 个姿态。和此前已安装库的 28、52 不能混算。
+- series 是实车已完成的 L04、L05、L06 的记录输入，共 739 个时刻。仅监测时超过 10 的有 106 帧，启用拒绝后分别重置 111、88、104 次，合计 303 次。L05 首次连续区段是录包时间 8.01 至 12.71 秒。上限 100 在这三单没有触发。不可把这个统计当成实车实际停车时间，也不能据此部署 100。unusable 只计内部重置或明显倒车，晚解另列 late_solves。
+- 后续五项连续输入 B25、A03、B17、B36、A05 尚未执行。每项单独完成后写 CSV，暂停标志位于私有数据的 sim/STOP。用 --summary-only 重读已完成部分，绝不求解。继续前核对源码、二进制和样本哈希，改变实验条件时应更换输出目录。
+
+```bash
+e=$HOME/workspace/data/slicer-lab-20261222
+d=$e/teb
+up=$e/offline/upstream
+# 已有 Jetson 副本不需要重建。冷恢复时取对应源码包后调用 build_upstream.sh
+# https://codeload.github.com/rst-tu-dortmund/teb_local_planner/tar.gz/6550639867fdc4a76444dea4a2c664cf475d0925
+# 文件名为 6550639867fdc4a76444dea4a2c664cf475d0925.tar.gz，脚本核对 SHA-256
+python3 upstream.py "$up" "$d" "$e/offline/completed.csv" --summary-only
+# 仅下次恢复工作时，确认无其他作业后再移走暂停标记，去掉 --summary-only 续跑
+```
+
+[49 单 PC 样本与字段说明](WSL.md)。底盘拟合与新策略实车验证均未完成。
