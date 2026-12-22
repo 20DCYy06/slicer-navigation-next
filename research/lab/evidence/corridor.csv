@@ -1,0 +1,4 @@
+task,plan_s,first_motion_s,global_grid_age_s,local_grid_age_s,pose_gap_max_ms,plan_y_at_2p5m,actual_y_at_2p5m,prior_scan_frames,full_frames,full_points,full_last_s,full_last_second,full_global,full_local,inner_frames,inner_points,inner_last_s,inner_last_second,inner_global,inner_local
+L04,0.0293,0.58808,0.46417,0.0362,27.1759,-0.65116,-0.62525,50,21,114,-2.33533,0,0,0,14,71,-2.43489,0,0,0
+L05,0.03858,0.4379,0.02406,0.00306,14.73594,-0.75425,-0.6424,50,0,0,,0,0,1,0,0,,0,0,0
+L06,0.0464,0.49733,0.04533,0.01957,50.36902,0.73391,0.78423,50,50,179,-0.01701,10,4,18,50,145,-0.01701,10,3,17

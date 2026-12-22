@@ -47,3 +47,21 @@ resume 和 reproduce 仅复用同版、同输入的完整输出。换代码、�
 针对已封口、顺序发送的 map 位置任务，把控制台真实发出的坐标依次写入场次目录的 supplied.csv。列为 label,frame,x_m,y_m,timeout_s,semantics，frame 取 map，semantics 取 position。客户端可能在录包节点成功连接 goal 发布者之前已经发完首条消息，使用结果内的 goal_id.stamp 作发点时刻，并检查内部目标。严禁按实际停车位置反推目标。
 
 在上述 ROS1 环境中运行 `python3 lab_run.py 场次目录 工具目录`，然后 `python3 departure.py 场次目录 场次目录/offline/departure.csv`。工具目录是原评估树 audit/stable/field17 的本地快照，events.py、inputs.py、runs.py 的校验值见 field-tools.sha256，另存于本轮私有目录 offline/tools。特别注意 runs.py 在旧树尚未纳入 Git，异机备份应带上此快照。scan_view.py 加封口包路径可生成最后半秒的车体系投影，无路径时只订阅当前 ROS master，请先确认使用研究隔离端口。横向线间隔为 10 厘米，不能依此保证净空。
+
+### 纸箱换侧的独立复算
+
+同场次 L04 右绕，L05 回程，Hold 下移箱，L06 改走左侧。见[轨迹图](evidence/corridor.png)和[数表](evidence/corridor.csv)。发点用公共结果的 goal_id.stamp，轨迹为 map 内估计，首条路线为录包中最早收到的 GlobalPlanner/plan。首次运动以底盘测得线速超过 0.02 m/s 或角速超过 0.05 rad/s 计。L06 两者相对发点为 0.046 和 0.497 秒。在原出发方向 2.5 m 截面，L04、L06 车体坐标系原点横向位置分别为右 0.625 和左 0.784 m。无独立定位真值，不能把轨迹画面当卷尺。
+
+用 L04 的实走姿态在 x 属于 [1.5,3.5] m 范围构成以原车体采样的足迹并集。以此为固定参照，复算各次发点前 5 秒的扫描终点及最新两级地图的致命格中心。扫描位姿受采集时间和接收时间双重约束。L04 在事后选定的通路内曾有 21/50 帧命中，最后 2.33 秒未再出现。L05 为 0/50。L06 在过去走过的位置 50/50 帧命中，全局和局部图分别有 4、18 个格心落在其中。把参照区向内收 5 cm 做误差敏感性分析后仍为 50/50 帧。此操作只用于统计，实车外形未改。尚不能认定所有命中属于纸箱，也不能从静止移箱推断行驶中突然受阻时的行为。
+
+从已完成 lab_run.py 的场次运行以下命令。前两次提取依赖 ROS1 和该版本消息，后两个程序只需 Python 3、NumPy 和绘图用 Matplotlib。npz 只含原始数值及文本，无 pickle。每组时序前两列一般为接收与源时间，request 为发点、结果、目标 x 和 y、结果码、车端残差。局部图仅保留致命和未知两种掩码。局部图和全局图按各自原始坐标系裁取，没有缩放。原包保留，样本不能替代点云和完整地图。
+
+```bash
+e=$ws/data/slicer-lab-20261222
+mkdir -p "$e/scene"
+python3 extract_scene.py "$e/runs/20261222T142750.310701Z" "$e/scene/air.npz" --bounds -1 -1.4 3.8 1.4
+python3 extract_scene.py "$e/runs/20261222T143623.936868Z" "$e/scene/corridor.npz"
+python3 corridor.py "$e/scene/corridor.npz" "$e/scene/check.csv"
+cmp "$e/scene/check.csv" evidence/corridor.csv
+python3 plot_corridor.py "$e/scene/corridor.npz" "$e/scene/check.png" --font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+```
