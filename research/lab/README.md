@@ -41,3 +41,9 @@ resume 和 reproduce 仅复用同版、同输入的完整输出。换代码、�
 `stage.py base` 或 `stage.py refresh` 从哈希核验后的私有 B2 复制到全新目录，已存在时拒绝覆盖。两个副本都关闭本实验不用的地理输入。唯一规划差别是 force_reinit_new_goal_dist。未改 Guard、速度期限、实际车体或接管路径。`bash mock.sh refresh across` 复用 autonomy-20261214 的 bench，使用无硬件的独立网络和进程空间。两版单次静态挡板绕行均在模拟中停稳。原版及候选分别为 27.15、27.41 秒，独立几何采样的两套外廓并集最小间距为 24.4、25.4 cm，均中停一次。该场景未显示效率收益。样本很少，不能据此得出实车安全结论。
 
 现场只用对应实验副本原有 run 入口。check 仅查询，b 临时交接并启动 Hold 和录包，status 查实时状态，hold 驻车，restore 停录并交回原服务。恢复后需核实原 Hold 状态。全部现场动作均须有现场看护，不能自动续发上次任务。
+
+## 实验室数据复核
+
+针对已封口、顺序发送的 map 位置任务，把控制台真实发出的坐标依次写入场次目录的 supplied.csv。列为 label,frame,x_m,y_m,timeout_s,semantics，frame 取 map，semantics 取 position。客户端可能在录包节点成功连接 goal 发布者之前已经发完首条消息，使用结果内的 goal_id.stamp 作发点时刻，并检查内部目标。严禁按实际停车位置反推目标。
+
+在上述 ROS1 环境中运行 `python3 lab_run.py 场次目录 工具目录`，然后 `python3 departure.py 场次目录 场次目录/offline/departure.csv`。工具目录是原评估树 audit/stable/field17 的本地快照，events.py、inputs.py、runs.py 的校验值见 field-tools.sha256，另存于本轮私有目录 offline/tools。特别注意 runs.py 在旧树尚未纳入 Git，异机备份应带上此快照。scan_view.py 加封口包路径可生成最后半秒的车体系投影，无路径时只订阅当前 ROS master，请先确认使用研究隔离端口。横向线间隔为 10 厘米，不能依此保证净空。
