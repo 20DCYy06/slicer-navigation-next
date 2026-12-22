@@ -46,10 +46,39 @@ geometry_msgs::PoseStamped pose(const Pt& p) {
   return v;
 }
 
+// Only the preceding *published* band is known. Its optimized time intervals
+// were not recorded. Compare dt_ref with the native initialization estimate.
+void seedBand(tp::TimedElasticBand& band, const tp::TebConfig& cfg,
+              const std::string& file, bool geometric) {
+  std::ifstream in(file);
+  Pt a,b;
+  auto read=[&](Pt& p) {
+    if (!(in >> p.x >> p.y >> p.yaw) ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.yaw))
+      throw std::invalid_argument("bad history pose");
+  };
+  read(a);
+  band.addPose(a.x,a.y,a.yaw,true);
+  while (!(in>>std::ws).eof()) {
+    read(b);
+    double dt=cfg.trajectory.dt_ref;
+    if (geometric) {
+      const double estimate=std::max(std::hypot(a.x-b.x,a.y-b.y)/cfg.robot.max_vel_x,
+        std::abs(g2o::normalize_theta(a.yaw-b.yaw))/cfg.robot.max_vel_theta);
+      if (estimate>0.) dt=estimate;
+    }
+    band.addPoseAndTimeDiff(b.x,b.y,b.yaw,dt);
+    a=b;
+  }
+  if (band.sizePoses()<2) throw std::invalid_argument("history needs two poses");
+  band.setPoseVertexFixed(band.sizePoses()-1,true);
+}
+
 int main(int argc,char** argv) try {
   if (argc<3) {
     std::cerr<<"replay TASK.json TASK.bin [--cold] [--empty] [--start S] [--end S] [--repeat N] "
-               "[--grids TASK.grids.gz [--recorded | --check POSE_INDEX]]\n";
+               "[--grids TASK.grids.gz [--recorded | --check POSE_INDEX]] "
+               "[--history PREV.band [--geometric-dt]] [--expire-ms MS]\n";
     return 2;
   }
   ros::Time::init();
@@ -85,7 +114,9 @@ int main(int argc,char** argv) try {
     if(pt.second.size()!=2) throw std::runtime_error("bad vertices");
     polygon.emplace_back(pt.second.front().second.get_value<double>(),pt.second.back().second.get_value<double>());
   }
-  bool empty=false,recorded=false;
+  bool empty=false,recorded=false,geometric=false;
+  std::string history;
+  double expiry=0.;
   int check=-1;
   std::unique_ptr<PriorGrid> grid;
   double start=0,end=1e6;
@@ -97,6 +128,12 @@ int main(int argc,char** argv) try {
     else if(key=="--empty") empty=true;
     else if(key=="--grids" && i+1<argc) grid.reset(new PriorGrid(argv[++i],polygon));
     else if(key=="--recorded") recorded=true;
+    else if(key=="--history" && i+1<argc) history=argv[++i];
+    else if(key=="--geometric-dt") geometric=true;
+    else if(key=="--expire-ms") {
+      expiry=number();
+      if (!std::isfinite(expiry) || !(expiry>0.)) throw std::invalid_argument("invalid timing limit");
+    }
     else if(key=="--check") check=static_cast<int>(number());
     else if(key=="--start") start=number();
     else if(key=="--end") end=number();
@@ -106,13 +143,15 @@ int main(int argc,char** argv) try {
     else if(key=="--reinit") cfg.trajectory.force_reinit_new_goal_dist=number();
     else throw std::runtime_error("unknown argument "+key);
   }
-  if((!grid && (recorded || check>=0)) || (recorded && (empty || check>=0)) ||
-     (grid && (empty || repeat!=1)))
+  if((!grid && (recorded || check>=0)) || (recorded && (empty || check>=0 ||
+       repeat!=1 || !history.empty() || expiry)) || (grid && empty) ||
+       (geometric && history.empty()) || repeat<1)
     throw std::invalid_argument("invalid grid replay mode");
   tp::ObstContainer obstacles;
   tp::ViaPointContainer vias;
   auto footprint=boost::make_shared<tp::PolygonRobotFootprint>(polygon);
   tp::TebOptimalPlanner planner(cfg,&obstacles,footprint,tp::TebVisualizationPtr(),&vias);
+  if (!history.empty()) seedBand(planner.teb(),cfg,history,geometric);
   Frame f;
   std::cout<<std::fixed<<std::setprecision(6)
            <<"t,rep,field_n,field_age_ms,field_v,field_w,obs,via,ok,n,length,dt_sum,min_dt,max_dt,turn,v,w,solver_ms"
@@ -170,7 +209,7 @@ int main(int argc,char** argv) try {
       if(recorded) std::cout<<"nan,nan,nan,"<<turn<<",nan,nan,nan";
       else std::cout<<band.getSumOfAllTimeDiffs()<<','<<lo<<','<<hi<<','
                     <<turn<<','<<vx<<','<<omega<<','<<ms;
-      bool reset=!ok;
+      bool reset=!ok || (expiry>0. && ms>expiry);
       if(grid){
         const int hit=grid->firstRejection(planner);
         double distance=hit<0?-1:0;

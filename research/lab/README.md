@@ -176,3 +176,28 @@ bash mock.sh arc door_delayed
 - signed 以有符号角速度限制转向加速。晚重开两次分别超时、37.46 s 到达，底盘指令左右换向 52、12 次。优化器给出接近零的前进速度时，对齐和跟踪可以反复争用转向。
 - owned 借鉴 [Nav2 Rotation Shim](https://github.com/ros-navigation/navigation2/blob/main/nav2_rotation_shim_controller/src/nav2_rotation_shim_controller.cpp#L174-L204) 的退出角。倒车请求触发后，随当前路径转到误差不超过 22.5° 且 TEB 可接管才退出。仍用 [ROS1 原生转向](https://github.com/ros-planning/navigation/blob/1.17.3/base_local_planner/src/latched_stop_rotate_controller.cpp#L148-L197)，只在假底盘编译。晚重开两次 35.50 和 36.11 s，累计转角 6.72 和 6.60 rad，均未通过原先的转角筛查。持续封路时 95 s 超时，局部姿态从约 65 涨到 380，出现 148 条迟到路径。此单无备份倒车或仿真接触。不得据此认为方向交接有效或适合部署。指定终向时转向锁存与现有判据也未验证。
 - 临时补丁顺序见 build_local.sh。signed 与 owned 按上文 aim 的顺序分别编译、拷入私有副本，再执行 mock.sh。重复场景加 REPEAT=-2，最后在 sim/bench 用 check_escape.py 收集。任何早期失败结果均保留。
+
+### 重发任务为何仍然停住
+
+[全部 7 对、28 个对照](evidence/history.csv)。用原始录包倒查重发首条控制计算前最后收到的 odom 局部轨迹，要求 ROS 发布序号相邻。重发首帧使用同一条参考路径、起始姿态、先前地图、里程计、原生多边形和原有前五步检查。每组在同一帧上连续算三次，不引入下一帧。前一轨迹的首末姿态均按 TEB 固定。未发布的时间间隔分别用 dt_ref=0.3 和按弧段位移、转角与速度上限估算的时长替代。后者采用 [0.9.1 初始化方式](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/timed_elastic_band.cpp#L52-L65)，重复点取 dt_ref。重建的 TEB 没有此前所有内部状态。
+
+|任务|上个局部末点距离|两次间隔|实车首帧姿态数和指令年龄|继承姿态的首解|清空优化历史的首解|
+|---|---:|---:|---:|---:|---:|
+|A04|1.4 cm|35.36 s|501，841 ms|501，643 ms|28，15 ms|
+|B26|15.1 cm|84.15 s|501，1,352 ms|501，1,155 ms|52，66 ms|
+|B27|166.4 cm|26.51 s|27，45 ms|27，35 ms|27，37 ms|
+
+[上游复用判断](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/optimal_planner.cpp#L236-L258) 检查的是局部末点的位置和角度。前两次继承膨胀轨迹均形成 21 至 26 m 的解，最近判碰超出第 5 步，连续三次超过 250 ms。换另一组时间估计也一样。expire 在已过期求解后调用原生 clearPlanner，下一次分别为 28 和 52 个姿态，约 17 和 66 ms。B27 接的是同样 501 点的前单，末点差已超出复用范围。它和四单实验室对照都走了原生重建分支，两组时间估计和无历史的首解形状相同。数据选择面向已知失效和新旧末点对照，未估算总体发生率。
+
+计时在 Jetson 原生优化函数边界，和实车采集的消息端到端时延口径不同。usable 仅统计求解正常、未触发重建、优化不超过 250 ms 且没有明显倒车请求的次数。所有比较均未执行新路径，没有证明任务可达或 Guard 会放行。对初次膨胀原因、未记录的完整代价图和帧内调度不能作独立归因。
+
+```bash
+# d 为 series.py 和 prior_grid.py 产生的 teb/，other 为补充提取的 A04
+python3 history_seed.py "$q" "$d/other" "$d/history" A04
+python3 history_seed.py "$q" "$d" "$d/history" B26 B27
+python3 history_seed.py --lab "$e" "$d" "$d/history" L02 L03 L05 L06
+bash build.sh "$d/history/checker"
+python3 history_compare.py "$d" history.csv
+```
+
+每项在单独文件生成后原子改名。相同二进制和输入可继续，换程序或参数应使用新输出目录。
