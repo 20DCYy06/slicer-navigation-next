@@ -105,3 +105,32 @@ python3 endpoints.py "$d" "$d/geometry" $z $l
 python3 reproduce.py "$q" "$d" --grids
 python3 -c 'from pathlib import Path; import audit,sys; audit.directions(Path(sys.argv[1]),Path(sys.argv[2]))' "$d" "$q"
 ```
+
+## 无法执行的倒车请求
+
+[四单原生复算](evidence/drive-replay.csv)。在上述抽取出的 B13、B16、B21、B28 共 4,021 组输入上，每单独立启动 replay，使用 --grids 和 --check 5。warm 使用安装参数，forward 仅将 JSON 中 weight_kinematics_forward_drive 从 10 提至与 weight_kinematics_nh 相同的 1000，long 单独把 --check 5 换成 --check 50。blocked 取 v < −0.01 m/s 或 reset，matched 和 extra 分别计入与实际全零重合和不重合的条数。对齐的 575 条实车全零中，warm 命中 570 条，另多出 11 条。forward 仍有 491 次过界，原值 581 次。弃用只加大权重的方案。
+
+[非实车闭环](evidence/escape.csv)。原 B 隔离副本 base，另两个副本只改 move_base 的 controller_patience，patience 为 3 秒，matched 为 5 秒，原值 15 秒。均保留原始 0.20 m/s、Guard、仲裁、指令有效期，完整运行安装的 ROS1 服务与假底盘。沿用原测试环境的后向缺测和滞后模型。合成雷达及里程计没有复现 MID360 的全部近场异常、漂移和动态。独立评分用两种历史车体外廓并集、轨迹采样间最大角点位移 2 mm。x8 为第 8 秒车体原点的纵向位置。等待时间按反向首步与全零输出关联估计，间隔超过 0.2 s 即另计一段，可能低估长度。
+
+沿前方 3.6 m 位置目标，宽 1.2 m，前方 2.46 m 处在第 8 秒关门。door 两侧墙始终可见。door_memory 则在第 8 秒同时加入三面墙，刻意构造已观测空地变成死胡同的压力样本。door_reopen 和 door_delayed 分别在第 14 和 18 秒仅撤去正面挡板。没有给规划器真值地图。
+
+* 真正进入后始终封闭，原版 67.13、68.83 秒，3 秒候选 53.72、56.28 秒，5 秒候选 57.72 秒。另有 matched-door_memory 的首条计划为空、选了后方观察点 (−0.25,−0.55)，关门时尚未入巷，完整保留但不得用于上述比较。
+* 早开门时原版 24.81 秒，3 秒候选 46.05 秒，累计转动 8.73 rad。5 秒候选 24.47 秒。晚开门时原版 29.18 秒，5 秒候选 49.43 秒，累计转动 8.65 rad。提前触发已有整单重试和预转，可能在环境又变化后仍继续转向。两种改时限方案均不采用。单次样本用于找反例，不估计成功率。
+
+复算在本目录执行。重复运行可加 REPEAT=-2。评分脚本使用原工作树 tests 中的几何函数，检查时不要连实车 ROS。回归条件仅用于实验筛选，保持停稳、到点、无接触，重复无效输出每段短于 4.2 s，重开通道时累计转动不满一整圈。
+
+```bash
+e=$HOME/workspace/data/slicer-lab-20261222
+g=$PWD
+python3 offline_variant.py "$e" patience
+python3 offline_variant.py "$e" matched
+bash mock.sh base door_memory door_reopen door_delayed
+bash mock.sh patience door_memory door_reopen
+bash mock.sh matched door_memory door_reopen door_delayed
+cd "$e/sim/bench"
+export PYTHONPATH="$g/../../tests:$PYTHONPATH"
+python3 score.py base-door_memory
+python3 "$g/check_escape.py" base-door_memory --assert-escape
+```
+
+最后一行预期失败。原生参数机制见 [Noetic move_base 控制失败后的重试](https://github.com/ros-planning/navigation/blob/1.17.3/move_base/src/move_base.cpp#L910-L947)。此处失败是控制器不接受首步，与服务端丢弃超龄命令要分开处理。

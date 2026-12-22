@@ -1,0 +1,13 @@
+run,code,arrived,stop,contact,clearance,error,distance,elapsed,turn,interior,peak,zero_back,entered,x8,longest_s,zero_back_s
+base-door,0,True,True,False,0.16321,0.11858,7.91472,64.32953,10.22983,11.74764,65,0,True,1.4606,0.0,0
+base-door_delayed,0,True,True,False,0.30455,0.12661,3.48608,29.18457,2.11267,8.74981,69,91,True,1.4601,9.0,9.0
+base-door_memory,0,True,True,False,0.16093,0.11648,7.97801,67.13282,11.10229,17.2502,68,150,True,1.4586,8.797,14.799
+base-door_memory-2,0,True,True,False,0.17234,0.10879,8.08961,68.83033,12.08576,17.59929,65,153,True,1.4673,14.4,14.9
+base-door_reopen,0,True,True,False,0.2988,0.12462,3.4944,24.81011,2.15658,4.3004,69,48,True,1.4653,4.7,4.7
+matched-door_delayed,0,True,True,False,0.27927,0.12729,3.503,49.43139,8.64843,14.84927,65,101,True,1.4587,5.0,9.9
+matched-door_memory,0,True,True,False,0.21663,0.13961,4.99691,38.95694,6.91465,4.10004,51,0,False,-0.0888,0.0,0
+matched-door_memory-2,0,True,True,False,0.157,0.10463,8.01148,57.72295,11.39084,7.29838,98,51,True,1.4455,5.0,5.0
+matched-door_reopen,0,True,True,False,0.30446,0.12805,3.48625,24.46717,1.86374,4.00002,65,43,True,1.4699,4.237,4.237
+patience-door_memory,0,True,True,False,0.15858,0.11405,7.63915,53.71509,10.03308,5.35015,68,31,True,1.4554,3.0,3.0
+patience-door_memory-2,0,True,True,False,0.1699,0.11803,8.01384,56.28346,11.62395,5.49882,66,36,True,1.4587,3.001,3.301
+patience-door_reopen,0,True,True,False,0.26716,0.12427,3.50417,46.05267,8.73089,11.04773,79,60,True,1.4566,3.0,5.894
