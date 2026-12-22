@@ -140,11 +140,16 @@ def extract(q, out, segs, task, frames):
             distance=np.hypot(delta[:,0],delta[:,1])
             dyaw=np.arctan2(np.sin(delta[:,2]),np.cos(delta[:,2]))
             chord=np.linalg.norm(g[-1,:2]-g[0,:2])
+            # TEB 0.9.1, nonholonomic, control_look_ahead_poses=1. Published
+            # Path has no time deltas, so only infer sign, never speed.
+            heading=np.array([math.cos(a[0,2]),math.sin(a[0,2])])
             row.update(seq=seq,solve_to_visual_ms=round((pub-stamp)*1e-6,3),
                        via_n=len(g),via_m=round(float(np.linalg.norm(np.diff(g[:,:2],axis=0),axis=1).sum()),4),
                        chord_m=round(float(chord),4),pose_n=len(a),length_m=round(float(distance.sum()),5),
                        abs_turn=round(float(abs(dyaw).sum()),5),micro=int((distance<.01).sum()),
                        start_x=a[0,0],start_y=a[0,1],start_yaw=a[0,2],goal_x=g[-1,0],goal_y=g[-1,1],
+                       first_forward_m=delta[0,:2]@heading,first_chord_m=distance[0],first_turn=dyaw[0],
+                       goal_forward_m=(g[-1,:2]-a[0,:2])@heading,
                        goal_yaw=g[-1,2],end_diff=round(float(np.linalg.norm(a[-1,:2]-g[-1,:2])),4))
             if not frames:
                 continue
@@ -176,21 +181,38 @@ def extract(q, out, segs, task, frames):
           sum('obstacles' in r for r in records),'frames',flush=True)
 
 
+def sessions(q, lab=False):
+    if lab:
+        segs,tasks=[],{}
+        for root in sorted((q/'runs').glob('*/offline')):
+            with (root/'segments.csv').open(encoding='utf-8-sig') as f:
+                segs.extend(dict(d,session=root.parent.name) for d in csv.DictReader(f))
+            with (root/'tasks.csv').open(encoding='utf-8-sig') as f:
+                for d in csv.DictReader(f):
+                    if d['task'] in tasks:
+                        raise ValueError('ambiguous task '+d['task'])
+                    tasks[d['task']]=dict(d,client=d['task'],session=root.parent.name)
+        return segs,tasks
+    segs=[]
+    for tag in ('first','second'):
+        with (q/'battery2'/('segments-'+tag+'.csv')).open() as f:
+            segs+=list(csv.DictReader(f))
+    with (q/'records/client-actions.csv').open() as f:
+        tasks={r['client'].split('-')[0]:r for r in csv.DictReader(f)}
+    return segs,tasks
+
+
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
     ap.add_argument('q',type=Path)
     ap.add_argument('out',type=Path)
     ap.add_argument('goals',nargs='*')
+    ap.add_argument('--lab',action='store_true',help='use lab_run.py task index')
     ap.add_argument('--frames',action='store_true')
     ap.add_argument('--resume',action='store_true')
     args=ap.parse_args()
     args.out.mkdir(exist_ok=True,parents=True)
-    segs=[]
-    for tag in ('first','second'):
-        with (args.q/'battery2'/('segments-'+tag+'.csv')).open() as f:
-            segs+=list(csv.DictReader(f))
-    with (args.q/'records/client-actions.csv').open() as f:
-        tasks={r['client'].split('-')[0]:r for r in csv.DictReader(f)}
+    segs,tasks=sessions(args.q,args.lab)
     for key in args.goals or list(tasks):
         suffixes=['.csv','.bin','.json'] if args.frames else ['.csv']
         if args.resume and all((args.out/(key+e)).is_file() for e in suffixes):

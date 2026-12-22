@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+#include "prior_grid.h"
 
 namespace tp = teb_local_planner;
 using Clock = std::chrono::steady_clock;
@@ -47,7 +48,8 @@ geometry_msgs::PoseStamped pose(const Pt& p) {
 
 int main(int argc,char** argv) try {
   if (argc<3) {
-    std::cerr<<"replay TASK.json TASK.bin [--cold] [--empty] [--start S] [--end S] [--repeat N]\n";
+    std::cerr<<"replay TASK.json TASK.bin [--cold] [--empty] [--start S] [--end S] [--repeat N] "
+               "[--grids TASK.grids.gz [--recorded | --check POSE_INDEX]]\n";
     return 2;
   }
   ros::Time::init();
@@ -83,7 +85,9 @@ int main(int argc,char** argv) try {
     if(pt.second.size()!=2) throw std::runtime_error("bad vertices");
     polygon.emplace_back(pt.second.front().second.get_value<double>(),pt.second.back().second.get_value<double>());
   }
-  bool empty=false;
+  bool empty=false,recorded=false;
+  int check=-1;
+  std::unique_ptr<PriorGrid> grid;
   double start=0,end=1e6;
   int repeat=1;
   for(int i=3;i<argc;++i) {
@@ -91,6 +95,9 @@ int main(int argc,char** argv) try {
     auto number=[&](){if(++i>=argc) throw std::runtime_error("missing value");return std::stod(argv[i]);};
     if(key=="--cold") cfg.trajectory.force_reinit_new_goal_dist=0;
     else if(key=="--empty") empty=true;
+    else if(key=="--grids" && i+1<argc) grid.reset(new PriorGrid(argv[++i],polygon));
+    else if(key=="--recorded") recorded=true;
+    else if(key=="--check") check=static_cast<int>(number());
     else if(key=="--start") start=number();
     else if(key=="--end") end=number();
     else if(key=="--repeat") repeat=static_cast<int>(number());
@@ -99,16 +106,22 @@ int main(int argc,char** argv) try {
     else if(key=="--reinit") cfg.trajectory.force_reinit_new_goal_dist=number();
     else throw std::runtime_error("unknown argument "+key);
   }
+  if((!grid && (recorded || check>=0)) || (recorded && (empty || check>=0)) ||
+     (grid && (empty || repeat!=1)))
+    throw std::invalid_argument("invalid grid replay mode");
   tp::ObstContainer obstacles;
   tp::ViaPointContainer vias;
   auto footprint=boost::make_shared<tp::PolygonRobotFootprint>(polygon);
   tp::TebOptimalPlanner planner(cfg,&obstacles,footprint,tp::TebVisualizationPtr(),&vias);
   Frame f;
   std::cout<<std::fixed<<std::setprecision(6)
-           <<"t,rep,field_n,field_age_ms,field_v,field_w,obs,via,ok,n,length,dt_sum,min_dt,max_dt,turn,v,w,solver_ms\n";
+           <<"t,rep,field_n,field_age_ms,field_v,field_w,obs,via,ok,n,length,dt_sum,min_dt,max_dt,turn,v,w,solver_ms"
+           <<(grid?",map_ms,source_ms,reject_i,reject_m,reset":"")<<'\n';
   while(f.read(input)){
-    if(f.t<start) continue;
     if(f.t>end) break;
+    if(grid) grid->read(f.t);
+    if(f.t<start) continue;
+    if(grid && !recorded) grid->nativeObstacles(f.obs);
     const Pt& a=f.local.front(); // fixed by upstream at robot pose
     Plan plan;
     for(const auto& p:f.global) plan.push_back(pose(p));
@@ -124,28 +137,49 @@ int main(int argc,char** argv) try {
     geometry_msgs::Twist vel;
     vel.linear.x=f.v;vel.angular.z=f.w;
     obstacles.clear();
-    if(!empty) for(const auto& pt:f.obs) {
+    if(!empty && !recorded) for(const auto& pt:f.obs) {
       const double x=pt.x-a.x,y=pt.y-a.y;
       if(x*cos(a.yaw)+y*sin(a.yaw)<0 && std::hypot(x,y)>cfg.obstacles.costmap_obstacles_behind_robot_dist) continue;
       obstacles.emplace_back(new tp::PointObstacle(pt.x,pt.y));
     }
     for(int it=0;it<repeat;++it){
       const auto begin=Clock::now();
-      bool ok=planner.plan(plan,&vel,cfg.goal_tolerance.free_goal_vel);
-      const double ms=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
+      bool ok=true;
+      if(recorded) {
+        // No optimization. Dummy dt is ignored by the native geometric check.
+        auto& raw=planner.teb();
+        raw.clearTimedElasticBand();
+        raw.addPose(a.x,a.y,a.yaw);
+        for(size_t i=1;i<f.local.size();++i){
+          const auto& b=f.local[i];
+          raw.addPoseAndTimeDiff(b.x,b.y,b.yaw,cfg.trajectory.dt_ref);
+        }
+      } else ok=planner.plan(plan,&vel,cfg.goal_tolerance.free_goal_vel);
+      const double ms=recorded?0:std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
       const auto& band=planner.teb();
       double vx=0,vy=0,omega=0;
-      ok=ok && planner.getVelocityCommand(vx,vy,omega,cfg.trajectory.control_look_ahead_poses);
+      if(!recorded) ok=ok && planner.getVelocityCommand(vx,vy,omega,cfg.trajectory.control_look_ahead_poses);
       double lo=1e8,hi=-1e8,turn=0;
       for(int i=0;i<band.sizeTimeDiffs();++i) {
         lo=std::min(lo,band.TimeDiff(i));hi=std::max(hi,band.TimeDiff(i));
         turn+=std::abs(g2o::normalize_theta(band.Pose(i+1).theta()-band.Pose(i).theta()));
       }
       std::cout<<f.t<<','<<it<<','<<f.local.size()<<','<<f.age<<','<<f.cmd<<','<<f.rot<<','
-               <<obstacles.size()<<','<<vias.size()<<','<<ok<<','<<band.sizePoses()<<','
-               <<band.getAccumulatedDistance()<<','<<band.getSumOfAllTimeDiffs()<<','<<lo<<','<<hi<<','
-               <<turn<<','<<vx<<','<<omega<<','<<ms<<std::endl;
-      if (!ok) planner.clearPlanner();
+               <<(recorded?f.obs.size():obstacles.size())<<','<<vias.size()<<','<<ok<<','<<band.sizePoses()<<','
+               <<band.getAccumulatedDistance()<<',';
+      if(recorded) std::cout<<"nan,nan,nan,"<<turn<<",nan,nan,nan";
+      else std::cout<<band.getSumOfAllTimeDiffs()<<','<<lo<<','<<hi<<','
+                    <<turn<<','<<vx<<','<<omega<<','<<ms;
+      bool reset=!ok;
+      if(grid){
+        const int hit=grid->firstRejection(planner);
+        double distance=hit<0?-1:0;
+        for(int i=1;i<=hit;++i) distance+=(band.Pose(i).position()-band.Pose(i-1).position()).norm();
+        reset=reset || (hit>=0 && hit<=check);
+        std::cout<<','<<grid->age<<','<<grid->source_age<<','<<hit<<','<<distance<<','<<reset;
+      }
+      std::cout<<'\n';
+      if (reset) planner.clearPlanner();
     }
   }
   return 0;

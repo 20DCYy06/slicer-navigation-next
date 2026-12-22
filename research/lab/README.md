@@ -65,3 +65,43 @@ python3 corridor.py "$e/scene/corridor.npz" "$e/scene/check.csv"
 cmp "$e/scene/check.csv" evidence/corridor.csv
 python3 plot_corridor.py "$e/scene/corridor.npz" "$e/scene/check.png" --font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
 ```
+
+## 12 月 22 日续查，先分清哪一层没有运动
+
+### 方向与控制延迟
+
+[逐任务方向](evidence/directions.csv)覆盖自贡所有任务及实验室六单。时差大于 0.2 s 即断开，同一段超过 0.5 s 的零速另列[中断片段](evidence/episodes.csv)。这里的零速指已通过本车 TEB 插件包装的线速度与角速度均为零，不能据此判定硬件或 Guard 故障。
+
+自贡 18,840 条成对记录中，759 条全零都对应第一步朝后，其中 585 条的局部终点也在身后。另外 5 条轨迹首步向后，但包装输出仍有旋转等分量。原生首步正负号来自[两点位移和车头方向的投影](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/optimal_planner.cpp#L1059-L1129)。车端未改默认一步前瞻，非全向。见 [本车插件](../../src/slicer_navigation/plugins/native_teb_planner.cpp)，低于 −0.01 m/s 会导致 valid 失败且清零，微小负速归零可保留转向。未录原生 dt 和过滤前速度，能从几何复核符号，不能逐帧还原原生速度。
+
+B13、B28 两段、B35 共 4 次持续 14.89 至 15.00 秒，结束约 0.1 秒后日志都出现控制失败。这四段中最大接收延迟 130.8 ms，未触及 250 ms。与 [move_base 1.17.3 的控制重试逻辑](https://github.com/ros-planning/navigation/blob/1.17.3/move_base/src/move_base.cpp#L909-L943)及 controller_patience=15 相符。B35 后来成功，B13、B28 任务超时。B28 首次长停的局部终点仍在前半平面。另有 1 至 2.1 秒未引发控制失败的片段。B25、B26 虽有过期输出却没有成对的此类零速。不能把两种问题合并为一个超时或统一归因于车尾保护。
+
+### 几何审计
+
+选择所有出现过期命令或非零结果的自贡任务，加四段对照和实验室六单。[逐单表](evidence/endpoints.csv)共 22 单 8,441 条命令。7,959 组具有足够新鲜的配对地图、odom 和轨迹，过期命令只保留到 253/702 条。时间缺口见 gap_s，不能从配对比例外推未观测帧。栅格为发起计算前最后收到的地图，不能确认与内存锁定时刻完全一致。
+
+- 每帧用归档的 16 m、2.5 cm 代价图。每格保留未知、致命、内切膨胀、其他四类。软代价仅在判碰复算中合并，不能把该文件当新的通行地图。对上一版逐帧核验收到时间及全部优化器障碍坐标。
+- 精确到给定姿态，对轴向不对称矩形与占用方格做四轴分离检查。774 例局部终点车体压格，其中 641 例中心格代价低于 253。它们是重复的目标姿态，不能算作独立碰撞。采样姿态 0 至 5 未发现矩形重叠，即使加原有每边 3 cm 余量。没有证明两个采样姿态之间或实际运动都安全。
+- 原生 [TEB 检查](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/optimal_planner.cpp#L1212-L1259)从第 0 个姿态到指定下标含端点，调用 [CostmapModel 多边形边界栅格](https://github.com/ros-planning/navigation/blob/1.17.3/base_local_planner/src/costmap_model.cpp#L53-L142)。只以返回值 −1 拒绝，未知为 −2。合成回归中，一米间距的两个姿态间，单个 2.5 cm 格在 x=0.64 m 时漏掉，换到相邻格 x=0.661 m 时检出。该反例不代表实车有一米控制间距。保留独立制动和扫掠保护。
+- 既有十段窗口与实验室全程的[同输入求解表](evidence/grid-replay.csv)重建了双精度分辨率、按 x 优先枚举的点障碍及原生检查失败后的[清空优化历史](https://github.com/rst-tu-dortmund/teb_local_planner/blob/0.9.1/src/teb_local_planner_ros.cpp#L369-L383)。自贡 2,868 条输入的峰值姿态数，原设置为 241，缩短重建距离为 89，把判碰末下标从 5 延到该版本动态参数上限 50 为 65。后者多出 64 次判碰拒绝，实验室 L06 多出连续 10 次，均在 2.14 m 以外。L06 的预测终点只有扩展余量压格。近 (4.09,0.24) 的 odom 占用在车辆靠近前消失。没有采用增加判碰范围代替恢复。没有减小车体或保护余量。
+- 实验室 854 条固定输入，L04、L05、L06 原版峰值姿态 26、33、33，缩短重建距离变成 55、42、50。短程实车通过不足以证明候选优于基线。表内 raw 负速未发送。重放沿用真实姿态，即使某一周期拒绝，后续输入不随之改变。P95 是本机求解时间，混有其他离线操作，不能视为部署延迟。
+
+### 恢复上述对照
+
+沿用前文 q、d、e 和 ROS1 环境，空目录先执行前文命令。运行方向统计时使用新版 series.py 重新生成逐单表。下面的程序在数据目录中写入单独的压缩帧和汇总表，无需 ROS master。
+
+```bash
+z="A03 A04 A05 B03 B04 B06 B13 B16 B17 B21 B25 B26 B27 B28 B30 B36"
+l="L01 L02 L03 L04 L05 L06"
+python3 series.py "$q" "$d" $z --frames --resume
+python3 series.py "$e" "$d" --lab --frames --resume
+python3 prior_grid.py "$q" "$d" $z --resume
+python3 prior_grid.py "$e" "$d" $l --lab --resume
+python3 native_sanity.py "$d/replay" "$d/L06.json"
+for k in $z $l; do
+  "$d/replay" "$d/$k.json" "$d/$k.bin" --grids "$d/$k.grids.gz" --recorded > "$d/$k-recorded.csv"
+done
+python3 endpoints.py "$d" "$d/geometry" $z $l
+python3 reproduce.py "$q" "$d" --grids
+python3 -c 'from pathlib import Path; import audit,sys; audit.directions(Path(sys.argv[1]),Path(sys.argv[2]))' "$d" "$q"
+```
