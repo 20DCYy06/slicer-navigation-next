@@ -1,0 +1,11 @@
+--- a/lib/slicer_navigation/navigate_server.py
++++ b/lib/slicer_navigation/navigate_server.py
+@@ -143 +143,4 @@
+-    return turn > math.radians(120.)
++    # Measuring absolute rotation alone also flags purposeful half-turns.
++    first_yaw = origin[2] + fraction * math.remainder(next_pose[2] - origin[2], math.tau)
++    changed = abs(math.remainder(pose[2] - first_yaw, math.tau))
++    return turn - changed > math.radians(120.)
+@@ -166 +169 @@
+-        if .65 < distance < .95 * abs(turn) and math.dist(pose[:2], older[:2]) < .50 * distance:
++        if distance < .95 * abs(turn) and math.dist(pose[:2], older[:2]) < max(.25, .50 * distance):

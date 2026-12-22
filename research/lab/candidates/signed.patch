@@ -1,0 +1,26 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -14,0 +15 @@
++#include <angles/angles.h>
+@@ -185 +186,6 @@
+-    limits.max_vel_theta = speed;
++    // rotateToGoal takes abs(velocity) first. Limit acceleration in the
++    // requested direction as well, especially while the old turn slows.
++    const double error = angles::shortest_angular_distance(yaw, target);
++    const double toward = error < 0. ? -twist.angular.z : twist.angular.z;
++    limits.max_vel_theta = std::min(speed, toward + accel / hz_);
++    if (!(limits.max_vel_theta > stop_yaw_)) return false;
+@@ -188 +193,0 @@
+-      if (std::abs(proposal.z() - twist.angular.z) > accel / hz_ + 1e-6) return false;
+@@ -195,5 +200,6 @@
+-      const double w = std::max(std::abs(twist.angular.z), std::abs(double(proposal.z())));
+-      const double sweep = std::copysign(w * (reaction_ + .5 * w / accel), proposal.z());
+-      const int n = std::max(1, int(std::ceil(2. * outer * std::abs(sweep) / grid.getResolution())));
+-      for (int i = 0; i <= n; ++i) {
+-        if (model.footprintCost(pos.x, pos.y, yaw + sweep*i/n, fp, inner, outer) < 0.) return false;
++      for (double w : {twist.angular.z, double(proposal.z())}) {
++        const double sweep = w * (reaction_ + .5 * std::abs(w) / accel);
++        const int n = std::max(1, int(std::ceil(2. * outer * std::abs(sweep) / grid.getResolution())));
++        for (int i = 0; i <= n; ++i) {
++          if (model.footprintCost(pos.x, pos.y, yaw + sweep*i/n, fp, inner, outer) < 0.) return false;
++        }

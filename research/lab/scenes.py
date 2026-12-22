@@ -44,6 +44,8 @@ s=s.replace(' def local(m):',''' bands=[]
 s=s.replace(' subs=[rospy.Subscriber(',""" subs=[rospy.Subscriber('/ugv/internal/move_base/TebLocalPlannerROS/local_plan',RosPath,band,queue_size=4),
   rospy.Subscriber(""")
 s=s.replace("('planner',planner),","('planner',planner),('bands',bands),")
+# Preserve estimated twist as well as physical truth in the diagnostic runs.
+s=s.replace('if p.outage or name in TOURS:',"if p.outage or name in TOURS or name.startswith('door'):")
 (a.dest/'world.py').write_text(s)
 score=a.dest/'score.py'
 score.write_text(score.read_text().replace("    if name=='board':t=", """    if name.startswith('door') and t[0]<=8.<=t[-1]:t=np.unique(np.r_[t,8.])

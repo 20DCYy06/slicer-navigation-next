@@ -1,0 +1,14 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -65,0 +66 @@
++    node.getParam("/ugv/motion/stop_angular_rps", stop_yaw_);
+@@ -180 +181 @@
+-    if (!(std::abs(std::remainder(target - yaw, 2. * M_PI)) > M_PI / 4.)) return false;
++    if (!std::isfinite(target) || !std::isfinite(yaw)) return false;
+@@ -202 +203,2 @@
+-    return turn_.rotateToGoal(pose, vel, target, out, Eigen::Vector3f(0, 0, accel), 1./hz_, limits, safe);
++    return turn_.rotateToGoal(pose, vel, target, out, Eigen::Vector3f(0, 0, accel), 1./hz_, limits, safe) &&
++           std::abs(out.angular.z) > stop_yaw_;
+@@ -329 +331 @@
+-  double hz_ = 0., reaction_ = 0.;
++  double hz_ = 0., reaction_ = 0., stop_yaw_ = .05;

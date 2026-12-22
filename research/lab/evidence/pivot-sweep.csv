@@ -1,0 +1,5 @@
+task,first_s,paired,near_deg,tip_deg,stopped_x,off_axis,max_grid_ms,body_initial_unknown,body_new_unknown,body_swept_lethal,padded_initial_unknown,padded_new_unknown,padded_swept_lethal
+B13,45.79022,151,-149.63,-102.37,125,151,55.42,0,0,0,0,0,0
+B28,5.6597,148,113.51,81.06,122,148,122.29,0,0,0,0,0,0
+B28,88.98232,150,-169.37,-122.33,143,150,68.28,0,0,0,0,0,0
+B35,41.79682,151,82.88,94.88,122,151,69.6,0,0,0,0,0,0

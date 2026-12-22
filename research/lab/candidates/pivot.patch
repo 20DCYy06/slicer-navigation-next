@@ -1,0 +1,97 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -11,0 +12,3 @@
++#include <base_local_planner/latched_stop_rotate_controller.h>
++#include <base_local_planner/costmap_model.h>
++#include <tf2/utils.h>
+@@ -61,0 +65,4 @@
++    node.getParam("controller_frequency", hz_);
++    node.getParam("/ugv/motion/guard_reaction_sec", reaction_);
++    odom_sub_ = node.subscribe(teb.param<std::string>("odom_topic", "/odom"), 1,
++                               &NativeTEBPlanner::onOdom, this);
+@@ -74,2 +81,2 @@
+-    auto prefix = trackingPrefix(plan, std::max(lookahead_, tolerance + 2. * margin));
+-    tracking_ = prefix.size() >= 2 && teb_->setPlan(prefix);
++    prefix_ = trackingPrefix(plan, std::max(lookahead_, tolerance + 2. * margin));
++    tracking_ = prefix_.size() >= 2 && teb_->setPlan(prefix_);
+@@ -100,3 +107,9 @@
+-              candidate.linear.x >= -stop_linear_ && candidate.linear.y == 0.;
+-      if (valid && candidate.linear.x < 0.) candidate.linear.x = 0.;
+-      computed_ = valid;
++              candidate.linear.y == 0.;
++      const bool reverse = valid && candidate.linear.x < -stop_linear_;
++      if (reverse) {
++        candidate = geometry_msgs::Twist();
++        valid = alignToPath(candidate);
++      } else if (valid && candidate.linear.x < 0.) {
++        candidate.linear.x = 0.;
++      }
++      computed_ = valid && !reverse;
+@@ -132,0 +146,59 @@
++  void onOdom(const nav_msgs::Odometry::ConstPtr& m) {
++    std::lock_guard<std::mutex> lock(goal_lock_);
++    odom_ = m;
++  }
++
++  // Evaluate one turn step only while TEB asks for forbidden reverse travel.
++  // No latched heading, no turn for a position goal within tolerance.
++  bool alignToPath(geometry_msgs::Twist& out) {
++    nav_msgs::Odometry::ConstPtr odom;
++    {
++      std::lock_guard<std::mutex> lock(goal_lock_);
++      odom = odom_;
++    }
++    if (!odom || odom->header.stamp.isZero() || !(hz_ > 0. && reaction_ > 0.)) return false;
++    const auto& twist = odom->twist.twist;
++    const double age = (ros::Time::now() - odom->header.stamp).toSec();
++    if (age < 0. || age > reaction_ || !std::isfinite(twist.angular.z) ||
++        !(std::hypot(twist.linear.x, twist.linear.y) <= stop_linear_)) return false;
++    geometry_msgs::PoseStamped pose, vel;
++    double sep, tol, yaw_tol, accel, speed;
++    if (!costmap_->getRobotPose(pose) ||
++        !teb_params_.getParamCached("global_plan_viapoint_sep", sep) || !(sep > 0.) ||
++        !teb_params_.getParamCached("xy_goal_tolerance", tol) ||
++        !teb_params_.getParamCached("yaw_goal_tolerance", yaw_tol) || !(yaw_tol > M_PI) ||
++        !teb_params_.getParamCached("acc_lim_theta", accel) || !(accel > 0.) ||
++        !teb_params_.getParamCached("max_vel_theta", speed) || !(speed > 0.)) return false;
++    const auto& pos = pose.pose.position;
++    auto range = [&](const auto& p) { return std::hypot(p.x - pos.x, p.y - pos.y); };
++    if (!(range(prefix_.back().pose.position) > tol)) return false;
++    const auto it = std::find_if(prefix_.begin(), prefix_.end(),
++        [&](const auto& p) { return range(p.pose.position) >= sep; });
++    const auto& q = (it == prefix_.end() ? prefix_.back() : *it).pose.position;
++    const double target = std::atan2(q.y - pos.y, q.x - pos.x);
++    const double yaw = tf2::getYaw(pose.pose.orientation);
++    if (!(std::abs(std::remainder(target - yaw, 2. * M_PI)) > M_PI / 4.)) return false;
++
++    vel.pose.orientation = tf2::toMsg(tf2::Quaternion(tf2::Vector3(0., 0., 1.), twist.angular.z));
++    base_local_planner::LocalPlannerLimits limits;
++    limits.max_vel_theta = speed;
++    limits.min_vel_theta = 0.;
++    const auto safe = [&](Eigen::Vector3f, Eigen::Vector3f, Eigen::Vector3f proposal) {
++      if (std::abs(proposal.z() - twist.angular.z) > accel / hz_ + 1e-6) return false;
++      // Use TEB's padded outline and grid, over reaction plus stopping angle.
++      const auto fp = window_->getRobotFootprint();
++      auto& grid = *window_->getCostmap();
++      base_local_planner::CostmapModel model(grid);
++      double inner, outer;
++      costmap_2d::calculateMinAndMaxDistances(fp, inner, outer);
++      const double w = std::max(std::abs(twist.angular.z), std::abs(double(proposal.z())));
++      const double sweep = std::copysign(w * (reaction_ + .5 * w / accel), proposal.z());
++      const int n = std::max(1, int(std::ceil(2. * outer * std::abs(sweep) / grid.getResolution())));
++      for (int i = 0; i <= n; ++i) {
++        if (model.footprintCost(pos.x, pos.y, yaw + sweep*i/n, fp, inner, outer) < 0.) return false;
++      }
++      return true;
++    };
++    return turn_.rotateToGoal(pose, vel, target, out, Eigen::Vector3f(0, 0, accel), 1./hz_, limits, safe);
++  }
++
+@@ -255,0 +328,4 @@
++  Plan prefix_;
++  double hz_ = 0., reaction_ = 0.;
++  base_local_planner::LatchedStopRotateController turn_;
++  nav_msgs::Odometry::ConstPtr odom_;
+@@ -267 +343 @@
+-  ros::Subscriber goal_sub_;
++  ros::Subscriber goal_sub_, odom_sub_;

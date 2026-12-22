@@ -134,3 +134,37 @@ python3 "$g/check_escape.py" base-door_memory --assert-escape
 ```
 
 最后一行预期失败。原生参数机制见 [Noetic move_base 控制失败后的重试](https://github.com/ros-planning/navigation/blob/1.17.3/move_base/src/move_base.cpp#L910-L947)。此处失败是控制器不接受首步，与服务端丢弃超龄命令要分开处理。
+
+## 12 月 22 日实车反馈和隔离转向对照
+
+[任务链](evidence/feedback.csv)按主机收包时刻从发点到结果截取。43 单自贡和 6 单实验室共 52,918 条底盘反馈，body_fresh 均为真，零条负向底盘输出、负向 MCU 目标或打转恢复状态。A04、B26 的全部 46 和 24 条 TEB 输出都超龄，导航速度话题均为空。保留空流，不在模型拟合时伪造零命令。B17 确认一次 32 位 MCU 微秒计数回绕，模差后最大采样间隔 80 ms。反馈新鲜标志不代表定位准确或轮胎无滑移。
+
+[四次实际拒动期间的几何](evidence/pivot-sweep.csv)使用每帧解算开始前最近收到的局部栅格，真实 TEB 首姿态和参考路径上距离车体原点至少 0.4 m 的第一个点，无此点就取末点。共 600 帧，按最短角原地旋转，方格视为有面积的正方形，角点每移动至多 2 mm 取样，用四条分离轴判断。实装矩形与带本机局部图 3 cm 余量的矩形都未扫到未知格或致命格。没有计入尚未发生的观测、新运动、实车滑移、姿态误差。0.4 m 来自该版本全局参考点间距。B28 第一次长拒动时近处方向中位 113.5°，远处局部终点方向 81.1°。[其中四个一秒窗口](evidence/fresh.csv)，每帧冷启动仍有 36/40 次原生速度小于 −0.01。无法仅归咎于历史优化结果。复算按表内起始秒向下取整，在 replay 中设 --start、--end、--grids、--check 5、--cold。
+
+[隔离仿真结果](evidence/pivot.csv)。所有改动以补丁保存在 candidates。编译和运行只用私有副本。严禁将此处闭环结果用于声称实车已解决。
+
+* rebuilt 为重新编译的原版。pivot 仅当原生 TEB 通过判碰但速度过于负向、定位可用、平移速度足够低、位置目标未达且无需指定终向时，试用 [Noetic 原生 rotateToGoal](https://github.com/ros-planning/navigation/blob/1.17.3/base_local_planner/src/latched_stop_rotate_controller.cpp#L148-L197)，每周期从当前路径取方向，条件不成立即退出。转向以原生 CostmapModel 采样带边距的轮廓，另外保留 Guard 独立制动扫掠。CostmapModel 的轮廓判定不等价于面积测试。
+* pivot 触发旧版 5 秒累计 120°、净平移小于 25 cm 的打转检测。旧任务层随后检查后方 30 cm 并要求退出约 28 cm。两次完整仿真分别产生 26.51、26.29 cm 的倒车指令积分。这是替换局部动作引出的反例，未发现同类真实倒车。
+* arc 对短窗累计角扣除实际航向净变化，长窗原有 250° 绕圈检测覆盖小位移。仍保留旧恢复流程。持续封路少等了，但晚重开时卡在与路线相差约 40°，累积约 64 秒没有可执行的首步，三次重试仍退出。不能保留这版。
+* aim 保持 arc 的监测，去掉新增对齐动作的 45° 限制，用已有停转速度判别动作是否有效。两次晚开门都到达，但比原版慢，转动总量都大于 7 rad。另有软件误判，原生控制器按角速度绝对值给出提速建议。我在碰撞回调中检查有符号变化，导致换向时极小的反向余速触发拒绝并误记作碰撞。第一次晚重开时在反馈转速低于 0.05 rad/s 后又等待了约 1.7 秒才反向起转。
+
+### 复现
+
+feedback.py 按单记录前 0.6 秒到结果后 0.1 秒，断点复用既有分段，换输入需换目录。每个 NPZ 的 window 是发点和结果时刻，各流前两列为收包与消息头时间，body、nav、cmd 后两列为线和角速度。mcu 依次为脚本中 MCU 的字段、四轮速度及四路 PWM、车体与轮速新鲜标志。response.py 只需 NumPy。输入根目录约定沿用上文。自贡部分运行 series.py 和 prior_grid.py 时需再带上 B35。
+
+```bash
+python3 feedback.py "$e" "$e/feedback" --lab
+python3 feedback.py "$q" "$e/feedback"
+python3 response.py "$e/feedback" feedback-table.csv
+python3 pivot_sweep.py "$d" --out turn-audit.csv
+bash build_local.sh "$e" rebuilt
+bash build_local.sh "$e" pivot
+bash build_local.sh "$e" aim
+for variant in rebuilt pivot arc aim; do
+  python3 offline_variant.py "$e" "$variant"
+done
+python3 turn_watch.py "$e/b-arc/release/install/lib/slicer_navigation/navigate_server.py"
+bash mock.sh arc door_delayed
+```
+
+不在本仓库保存实车安装物或轨迹样本原文。上述构建依赖本机安装和原始归档，单有 Git 不能还原环境。请勿在已经生成过相同版本或同名实验的目录直接重建。

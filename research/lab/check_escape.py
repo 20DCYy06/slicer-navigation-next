@@ -20,6 +20,12 @@ def read_trial(d):
     # test escaping from the corridor, even when the final point was reached.
     x8=round(float(np.interp(8.,when,poses[:,1])),4)
     entered=not run['scene'].startswith('door') or (when[0]<=8.<=when[-1] and x8>=1.)
+    commands=np.loadtxt(d/'body.csv',delimiter=',',ndmin=2)
+    if np.any(np.diff(commands[:,0])<0):
+        raise ValueError('out-of-order applied command')
+    reverse=-np.dot(np.minimum(commands[:-1,1],0.),np.diff(commands[:,0]))
+    with (d/'status.csv').open() as f:
+        backup=any('Backing out after a navigation spin' in line[2] for line in csv.reader(f))
     v=np.loadtxt(d/'planner.csv',delimiter=',',ndmin=2)
     if (d/'bands.csv').stat().st_size:
         bands=np.loadtxt(d/'bands.csv',delimiter=',',ndmin=2)
@@ -37,7 +43,7 @@ def read_trial(d):
     return dict(run=d.name,code=a['code'],arrived=a['success'],stop=a['stopped'],contact=a['contact'],
                 clearance=a['clearance'],error=a['truth_error'],distance=a['distance'],elapsed=a['elapsed'],
                 turn=a['turn'],interior=a['idle_interior'],peak=peak,zero_back=len(t),
-                entered=bool(entered),x8=x8,
+                entered=bool(entered),x8=x8,back_m=round(abs(float(reverse)),4),backup=backup,
                 longest_s=round(max(spans,default=0.),3),zero_back_s=round(sum(spans),3))
 
 
@@ -59,7 +65,10 @@ if __name__=='__main__':
         for d,r in zip(args.trials,rows):
             assert r['entered'],('did not enter before closure',r)
             assert r['arrived'] and r['stop'] and not r['contact'],r
-            if json.loads((d/'trial.json').read_text())['scene'] in ('door_reopen','door_delayed'):
+            scene=json.loads((d/'trial.json').read_text())['scene']
+            if scene.startswith('door'):
+                assert not r['backup'] and not r['back_m'],('unneeded backup in a turnable aisle',r)
+            if scene in ('door_reopen','door_delayed'):
                 # A direct passage became available while waiting, with no
                 # final heading requirement. Penalize a full turn in place.
                 assert r['turn']<2*np.pi,('extra rotation after reopening',r)
