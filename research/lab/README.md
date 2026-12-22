@@ -168,3 +168,11 @@ bash mock.sh arc door_delayed
 ```
 
 不在本仓库保存实车安装物或轨迹样本原文。上述构建依赖本机安装和原始归档，单有 Git 不能还原环境。请勿在已经生成过相同版本或同名实验的目录直接重建。
+
+### 转向交接的反例
+
+[全表](evidence/turn-control.csv) 在同一台 Jetson 上运行，无实物。控制流中只统计 |ω| > 0.05 rad/s 的方向变化，包括停车后的反向。late_paths 按本地路径消息戳与此前最近的候选计算起始戳相差超过 250 ms 计数，无法据此确定仲裁输出。所有用时均为单次在线运行，重复使用相同几何也会有调度和观测差异。
+
+- signed 以有符号角速度限制转向加速。晚重开两次分别超时、37.46 s 到达，底盘指令左右换向 52、12 次。优化器给出接近零的前进速度时，对齐和跟踪可以反复争用转向。
+- owned 借鉴 [Nav2 Rotation Shim](https://github.com/ros-navigation/navigation2/blob/main/nav2_rotation_shim_controller/src/nav2_rotation_shim_controller.cpp#L174-L204) 的退出角。倒车请求触发后，随当前路径转到误差不超过 22.5° 且 TEB 可接管才退出。仍用 [ROS1 原生转向](https://github.com/ros-planning/navigation/blob/1.17.3/base_local_planner/src/latched_stop_rotate_controller.cpp#L148-L197)，只在假底盘编译。晚重开两次 35.50 和 36.11 s，累计转角 6.72 和 6.60 rad，均未通过原先的转角筛查。持续封路时 95 s 超时，局部姿态从约 65 涨到 380，出现 148 条迟到路径。此单无备份倒车或仿真接触。不得据此认为方向交接有效或适合部署。指定终向时转向锁存与现有判据也未验证。
+- 临时补丁顺序见 build_local.sh。signed 与 owned 按上文 aim 的顺序分别编译、拷入私有副本，再执行 mock.sh。重复场景加 REPEAT=-2，最后在 sim/bench 用 check_escape.py 收集。任何早期失败结果均保留。

@@ -1,0 +1,46 @@
+--- a/src/slicer_navigation/plugins/native_teb_planner.cpp
++++ b/src/slicer_navigation/plugins/native_teb_planner.cpp
+@@ -77,0 +78 @@
++    if (plan.empty() || plan.back().header.stamp != plan_goal_.header.stamp) rotating_ = false;
+@@ -111,5 +112,12 @@
+-      if (reverse) {
+-        candidate = geometry_msgs::Twist();
+-        valid = alignToPath(candidate);
+-      } else if (valid && candidate.linear.x < 0.) {
+-        candidate.linear.x = 0.;
++      if (valid && (reverse || rotating_)) {
++        // A tiny forward solver residual must not hand the turn back to TEB.
++        // Keep using the newest prefix, stop on any infeasible native step.
++        geometry_msgs::Twist rotation;
++        rotating_ = true;
++        const bool safe = alignToPath(rotation, reverse);
++        if (rotating_) {
++          candidate = rotation;
++          valid = safe;
++        } else {
++          valid = !reverse;
++        }
+@@ -117 +125,2 @@
+-      computed_ = valid && !reverse;
++      if (valid && candidate.linear.x < 0.) candidate.linear.x = 0.;
++      computed_ = valid && !rotating_;
+@@ -153 +162 @@
+-  // Evaluate one turn step only while TEB asks for forbidden reverse travel.
++  // Start on forbidden reverse, finish once the primary tracker can take over.
+@@ -155 +164 @@
+-  bool alignToPath(geometry_msgs::Twist& out) {
++  bool alignToPath(geometry_msgs::Twist& out, bool reverse) {
+@@ -176 +185,4 @@
+-    if (!(range(prefix_.back().pose.position) > tol)) return false;
++    if (!(range(prefix_.back().pose.position) > tol)) {
++      rotating_ = false;
++      return false;
++    }
+@@ -188,0 +201,5 @@
++    // Nav2 rotation shim's default disengagement angle.
++    if (!reverse && std::abs(error) <= M_PI / 8.) {
++      rotating_ = false;
++      return false;
++    }
+@@ -336,0 +354 @@
++  bool rotating_ = false;

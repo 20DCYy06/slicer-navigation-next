@@ -2,7 +2,7 @@
 # Build an isolated ROS1 local controller against the recorded install.
 set -euo pipefail
 lab=${1:?lab data directory}
-variant=${2:?rebuilt, pivot, aim or signed}
+variant=${2:?isolated controller variant}
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 src=$root/src/slicer_navigation/plugins
 release=$lab/b-base/release/install
@@ -13,6 +13,7 @@ case "$variant" in
   pivot) steps=(pivot) ;;
   aim) steps=(pivot aim) ;;
   signed) steps=(pivot aim signed) ;;
+  owned) steps=(pivot aim signed owned) ;;
   *) exit 2 ;;
 esac
 plugin=$dir/$variant.cpp

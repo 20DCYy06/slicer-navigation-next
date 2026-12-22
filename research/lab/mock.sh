@@ -8,7 +8,7 @@ lab=$ws/data/slicer-lab-20261222
 out=$lab/sim
 mkdir -p "$out/bench"
 variant=$1; shift
-case "$variant" in base|refresh|patience|matched|rebuilt|pivot|arc|aim|signed) ;; *) exit 2;; esac
+case "$variant" in base|refresh|patience|matched|rebuilt|pivot|arc|aim|signed|owned) ;; *) exit 2;; esac
 release="$lab/b-$variant/release"
 (cd "$release/.."; sha256sum -c --quiet SHA256SUMS)
 python3 "$root/research/lab/scenes.py" "$bench" "$out/bench"

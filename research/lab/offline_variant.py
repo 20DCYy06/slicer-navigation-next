@@ -7,7 +7,7 @@ import subprocess
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('lab',type=Path)
-p.add_argument('change',choices=['patience','matched','rebuilt','pivot','arc','aim','signed'])
+p.add_argument('change',choices=['patience','matched','rebuilt','pivot','arc','aim','signed','owned'])
 a=p.parse_args()
 src=a.lab/'b-base'
 subprocess.run(['sha256sum','-c','--quiet','SHA256SUMS'],cwd=src,check=True)
@@ -26,14 +26,14 @@ else:
     assert file.is_file() and not file.is_symlink()
     plugin='pivot' if a.change=='arc' else a.change
     shutil.copyfile(a.lab/'offline'/(plugin+'.so'),file)
-    if a.change in ('arc','aim','signed'):
+    if a.change in ('arc','aim','signed','owned'):
         server=install/'lib/slicer_navigation/navigate_server.py'
         if sha256(server.read_bytes()).hexdigest()!='47b8cf9ec23e5301b263dd2527667d2141cb35fc1c7d750eeea61ed6b04d4b5f':
             raise ValueError('different navigation server')
         patch=Path(__file__).resolve().with_name('candidates')/'arc.patch'
         subprocess.run(['patch','-p1','--fuzz=0','--batch','-i',str(patch)],cwd=install,check=True)
 digest=sha256(file.read_bytes())
-if a.change in ('arc','aim','signed'):
+if a.change in ('arc','aim','signed','owned'):
     digest.update((install/'lib/slicer_navigation/navigate_server.py').read_bytes())
 tag=install/'.slicer-candidate-revision'
 tag.write_text(tag.read_text().strip()+'-sim-'+a.change+'-'+digest.hexdigest()[:12]+'\n')

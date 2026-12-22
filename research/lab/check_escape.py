@@ -24,6 +24,10 @@ def read_trial(d):
     if np.any(np.diff(commands[:,0])<0):
         raise ValueError('out-of-order applied command')
     reverse=-np.dot(np.minimum(commands[:-1,1],0.),np.diff(commands[:,0]))
+    # Count pronounced changes of direction across intervening stops as
+    # well. This describes the output stream, not the cause of each turn.
+    signs=np.sign(commands[np.abs(commands[:,2])>.05,2])
+    switches=int(np.count_nonzero(np.diff(signs)))
     with (d/'status.csv').open() as f:
         backup=any('Backing out after a navigation spin' in line[2] for line in csv.reader(f))
     v=np.loadtxt(d/'planner.csv',delimiter=',',ndmin=2)
@@ -33,18 +37,21 @@ def read_trial(d):
             raise ValueError('out of order')
         # The local path header is stamped after the enclosing command started.
         i=np.searchsorted(v[:,0],bands[:,0],side='right')-1
-        valid=(i>=0)&(bands[:,0]-v[i,0]<=.25)
+        delta=bands[:,0]-v[i,0]
+        valid=(i>=0)&(delta<=.25)
+        late=int(np.count_nonzero((i>=0)&(delta>.25)))
         back=valid & (bands[:,2]<0) & (v[i,1]==0) & (v[i,2]==0)
         t=np.unique(v[i[back],0])
         spans=[s[-1]-s[0] for s in np.split(t,np.flatnonzero(np.diff(t)>.2)+1) if len(s)]
         peak=int(bands[:,1].max())
     else:
-        t,spans,peak=[],[],0
+        t,spans,peak,late=[],[],0,0
     return dict(run=d.name,code=a['code'],arrived=a['success'],stop=a['stopped'],contact=a['contact'],
                 clearance=a['clearance'],error=a['truth_error'],distance=a['distance'],elapsed=a['elapsed'],
                 turn=a['turn'],interior=a['idle_interior'],peak=peak,zero_back=len(t),
                 entered=bool(entered),x8=x8,back_m=round(abs(float(reverse)),4),backup=backup,
-                longest_s=round(max(spans,default=0.),3),zero_back_s=round(sum(spans),3))
+                longest_s=round(max(spans,default=0.),3),zero_back_s=round(sum(spans),3),
+                switches=switches,late_paths=late)
 
 
 if __name__=='__main__':
